@@ -131,13 +131,13 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
             StarKind.BOARD, 0.58f, 0.9
         )
         addRing(
-            SuperAgent.tickets.map { Triple("tk_${it.id}", "${it.id} ${it.title}", "状态：${it.status.label} · 负责人：${it.ownerBotId}\n检查点：${it.checkpoint}") },
+            SuperAgent.tickets.map { Triple("tk_${it.id}", "${it.id} ${it.title}", "状态：${it.status.label} · 负责人：${it.ownerBotId}\n检查点：${it.checkpoints.lastOrNull() ?: "无"}") },
             StarKind.TICKET, 0.74f, 1.7
         )
         addRing(
             HivePipeline.pipelines.map { p ->
                 val done = p.stages.count { it.status == StageStatus.DONE }
-                Triple("pl_${p.id}", p.title, "模板：${p.templateName} · 进度：$done/${p.stages.size}\n目标：${p.goal}")
+                Triple("pl_${p.id}", p.title, "模板：${p.title} · 进度：$done/${p.stages.size}\n目标：${p.goal}")
             },
             StarKind.PIPELINE, 0.24f, 2.4
         )
