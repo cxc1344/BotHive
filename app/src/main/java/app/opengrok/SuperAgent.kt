@@ -90,7 +90,7 @@ object SuperAgent {
      */
     internal fun onStateThread(block: () -> Unit) {
         val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
-        if (mainLooper == null || Looper.myLooper() === mainLooper) {
+        if (mainLooper == null || Looper.myLooper() == null || Looper.myLooper() === mainLooper) {
             block()
         } else {
             Handler(mainLooper).post(block)
