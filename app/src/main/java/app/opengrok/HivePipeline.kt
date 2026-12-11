@@ -245,8 +245,9 @@ object HivePipeline {
         val chatId = if (stage.botId == AGENT_ID) AGENT_ID else "bot:${stage.botId}"
         SuperAgent.createTicket(
             title = "[接力 ${stage.index + 1}/${pipe.stages.size}] ${stage.title}",
+            goal = stage.instruction,
             ownerBotId = stage.botId,
-            chatId = chatId,
+            threadChatId = chatId,
             priority = 1,
             checkpoint = "流水线 ${pipe.id} 自动派发"
         )

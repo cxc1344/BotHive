@@ -169,8 +169,9 @@ object PersonalAgent {
             .joinToString("\n") { "- [${it.category.label}/${it.confidence.label}] ${it.content}" }
         val tk = SuperAgent.createTicket(
             title = "目标跟进：${goal.title}",
+            goal = goal.title,
             ownerBotId = targetBotId,
-            chatId = chatId,
+            threadChatId = chatId,
             priority = 2,
             checkpoint = "触发主动 Check-in（Draft-First）"
         )

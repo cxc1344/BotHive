@@ -178,7 +178,8 @@ object SuperAgent {
         priority: Int = 2,
         source: String = "user",
         sourceKey: String = "",
-        threadChatId: String = ""
+        threadChatId: String = "",
+        checkpoint: String = ""
     ): Ticket {
         val resolvedChat = threadChatId.ifBlank {
             if (ownerBotId == AGENT_ID) AGENT_ID else "bot:$ownerBotId"

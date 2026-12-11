@@ -33,6 +33,7 @@ private const val ROUTINE_PREFIX = "【例行任务】"
 const val USER_FACTS_KEY = "_user"
 
 class Store(private val ctx: Context) {
+    val context: Context get() = ctx
     val bots = mutableStateListOf<Bot>()
     val providers = mutableStateListOf<Provider>()
     /** Long-term memory entries per Bot (and the Agent), written via the remember tool. */

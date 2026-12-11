@@ -291,8 +291,9 @@ object HiveWarRoom {
         val goal = "执行圆桌裁决「${session.topic}」：\n${session.verdict.ifBlank { session.messages.lastOrNull()?.text.orEmpty() }.take(380)}"
         val tk = SuperAgent.createTicket(
             title = "圆桌落地 · ${session.topic.take(20)}",
+            goal = goal,
             ownerBotId = owner,
-            chatId = chatId,
+            threadChatId = chatId,
             priority = 1,
             checkpoint = "来自圆桌 ${session.id}"
         )

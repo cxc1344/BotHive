@@ -159,7 +159,7 @@ object ModelArena {
                     async(Dispatchers.IO) {
                         val t0 = System.currentTimeMillis()
                         val modelLabel = bot.model.ifBlank {
-                            store.providers.firstOrNull { it.id == bot.providerId }?.model ?: "默认模型"
+                            store.providers.firstOrNull { it.id == bot.providerId }?.name ?: "默认模型"
                         }
                         val res = runCatching {
                             Agent.once(

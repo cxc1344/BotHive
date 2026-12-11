@@ -320,7 +320,7 @@ object BixFloatingIsland {
             if (txt.isNotBlank() && st != null) {
                 val owner = st.chiefId.value.takeIf { it.isNotBlank() } ?: AGENT_ID
                 val chatId = if (owner == AGENT_ID) AGENT_ID else "bot:$owner"
-                val tk = SuperAgent.createTicket(txt.take(28), owner, chatId, priority = 1, checkpoint = "来自灵动蜂巢岛")
+                val tk = SuperAgent.createTicket(txt.take(28), txt, owner, threadChatId = chatId, priority = 1, checkpoint = "来自灵动蜂巢岛")
                 if (owner == AGENT_ID) st.sendAgent(txt) else st.send(chatId, txt)
                 input.setText("")
                 Toast.makeText(ctx, "已通过灵动岛派发工单 ${tk.id}", Toast.LENGTH_SHORT).show()
