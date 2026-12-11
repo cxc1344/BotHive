@@ -43,7 +43,6 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    sourceSets { getByName("main") { java { exclude("app/bothive/**") } } }
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
@@ -63,3 +62,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
 }
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach { exclude("app/bothive/**") }
