@@ -243,15 +243,13 @@ object HivePipeline {
 
     private fun dispatchStage(store: Store, pipe: HiveDagPipeline, stage: PipelineStage, upstreamSummary: String) {
         val chatId = if (stage.botId == AGENT_ID) AGENT_ID else "bot:${stage.botId}"
-        val pipeTicket = SuperAgent.createTicket(
+        SuperAgent.createTicket(
             title = "[接力 ${stage.index + 1}/${pipe.stages.size}] ${stage.title}",
-            goal = pipe.goal,
             ownerBotId = stage.botId,
+            chatId = chatId,
             priority = 1,
-            source = "pipeline",
-            threadChatId = chatId
+            checkpoint = "流水线 ${pipe.id} 自动派发"
         )
-        SuperAgent.updateTicket(pipeTicket.id, checkpoint = "流水线 ${pipe.id} 自动派发")
         val prompt = buildString {
             append("【蜂巢 DAG 自动接力 · 流水线 ${pipe.id}】\n")
             append("总目标：${pipe.goal}\n")

@@ -7,13 +7,6 @@ import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,10 +77,14 @@ import java.util.UUID
 /** Page header: round back button, serif title, a small Bix pose on the right. */
 @Composable
 fun HivePageHeader(title: String, bix: BixAction, onBack: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().tasteScrollEdgeScrim(fromTop = true).padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
-            Modifier.size(40.dp).pressBounce(onClick = onBack)
-                .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card),
+            Modifier.size(40.dp).tasteTouchTilt(maxTiltDeg = 6f, pressScaleTarget = 0.94f, onClick = onBack)
+                .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)
+                .tasteSpecularRim(radius = 999.dp),
             contentAlignment = Alignment.Center
         ) { Icon(Ic.Back, "返回", tint = Fg, modifier = Modifier.size(20.dp)) }
         Text(title, style = HiveSerif.SheetTitle(), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
@@ -112,9 +109,10 @@ fun HivePageHeader(title: String, bix: BixAction, onBack: () -> Unit, trailing: 
 fun HiveSection(title: String, bix: BixAction, subtitle: String = "", content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth()
-            .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 18.dp, fallbackBg = Card)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 20.dp, fallbackBg = Card)
+            .tasteSpecularRim(radius = 20.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BixScene(action = bix, compact = true)
@@ -145,11 +143,14 @@ fun HiveSwitchRow(title: String, desc: String, checked: Boolean, onChange: (Bool
 @Composable
 fun HiveChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.then(
-            if (selected) Modifier.clip(RoundedCornerShape(14.dp)).background(ThemeAccent)
-            else Modifier.harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 14.dp, fallbackBg = PILL)
-        ).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
-    ) { Text(text, color = if (selected) Ink else Fg, fontSize = 12.sp) }
+        Modifier
+            .tasteTouchTilt(maxTiltDeg = 3.5f, pressScaleTarget = 0.955f, onClick = onClick)
+            .then(
+                if (selected) Modifier.clip(RoundedCornerShape(14.dp)).background(ThemeAccent)
+                else Modifier.tasteMatteCard(radius = 14.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) { Text(text, color = if (selected) Ink else Fg, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) }
 }
 
 /** Coloured badge text. */
@@ -1038,13 +1039,67 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
                 PillButton("打开超级工单中枢", modifier = Modifier.fillMaxWidth()) { go(Screen.SuperAgent) }
             }
             HiveSection(
+                "手机本地 Ubuntu 轻量桌面 (Fluxbox + noVNC)", BixAction.Coding,
+                "直接在手机本地 Ubuntu PRoot 中开启 1280×720 图形桌面供 AI 看屏操作，实时标示「（AI名）正在使用中」，随时一键人工接管。"
+            ) {
+                val ai = LinuxDesktop.activeAiOwner.value
+                val info = when {
+                    LinuxDesktop.userTakeover.value -> "状态：你已接管桌面"
+                    ai.isNotBlank() -> "状态：（$ai）正在使用中"
+                    else -> "状态：${LinuxDesktop.state.value.label}"
+                }
+                Text(info, color = if (ai.isNotBlank() || LinuxDesktop.state.value == DesktopState.RUNNING) BeeGreen else Sub, fontSize = 12.sp)
+                PillButton("打开 Ubuntu 轻量桌面", modifier = Modifier.fillMaxWidth()) { go(Screen.LinuxDesktop) }
+            }
+            HiveSection(
                 "Bix 灵动蜂巢岛 · 全局悬浮伴侣 (v0.7.2)", BixAction.Island,
                 "切出 App 到微信/浏览器时，原版像素 Bix 依然悬浮吸附在屏幕边缘实时播报工单与接力进度，轻点即发指令。"
             ) {
                 val on = BixFloatingIsland.active.value
                 Text(if (on) "灵动蜂巢岛运行中（可拖动贴边、轻点展开）" else "当前未开启，开启需授予悬浮窗权限", color = if (on) BeeGreen else Sub, fontSize = 12.sp)
                 PillButton(if (on) "关闭 Bix 灵动岛" else "一键开启 Bix 灵动岛", modifier = Modifier.fillMaxWidth()) {
-                    BixFloatingIsland.toggle(store.appContext(), store)
+                    BixFloatingIsland.toggle(store.context, store)
+                }
+            }
+            HiveSection(
+                "创世蜂巢 · Hive Genesis (v0.8.0)", BixAction.Forge,
+                "自造工具工坊 + 交互式记忆星图 + 多 Bot 圆桌指挥室 + 多模型盲测擂台 + Bix 成长战报。"
+            ) {
+                val snap = BixEvolution.snapshot()
+                Text(
+                    "LV.${snap.tier.level} ${snap.tier.title} (${snap.xp} XP) · 自造工具 ${HiveForge.tools.size} · 圆桌 ${HiveWarRoom.sessions.size} · 盲测 ${ModelArena.history.size}",
+                    color = BeeGreen,
+                    fontSize = 12.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    PillButton("工具工坊", modifier = Modifier.weight(1f)) { go(Screen.HiveForge) }
+                    PillButton("记忆星图", filled = false, modifier = Modifier.weight(1f)) { go(Screen.MemoryConstellation) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    PillButton("圆桌指挥室", filled = false, modifier = Modifier.weight(1f)) { go(Screen.WarRoom) }
+                    PillButton("盲测擂台", filled = false, modifier = Modifier.weight(1f)) { go(Screen.ModelArena) }
+                }
+                PillButton("打开 Bix 成长档案 · 导出液态玻璃战报", filled = false, modifier = Modifier.fillMaxWidth()) {
+                    go(Screen.BixEvolution)
+                }
+                val teCtx = LocalContext.current
+                val teScope = rememberCoroutineScope()
+                val teVer = SkillUpdater.installedVersion(teCtx)
+                val teStatus = SkillUpdater.lastStatus.value
+                Text(
+                    if (teStatus.isNotBlank()) "Taste Engine v$teVer · $teStatus"
+                    else "Taste Engine v$teVer（每次启动自动检查 github.com/cxc1344/taste-engine 更新）",
+                    color = Sub, fontSize = 11.5.sp
+                )
+                PillButton(
+                    if (SkillUpdater.checking.value) "正在检查 Taste Engine 更新…" else "立即检查 Taste Engine 更新",
+                    filled = false,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    teScope.launch {
+                        val msg = SkillUpdater.checkForUpdate(teCtx, manual = true)
+                        Toast.makeText(teCtx, msg, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             HiveSection(

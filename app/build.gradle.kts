@@ -11,8 +11,8 @@ android {
         applicationId = "app.opengrok"
         minSdk = 26
         targetSdk = 35
-        versionCode = 72
-        versionName = "0.7.2"
+        versionCode = 82
+        versionName = "0.8.2"
     }
     // Fixed signing for CI builds: when KEYSTORE_FILE points at an existing file, builds are
     // signed with the project keystore (provided through CI secrets) so a new build installs
@@ -61,5 +61,4 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
 }

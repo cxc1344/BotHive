@@ -1,6 +1,24 @@
-## 0.7.2 (2026-11-27) — 蜂巢灵动觉醒 · Pure Android
+## v0.8.2「技能自动全量加载 + GitHub 自动追更」(2026-12-11)
+- **Taste Engine 每次启动自动检查更新并弹窗确认**：新增 `SkillUpdater.kt`，每次打开 BotHive 自动异步请求 `github.com/cxc1344/taste-engine`（检测 `SKILL.md` frontmatter `version` 与 Latest Release），一旦发现新版本自动弹出液态玻璃更新确认框，点击「立即更新」即可在线刷新内置技能并持久化版本号；蜂巢中枢也支持随时手动检查。
+- **每次发消息自动全量加载所有已安装 Skill**：升级 `Agent.kt` 系统提示词拼装逻辑，不再仅发送标题目录，每次对话开头自动把当前已安装的全部技能完整载入上下文（已挂载技能优先），让 Bot 和设备 Agent 每轮都先通读全部技能并严格遵循。
 
-> **同日晚间修订**：手机本地 Ubuntu 桌面经真机验证无法在当前沙箱架构下运行（沙箱命令为一次性执行，PRoot 退出即终止全部子进程，VNC/noVNC 守护进程无法驻留），已暂时移除，待 0.8.0「沙箱常驻会话」改造落地后回归。灵动蜂巢岛与 DAG 接力流水线不受影响。
+## v0.8.1「Taste Engine v5.1 审美引擎融合版」(2026-12-11)
+- **默认内置 Taste Engine v5.1 审美技能**：
+  - 在 `Data.kt`（`PRESET_SKILLS`）与 `Store.kt` 中默认预装 `Taste Engine v5.1 审美引擎`（`preset-taste-engine`），新用户开箱即得、老用户升级自动无损补装，Bot 与设备 Agent 可随时按需调用。
+  - 将完整 Taste Engine v5.1 规范资产（`SKILL.md` + 17 篇 `references/*.md` + 20 套设计世界目录 `data/styles.json`）内置到 `app/src/main/assets/skills/taste-engine/`。
+- **依据 Taste Engine v5.1 全面优化 BotHive UI 与物理动效**：
+  - 新增 `TasteMotion.kt`：落地 Android Jetpack Compose 校准弹性弹簧（`TasteElasticSpring: dampingRatio=0.68f, stiffness=380f`）、局部按压 3D 倾斜与即时触觉反馈（`tasteTouchTilt`）、iOS 27 滚动边缘分离渐变遮罩（`tasteScrollEdgeScrim`）、定向高光玻璃边（`tasteSpecularRim`）、防玻璃叠玻璃哑光黑曜石卡片（`tasteMatteCard`）与「色彩即事件」状态徽章（`TasteEventBadge`）。
+  - 全面升级 `UiHive.kt`（顶栏滚动分离、Section 呼吸感与高光边、Chip 即时弹性触感）及 `UiHiveForge` / `UiWarRoom` / `UiModelArena` / `UiBixEvolution` / `UiMemoryConstellation` 五大创世界面，消除玻璃叠玻璃浑浊感，强化层次对比与物理手感。
+
+## v0.8.0「创世蜂巢 · Hive Genesis」(2026-12-11)
+- **Hive Forge（蜂巢自造工具工坊）**：新增 `HiveForge.kt` + `UiHiveForge.kt`，支持用户与 Agent（`forge_create`）创建沙盒脚本 / HTTP 请求 / 模板三类可复用工具（`{{param}}` 槽位），实时热注册为 `forge_<name>` 并受 `Policy.kt` 权限与哨兵管控，内置试跑测试台与 3 个开箱工具。
+- **Memory Constellation（交互式蜂巢记忆星图）**：新增 `UiMemoryConstellation.kt`，以钛金黑曜石六边形星图 Canvas 统一呈现记忆档案舱、共享黑板、调度工单、接力流水线与自造工具节点，支持双指缩放、拖拽漫游、星域筛选、点击检视/删除与 Bix 萤火环绕。
+- **Hive War Room（多 Bot 实时圆桌指挥室）**：新增 `HiveWarRoom.kt` + `UiWarRoom.kt`，支持挑选多个 Bot 围桌多轮轮流发言与 `@` 互辩、用户随时总指挥插话、单条观点一键钉入跨 Bot 共享黑板、AI 裁决共识并一键派发落地工单。
+- **Model Blind Arena（多模型同屏盲测擂台）**：新增 `ModelArena.kt` + `UiModelArena.kt`，一题并发匿名投喂 2~3 个 Bot/模型，实时测算响应延迟，盲投选出冠军后揭晓真实模型身份，本地持久化记录个人胜率排行榜（`arena_stats.json`）。
+- **Bix 成长档案、限定配饰与液态玻璃战报**：新增 `BixEvolution.kt` + `UiBixEvolution.kt`，根据工单、流水线、记忆、自造工具、圆桌与盲测实时计算 XP 与 5 级进化段位（工蜂学徒 → 创世蜂王）；新增 3 款 8-bit 限定配饰（英雄披风 / 宇航头盔 / 赛博光环）全端含灵动岛实时同步；原生 Canvas 渲染 1080×1440 液态玻璃战报 PNG 并一键保存相册分享。
+- **4 个全新 8-bit Bix 姿势与跨屏飞行联动**：新增 `Forge`、`Constellation`、`WarRoom`、`Arena` 像素动画，完整接入 `BixCompanion.kt`、`BixTransitions.kt` 与 `BixFloatingIsland.kt`。
+
+## 0.7.2 (2026-11-27) — 蜂巢灵动觉醒 · Pure Android
 
 - **手机本地 Ubuntu 轻量桌面 (`LinuxDesktop.kt` / `UiLinuxDesktop.kt`)**：复用现有 Ubuntu 24.04 PRoot 一键启动 Fluxbox + TigerVNC + noVNC（1280×720）实时图形桌面，内置 WebView 直连预览；AI 调用 `desktop_start`/`desktop_screenshot`/`desktop_click`/`desktop_type`/`desktop_open` 时自动浮现「（AI名）正在使用中」液态玻璃横幅，并支持随时一键人工接管与交回。
 - **Bix 全局「灵动蜂巢岛」(`BixFloatingIsland.kt`)**：基于 Android 原生悬浮窗打造钛金液态玻璃灵动胶囊，内嵌原版 14×13 像素 Bix（同步配饰与扇翅动画），切出 App 也能实时播报活跃工单与接力进度；支持自由拖动磁吸贴边，轻点展开迷你指令舱跨 App 一键派发工单。

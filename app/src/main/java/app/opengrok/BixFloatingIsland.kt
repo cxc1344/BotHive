@@ -320,8 +320,7 @@ object BixFloatingIsland {
             if (txt.isNotBlank() && st != null) {
                 val owner = st.chiefId.value.takeIf { it.isNotBlank() } ?: AGENT_ID
                 val chatId = if (owner == AGENT_ID) AGENT_ID else "bot:$owner"
-                val tk = SuperAgent.createTicket(title = txt.take(28), goal = txt, ownerBotId = owner, priority = 1, source = "floating_island", threadChatId = chatId)
-                SuperAgent.updateTicket(tk.id, checkpoint = "来自灵动蜂巢岛")
+                val tk = SuperAgent.createTicket(txt.take(28), owner, chatId, priority = 1, checkpoint = "来自灵动蜂巢岛")
                 if (owner == AGENT_ID) st.sendAgent(txt) else st.send(chatId, txt)
                 input.setText("")
                 Toast.makeText(ctx, "已通过灵动岛派发工单 ${tk.id}", Toast.LENGTH_SHORT).show()
@@ -383,6 +382,8 @@ object BixFloatingIsland {
         val activeTk = SuperAgent.tickets.count { it.status == TicketStatus.RUNNING || it.status == TicketStatus.QUEUED }
         val activePipe = HivePipeline.pipelines.count { p -> p.stages.any { it.status == StageStatus.RUNNING } }
         val label = when {
+            LinuxDesktop.activeAiOwner.value.isNotBlank() -> "（${LinuxDesktop.activeAiOwner.value}）正在用桌面"
+            HiveWarRoom.running.value -> "圆桌发言：${HiveWarRoom.activeSpeaker.value.ifBlank { "Bot" }}"
             activePipe > 0 -> "接力流水线 $activePipe 进行中"
             activeTk > 0 -> "蜂巢活跃工单 $activeTk"
             else -> "Bix 蜂巢待命"
@@ -437,15 +438,33 @@ object BixFloatingIsland {
             p(6.2f, 7.9f, 1.6f, 0.7f, outline)
 
             // Sync user's BixPrefs.accessory!
-            if (BixPrefs.accessory == BixAccessory.Shades) {
-                p(3.2f, 5.8f, 7.6f, 0.6f, 0xFF14161A.toInt())
-                p(3.7f, 6.2f, 2.8f, 1.4f, 0xFF14161A.toInt())
-                p(7.5f, 6.2f, 2.8f, 1.4f, 0xFF14161A.toInt())
-            } else if (BixPrefs.accessory == BixAccessory.Crown) {
-                p(3.5f, 0.4f, 1.4f, 2.2f, goldLight)
-                p(6.3f, 0f, 1.4f, 2.6f, goldLight)
-                p(9.1f, 0.4f, 1.4f, 2.2f, goldLight)
-                p(3.5f, 1.8f, 7.0f, 1.1f, gold)
+            when (BixPrefs.accessory) {
+                BixAccessory.Shades -> {
+                    p(3.2f, 5.8f, 7.6f, 0.6f, 0xFF14161A.toInt())
+                    p(3.7f, 6.2f, 2.8f, 1.4f, 0xFF14161A.toInt())
+                    p(7.5f, 6.2f, 2.8f, 1.4f, 0xFF14161A.toInt())
+                }
+                BixAccessory.Crown -> {
+                    p(3.5f, 0.4f, 1.4f, 2.2f, goldLight)
+                    p(6.3f, 0f, 1.4f, 2.6f, goldLight)
+                    p(9.1f, 0.4f, 1.4f, 2.2f, goldLight)
+                    p(3.5f, 1.8f, 7.0f, 1.1f, gold)
+                }
+                BixAccessory.Cape -> {
+                    p(1.4f, 7.2f, 1.8f, 4.4f, 0xFFD93B48.toInt())
+                    p(10.8f, 7.2f, 1.8f, 4.4f, 0xFFD93B48.toInt())
+                }
+                BixAccessory.Astronaut -> {
+                    p(2.2f, 2.4f, 9.6f, 0.8f, 0xFFE6F4FA.toInt())
+                    p(2.2f, 2.4f, 0.8f, 7.0f, 0xFFE6F4FA.toInt())
+                    p(11.0f, 2.4f, 0.8f, 7.0f, 0xFFE6F4FA.toInt())
+                    p(3.0f, 3.2f, 8.0f, 5.4f, 0x385CE1E6)
+                }
+                BixAccessory.CyberHalo -> {
+                    p(3.0f, 0.1f, 8.0f, 0.9f, 0xFF5CE1E6.toInt())
+                    p(4.2f, 1.0f, 5.6f, 0.5f, 0xFFC8FF00.toInt())
+                }
+                else -> {}
             }
         }
     }

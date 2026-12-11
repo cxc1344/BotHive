@@ -42,16 +42,18 @@ internal object PolicyRules {
     )
     val SCREEN_TOOLS = setOf("tap_at", "long_press", "drag_at", "tap_text", "input_text", "press_key", "launch_app", "phone_task")
     val WEB_TOOLS = setOf("browser_open", "browser_mouse", "browser_type", "open_url")
-    val SELF_TOOLS = setOf("remember", "schedule_task", "create_skill", "run_workflow", "ask_bot", "ticket_create", "ticket_update", "board_write", "memory_pod_save", "pipeline_advance")
+    val SELF_TOOLS = setOf("remember", "schedule_task", "create_skill", "run_workflow", "ask_bot", "ticket_create", "ticket_update", "board_write", "memory_pod_save", "pipeline_advance", "forge_create")
 
     fun classify(tool: String, arg: (String) -> String): ActionClass = when {
         tool.startsWith("mcp_") -> ActionClass.EXTERNAL
+        tool.startsWith("forge_") && tool != "forge_create" -> ActionClass.SANDBOX
         tool == "shell" -> ActionClass.SANDBOX
         tool == "fs_write" -> ActionClass.FILE_WRITE
         tool == "fs_delete" -> ActionClass.DELETE
         tool == "shizuku_shell" -> ActionClass.PRIVILEGED
         tool == "browser_fill_secret" -> ActionClass.SENSITIVE_DATA
-        tool == "recall_spill" || tool == "ticket_list" || tool == "board_read" || tool == "memory_pod_query" -> ActionClass.READ
+        tool == "recall_spill" || tool == "ticket_list" || tool == "board_read" || tool == "memory_pod_query" || tool == "desktop_screenshot" -> ActionClass.READ
+        tool == "desktop_start" || tool == "desktop_click" || tool == "desktop_type" || tool == "desktop_open" -> ActionClass.SANDBOX
         tool == "open_deeplink" -> ActionClass.WEB
         tool == "browser_nav" -> {
             val act = arg("action").trim().lowercase()

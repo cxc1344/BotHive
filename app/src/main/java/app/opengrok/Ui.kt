@@ -122,13 +122,22 @@ sealed interface Screen {
     data object SuperAgent : Screen
     // v0.7.2「蜂巢灵动觉醒 · Pure Android」
     data object PersonalHub : Screen
+    data object LinuxDesktop : Screen
+    data object HiveForge : Screen
+    data object MemoryConstellation : Screen
+    data object WarRoom : Screen
+    data object ModelArena : Screen
+    data object BixEvolution : Screen
 }
 
 @Composable
 fun App(store: Store) {
     val ctx = LocalContext.current
     remember { UiState.init(ctx) }
-    remember { ThemeColor.init(ctx); BixPrefs.init(ctx); ModelPrefs.init(ctx); SuperAgent.init(ctx); HiveBlackboard.init(ctx); HivePipeline.init(ctx); MemoryPod.init(ctx); PersonalAgent.init(ctx); HiveWatchdog.start(store) }
+    remember { ThemeColor.init(ctx); BixPrefs.init(ctx); ModelPrefs.init(ctx); SuperAgent.init(ctx); HiveBlackboard.init(ctx); HivePipeline.init(ctx); MemoryPod.init(ctx); PersonalAgent.init(ctx); HiveForge.init(ctx); HiveWarRoom.init(ctx); ModelArena.init(ctx); HiveWatchdog.start(store) }
+    // v0.8.2: auto-check Taste Engine skill updates from github.com/cxc1344/taste-engine on every launch.
+    LaunchedEffect(Unit) { SkillUpdater.checkForUpdate(ctx) }
+    SkillUpdateDialog(store)
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var drawer by remember { mutableStateOf(false) }
     val nav: (Screen) -> Unit = { s ->
@@ -342,6 +351,12 @@ private fun ScreenHost(screen: Screen, store: Store, nav: (Screen) -> Unit) {
             Screen.HiveCenter -> HiveCenterScreen(store, nav)
             Screen.SuperAgent -> SuperAgentScreen(store, nav)
             Screen.PersonalHub -> PersonalHubScreen(store, nav)
+            Screen.LinuxDesktop -> LinuxDesktopScreen(store, nav)
+            Screen.HiveForge -> HiveForgeScreen(store, nav)
+            Screen.MemoryConstellation -> MemoryConstellationScreen(store, nav)
+            Screen.WarRoom -> WarRoomScreen(store, nav)
+            Screen.ModelArena -> ModelArenaScreen(store, nav)
+            Screen.BixEvolution -> BixEvolutionScreen(store, nav)
         }
         return
     }
@@ -356,8 +371,8 @@ private fun ScreenHost(screen: Screen, store: Store, nav: (Screen) -> Unit) {
         transitionSpec = {
             val modeSwitch = (initialState is Screen.Chat && targetState == Screen.AgentChat) ||
                 (initialState == Screen.AgentChat && targetState is Screen.Chat)
-            val isHubEnter = targetState == Screen.SuperAgent || targetState == Screen.HiveCenter || targetState == Screen.BotHub || targetState == Screen.PersonalHub
-            val isHubExit = initialState == Screen.SuperAgent || initialState == Screen.HiveCenter || initialState == Screen.BotHub || initialState == Screen.PersonalHub
+            val isHubEnter = targetState == Screen.SuperAgent || targetState == Screen.HiveCenter || targetState == Screen.BotHub || targetState == Screen.PersonalHub || targetState == Screen.LinuxDesktop || targetState == Screen.HiveForge || targetState == Screen.MemoryConstellation || targetState == Screen.WarRoom || targetState == Screen.ModelArena || targetState == Screen.BixEvolution
+            val isHubExit = initialState == Screen.SuperAgent || initialState == Screen.HiveCenter || initialState == Screen.BotHub || initialState == Screen.PersonalHub || initialState == Screen.LinuxDesktop || initialState == Screen.HiveForge || initialState == Screen.MemoryConstellation || initialState == Screen.WarRoom || initialState == Screen.ModelArena || initialState == Screen.BixEvolution
             when {
                 targetState == Screen.Search -> {
                     val enter = slideInVertically(
@@ -431,6 +446,12 @@ private fun ScreenHost(screen: Screen, store: Store, nav: (Screen) -> Unit) {
             Screen.HiveCenter -> HiveCenterScreen(store, nav)
             Screen.SuperAgent -> SuperAgentScreen(store, nav)
             Screen.PersonalHub -> PersonalHubScreen(store, nav)
+            Screen.LinuxDesktop -> LinuxDesktopScreen(store, nav)
+            Screen.HiveForge -> HiveForgeScreen(store, nav)
+            Screen.MemoryConstellation -> MemoryConstellationScreen(store, nav)
+            Screen.WarRoom -> WarRoomScreen(store, nav)
+            Screen.ModelArena -> ModelArenaScreen(store, nav)
+            Screen.BixEvolution -> BixEvolutionScreen(store, nav)
         }
     }
 }
@@ -455,7 +476,7 @@ private fun screenDepth(s: Screen): Int = when (s) {
     is Screen.EditMcp, is Screen.EditSkill -> 2
     Screen.BotMode -> 1
     Screen.BotHub -> 1
-    Screen.Approvals, Screen.Routines, Screen.Activity, Screen.HiveCenter, Screen.SuperAgent, Screen.PersonalHub -> 1
+    Screen.Approvals, Screen.Routines, Screen.Activity, Screen.HiveCenter, Screen.SuperAgent, Screen.PersonalHub, Screen.LinuxDesktop, Screen.HiveForge, Screen.MemoryConstellation, Screen.WarRoom, Screen.ModelArena, Screen.BixEvolution -> 1
     Screen.Policy, Screen.Usage -> 2
 }
 

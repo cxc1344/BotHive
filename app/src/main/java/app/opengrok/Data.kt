@@ -68,7 +68,32 @@ val PRESET_SKILLS: List<Skill> = listOf(
     Skill("preset-tutor", "结构化学习辅导",
         "辅导学习时:①先确认对方当前阶段与已知基础,不用超纲方法(绕不开时先说明);②先拆核心思路再分步推导,关键概念用生活类比讲透;③讲完给一道难度相当的同类小题让对方独立练习,再针对薄弱点复盘。"),
     Skill("preset-ubuntu", "Ubuntu 工具箱",
-        "沙盒速查:工作目录默认 /workspace 且会跨命令保持(支持工作区内的相对 cd 或 cd /workspace/...);装包用 apt-get update && apt-get install -y <包名>;已预装 python3、nodejs、git、curl、jq、ffmpeg;单条命令超时 30 秒,长任务拆开跑或 nohup 写日志再读结果;和手机互传文件用 fs_* 工具。")
+        "沙盒速查:工作目录默认 /workspace 且会跨命令保持(支持工作区内的相对 cd 或 cd /workspace/...);装包用 apt-get update && apt-get install -y <包名>;已预装 python3、nodejs、git、curl、jq、ffmpeg;单条命令超时 30 秒,长任务拆开跑或 nohup 写日志再读结果;和手机互传文件用 fs_* 工具。"),
+    Skill(
+        id = "preset-taste-engine",
+        name = "Taste Engine v5.1 审美引擎",
+        description = "艺术总监级 UI/网页/App/动效审美引擎（20套设计世界、六大铁律、iOS 27 液态玻璃、反趋同法则与跨平台物理动效），凡涉及做页面、优化界面、炫技或动效时优先加载。",
+        content = """# Taste Engine v5.1 · 艺术总监级审美引擎
+你既是艺术总监，也是交付代码的工程师。**风格是一个世界，而不是一套配色主题。**
+
+## 六大铁律 (The Six Laws)
+1. **风格距离律**：给用户展示多个候选方向时，必须在 ≥3 个维度（明暗极性/构图骨架/字体/动效/材质/色板）彻底拉开，绝不往中间妥协。
+2. **原创律**：绝不复刻样板页换字；先用一句话锁定「这是给谁的什么页面，它的灵魂时刻是什么」，再原创骨架与核心亮点。
+3. **单页一世界**：导航、按钮、图表、空状态、焦点框全部使用同一种物理材质（粗野派无柔阴影，和纸无卡片，终端只用一款等宽字）。
+4. **唯一高光时刻 (One Set Piece)**：每页靠一个高工艺核心互动/视觉舞台赢得惊叹，其余元素全部克制退让。
+5. **响应式是重构而非缩放**：移动端（≤860px）重排为纵向流；严禁 `height:auto` 父容器内用 `flex:1 1 0; min-height:0` 导致文字重叠，严禁图表 `preserveAspectRatio="none"`。
+6. **合成层动效与减动效尊重**：仅对 `transform / opacity / clip-path` 做动画；为所有循环动效提供 `prefers-reduced-motion` 等价静态回退。
+
+## iOS 27 液态玻璃规范 (04-ios27-liquid-glass)
+- **建筑分层律**：液态玻璃只属于悬浮导航栏、浮窗工具条、胶囊控件和 Hero 舞台；**严禁**用于长文正文、密集列表行，**严禁玻璃叠玻璃（Anti-Glass-on-Glass）**——嵌套子项使用哑光黑曜石底面 + 0.75dp 定向高光细线。
+- **滚动边缘分离**：滚动内容经过悬浮顶栏/底栏下方时，必须叠加柔和渐变遮罩（Scroll-Edge Scrim）保持按钮清晰。
+- **五层光学结构**：连续透明谱（Clear ↔ Default ↔ Tinted）+ 边缘折射暗带 + 左上定向高光边 + 右下柔和反光 + 外缘细线。
+
+## 流体动效与反趋同法则 (03 / 08 / 11)
+- **消灭感知延迟**：在按下瞬间（`pointerdown`）≤100ms 内触发按压缩放（`0.97`）与轻触觉反馈；Android Compose 校准弹簧 `dampingRatio = 0.68f, stiffness = 380f` + 局部 3D 按压倾斜。
+- **做减法、色彩即事件 (Color Is An Event)**：以高对比单色黑曜石或暖白作为画布，彩色仅保留给活跃状态、核心指标、胜者与主操作按钮，拒绝大面积霓虹堆砌。
+- **完整规范资产**：本应用已内置完整 `assets/skills/taste-engine/`（含 SKILL.md、17 篇 references 与 20 套设计世界目录 styles.json）。"""
+    )
 )
 
 /** A reusable instruction pack ("技能") that can be attached to Bots / the Agent; its content joins the system prompt. */

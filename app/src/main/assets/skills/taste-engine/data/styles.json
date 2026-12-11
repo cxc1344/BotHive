@@ -1,0 +1,1355 @@
+{
+  "version": "5.1.0",
+  "count": 20,
+  "styles": [
+    {
+      "id": "broadsheet-gazette",
+      "archetype": "broadsheet-gazette",
+      "name": "报纸头版",
+      "en": "Broadsheet Gazette",
+      "category": "印刷",
+      "polarity": "light",
+      "bg": "#F2ECDC",
+      "surface": "#EAE3CF",
+      "ink": "#1A1814",
+      "muted": "#6b645a",
+      "accent": "#A3281F",
+      "border": "#1A1814",
+      "radius": "0px",
+      "displayFont": "Playfair Display, Noto Serif SC, serif",
+      "bodyFont": "Source Serif 4, Noto Serif SC, serif",
+      "navTopology": "居中报头 + 双线刊头，导航是“版次栏”小字",
+      "heroAnatomy": "报头→头条通栏→三栏（窄/宽/窄），首段首字下沉",
+      "gridGrammar": "三栏+竖向栏线，所有内容贴栏线",
+      "motion": "几乎不动：只有印章盖下与栏线描画",
+      "artType": "高对比衬线 + 等宽版次小字",
+      "vibe": "信息密度极高、克制、可信",
+      "world": "1920s 日报头版：密度就是奢侈",
+      "material": "新闻纸 + 网点 + 红色印章",
+      "set_piece": "头条双栏正文 + 首字下沉 + 红色圆形印章",
+      "voice": "编辑部口吻，短句，带日期与版次",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "columns",
+        "type": "serif",
+        "motion": "still",
+        "material": "newsprint",
+        "palette": "newsprint-red"
+      },
+      "signatures": [
+        {
+          "id": "columns",
+          "label": "多栏正文",
+          "test": "column-count|columns\\s*:\\s*[2-9]"
+        },
+        {
+          "id": "double-rule",
+          "label": "双线报头",
+          "test": "double"
+        },
+        {
+          "id": "dropcap",
+          "label": "首字下沉",
+          "test": "::first-letter"
+        }
+      ],
+      "never": [
+        "圆角卡片",
+        "渐变",
+        "居中英雄大按钮"
+      ],
+      "mobile": "三栏→单栏，印章隐藏，栏线改横线",
+      "specimen": "assets/styles/broadsheet-gazette.html",
+      "energy": "loud",
+      "best_for": "新闻/媒体/杂志/长文评论/年报/出版物",
+      "avoid_for": "儿童、奢华、强情绪品牌",
+      "mood": "权威、密度高、纸媒质感"
+    },
+    {
+      "id": "neo-brutal-pop",
+      "archetype": "neo-brutal-pop",
+      "name": "新粗野波普",
+      "en": "Neo-Brutal Pop",
+      "category": "潮流",
+      "polarity": "light",
+      "bg": "#FFFBEA",
+      "surface": "#FFFFFF",
+      "ink": "#0D0D0D",
+      "muted": "#4b4b4b",
+      "accent": "#FFD93D",
+      "border": "#0D0D0D",
+      "radius": "0px",
+      "displayFont": "Archivo Black, Noto Sans SC, sans-serif",
+      "bodyFont": "Space Grotesk, Noto Sans SC, sans-serif",
+      "navTopology": "胶囊被替换为方块按钮，各自带 3px 描边和硬阴影",
+      "heroAnatomy": "12 列外露网格，标题拆成贴纸字块旋转，右侧日期+大按钮",
+      "gridGrammar": "可见 3px 网格线，卡片错落，硬阴影 6px",
+      "motion": "分步（steps）位移，没有缓动，按钮按下=阴影消失",
+      "artType": "Archivo Black 超粗 + Space Mono 标注",
+      "vibe": "活泼、直白、有点叛逆",
+      "world": "街头贴纸墙 / 零售海报：粗、吵、诚实",
+      "material": "厚黑线 + 硬阴影 + 纯色块",
+      "set_piece": "旋转贴纸字块 + 走马灯跑马条",
+      "voice": "口语、感叹、全大写英文标签",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "grid",
+        "type": "grotesk",
+        "motion": "stepped",
+        "material": "sticker",
+        "palette": "primary-pop"
+      },
+      "signatures": [
+        {
+          "id": "hard-shadow",
+          "label": "硬偏移阴影",
+          "test": "box-shadow\\s*:\\s*\\d+px\\s+\\d+px\\s+0\\s"
+        },
+        {
+          "id": "steps",
+          "label": "分步动效",
+          "test": "steps\\("
+        },
+        {
+          "id": "thick-border",
+          "label": "3px 粗描边",
+          "test": "--bw\\s*:\\s*3px|border[^;]*3px"
+        }
+      ],
+      "never": [
+        "模糊阴影",
+        "渐变",
+        "圆角>4px(贴纸圆章除外)",
+        "缓动曲线"
+      ],
+      "mobile": "英雄纵向堆叠，导航收成条，网格线变 64px",
+      "specimen": "assets/styles/neo-brutal-pop.html",
+      "energy": "loud",
+      "best_for": "创业团队/开发者工具/年轻消费品/发布会/众筹",
+      "avoid_for": "金融、医疗、高端奢侈",
+      "mood": "直白、粗黑边、玩世不恭"
+    },
+    {
+      "id": "mainframe-terminal",
+      "archetype": "mainframe-terminal",
+      "name": "主机终端",
+      "en": "Mainframe Terminal",
+      "category": "极客",
+      "polarity": "dark",
+      "bg": "#070B08",
+      "surface": "#0C120E",
+      "ink": "#B8D8BF",
+      "muted": "#5D7A64",
+      "accent": "#9DFF8A",
+      "border": "#1B2A1F",
+      "radius": "0px",
+      "displayFont": "JetBrains Mono, monospace",
+      "bodyFont": "JetBrains Mono, monospace",
+      "navTopology": "状态栏（host / 编码 / 时间），没有菜单，用命令面板",
+      "heroAnatomy": "ASCII logo → 启动日志逐行 → 一句话主张 + 光标",
+      "gridGrammar": "以 ch 为单位的字符网格，box-drawing 边框",
+      "motion": "打字机逐行 + 光标闪烁 + 条形图 steps 填充",
+      "artType": "单一等宽字体，全页只有一个字体族",
+      "vibe": "工程、可信、硬核",
+      "world": "深夜的 SSH 会话：一切都是字符",
+      "material": "荧光磷光 + 扫描线 + 字符单元网格",
+      "set_piece": "启动序列 + 块字符条形图 + ⌘K 命令面板",
+      "voice": "命令行口吻：动词开头、小写、带状态码",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "single-column",
+        "type": "mono",
+        "motion": "typed",
+        "material": "screen",
+        "palette": "phosphor-green"
+      },
+      "signatures": [
+        {
+          "id": "mono-only",
+          "label": "单一等宽字体",
+          "test": "JetBrains Mono"
+        },
+        {
+          "id": "scanlines",
+          "label": "扫描线",
+          "test": "repeating-linear-gradient\\(to bottom"
+        },
+        {
+          "id": "boot",
+          "label": "启动序列",
+          "test": "boot"
+        },
+        {
+          "id": "no-radius",
+          "label": "无圆角",
+          "test": "^(?![\\s\\S]*border-radius\\s*:\\s*[1-9])"
+        }
+      ],
+      "never": [
+        "圆角",
+        "图片",
+        "第二字体族",
+        "平滑缓动"
+      ],
+      "mobile": "多列转单列，进度条文字缩短",
+      "specimen": "assets/styles/mainframe-terminal.html",
+      "energy": "loud",
+      "best_for": "开发者工具/CLI/安全/开源基础设施/黑客松",
+      "avoid_for": "母婴、美妆、婚礼、文旅",
+      "mood": "冷峻、极客、命令行"
+    },
+    {
+      "id": "riso-overprint",
+      "archetype": "riso-overprint",
+      "name": "孔版叠印",
+      "en": "Riso Overprint",
+      "category": "印刷",
+      "polarity": "light",
+      "bg": "#F4EFE4",
+      "surface": "#F4EFE4",
+      "ink": "#1B2A55",
+      "muted": "#5a6488",
+      "accent": "#FF48B0",
+      "border": "#1B2A55",
+      "radius": "0px",
+      "displayFont": "Bricolage Grotesque, Noto Sans SC, sans-serif",
+      "bodyFont": "DM Mono, monospace",
+      "navTopology": "小字大写等宽，hover 为粉色荧光笔划线",
+      "heroAnatomy": "巨型字拆行错位，三个圆在 multiply 下叠出新色，信息贴纸斜放",
+      "gridGrammar": "海报式自由摆放 + 清单行满宽",
+      "motion": "8fps 定格抖动 + 分步",
+      "artType": "Bricolage 超粗 + DM Mono",
+      "vibe": "手工、青春、有颗粒",
+      "world": "学生音乐节海报：三色油墨印在纸上",
+      "material": "荧光粉/蓝/黄 + multiply 叠色 + 纸纹颗粒 + 半调网点",
+      "set_piece": "三色圆 multiply 叠印 + 半调网点遮罩 + 行 hover 整行染色",
+      "voice": "口语，日期和地点像贴纸",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "poster",
+        "type": "grotesk",
+        "motion": "stepped",
+        "material": "overprint",
+        "palette": "fluoro-cmy"
+      },
+      "signatures": [
+        {
+          "id": "multiply",
+          "label": "叠印混合",
+          "test": "mix-blend-mode\\s*:\\s*multiply"
+        },
+        {
+          "id": "halftone",
+          "label": "半调网点",
+          "test": "radial-gradient\\([^)]*var\\(--paper\\)"
+        },
+        {
+          "id": "rough",
+          "label": "粗糙边缘滤镜",
+          "test": "feDisplacementMap"
+        },
+        {
+          "id": "steps",
+          "label": "定格",
+          "test": "steps\\("
+        }
+      ],
+      "never": [
+        "柔和阴影",
+        "渐变填充",
+        "圆角卡片",
+        "绿色/紫色渐变"
+      ],
+      "mobile": "海报堆叠、信息卡取消旋转、阵容行纵向堆叠",
+      "specimen": "assets/styles/riso-overprint.html",
+      "energy": "loud",
+      "best_for": "独立音乐/艺术节/展览海报/zine/文创/社区活动",
+      "avoid_for": "数据后台、银行、严肃文档",
+      "mood": "手作、荧光套色、印刷瑕疵"
+    },
+    {
+      "id": "washi-sumi",
+      "archetype": "washi-sumi",
+      "name": "和纸水墨",
+      "en": "Washi Sumi",
+      "category": "东方",
+      "polarity": "light",
+      "bg": "#EEE8DA",
+      "surface": "#E4DCC9",
+      "ink": "#1C1B19",
+      "muted": "#8B877D",
+      "accent": "#B4382A",
+      "border": "rgba(28,27,25,0.25)",
+      "radius": "3px",
+      "displayFont": "Noto Serif SC, serif",
+      "bodyFont": "Noto Serif SC, serif",
+      "navTopology": "左侧竖排细栏，竖排文字，hover 墨线下拉",
+      "heroAnatomy": "手绘圆相（enso）一笔画出，竖排大标题靠右，正文一小段",
+      "gridGrammar": "竖排阅读，非对称留白",
+      "motion": "极慢（900ms+）；圆相描画 2.6s",
+      "artType": "宋体系细→粗对比 + 小段拉丁斜体",
+      "vibe": "安静、克制、有呼吸",
+      "world": "山里的茶寮：80% 留白",
+      "material": "和纸纤维 + 墨 + 一枚朱印",
+      "set_piece": "SVG 圆相描边动画 + 竖排标题 + 朱红印章",
+      "voice": "短句、留白，动词少",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "vertical",
+        "type": "serif",
+        "motion": "slow",
+        "material": "washi",
+        "palette": "sumi-seal"
+      },
+      "signatures": [
+        {
+          "id": "vertical",
+          "label": "竖排文字",
+          "test": "writing-mode\\s*:\\s*vertical"
+        },
+        {
+          "id": "enso",
+          "label": "描边绘制",
+          "test": "stroke-dashoffset"
+        },
+        {
+          "id": "seal",
+          "label": "朱印",
+          "test": "--seal"
+        },
+        {
+          "id": "slow",
+          "label": "慢动效",
+          "test": "cubic-bezier\\(\\.19,1,\\.22,1\\)"
+        }
+      ],
+      "never": [
+        "阴影",
+        "渐变",
+        "卡片",
+        "亮色强调超过一处"
+      ],
+      "mobile": "竖排栏缩窄，圆相退到背景，茶单两列",
+      "specimen": "assets/styles/washi-sumi.html",
+      "energy": "calm",
+      "best_for": "茶/香/禅修/民宿/日式生活/极简手作",
+      "avoid_for": "科技发布、游戏、促销、信息密集",
+      "mood": "安静、克制、大量留白"
+    },
+    {
+      "id": "maison-noir",
+      "archetype": "maison-noir",
+      "name": "高定黑金",
+      "en": "Maison Noir",
+      "category": "奢华",
+      "polarity": "dark",
+      "bg": "#0A0908",
+      "surface": "#0A0908",
+      "ink": "#F1EBDF",
+      "muted": "#8D867A",
+      "accent": "#C8B283",
+      "border": "rgba(200,178,131,0.35)",
+      "radius": "0px",
+      "displayFont": "Bodoni Moda, Noto Serif SC, serif",
+      "bodyFont": "Jost, PingFang SC, sans-serif",
+      "navTopology": "三栏居中：左右各两项大写疏距，中间字母 logo",
+      "heroAnatomy": "居中对称：疏距小字眉题 → 超大 Bodoni 标题逐字上升 → 副标 → 细线按钮",
+      "gridGrammar": "居中对称 + 满宽清单行，没有卡片",
+      "motion": "1.2–1.5s 缓出；鼠标聚光灯跟随",
+      "artType": "Bodoni 极端粗细对比 + 疏距大写 Jost",
+      "vibe": "克制、昂贵、安静",
+      "world": "巴黎高定沙龙：黑、象牙、一道香槟金细线",
+      "material": "黑底 + 发丝线 + 缎面渐变色样",
+      "set_piece": "逐字遮罩上升标题 + 鼠标聚光灯显影描边巨字 + 面料色样行",
+      "voice": "短句，物质与工时，不做促销",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "centered",
+        "type": "serif",
+        "motion": "slow",
+        "material": "satin",
+        "palette": "black-champagne"
+      },
+      "signatures": [
+        {
+          "id": "didone",
+          "label": "Didone 衬线",
+          "test": "Bodoni"
+        },
+        {
+          "id": "hairline",
+          "label": "香槟金发丝线",
+          "test": "--line"
+        },
+        {
+          "id": "spotlight",
+          "label": "聚光灯遮罩",
+          "test": "mask:radial-gradient|mask:\\s*radial-gradient"
+        },
+        {
+          "id": "letter-reveal",
+          "label": "逐字上升",
+          "test": "translateY\\(105%\\)"
+        }
+      ],
+      "never": [
+        "圆角",
+        "卡片",
+        "阴影",
+        "多色",
+        "促销感文案"
+      ],
+      "mobile": "导航收成两栏，色样行置于标题下，巨字背景放大",
+      "specimen": "assets/styles/maison-noir.html",
+      "energy": "loud",
+      "best_for": "时装/珠宝/高端酒店/香水/腕表/高定",
+      "avoid_for": "儿童、开发者工具、低价促销",
+      "mood": "奢华、对称、黑金"
+    },
+    {
+      "id": "darkroom-filmstrip",
+      "archetype": "darkroom-filmstrip",
+      "name": "暗房胶片",
+      "en": "Darkroom Filmstrip",
+      "category": "炫技",
+      "polarity": "dark",
+      "bg": "#0B0B0D",
+      "surface": "#16161A",
+      "ink": "#EDEBE6",
+      "muted": "#8A877F",
+      "accent": "#EAB308",
+      "border": "rgba(255,255,255,0.10)",
+      "radius": "20px",
+      "displayFont": "Instrument Serif, Noto Serif SC, serif",
+      "bodyFont": "Inter, PingFang SC, sans-serif",
+      "navTopology": "悬浮胶囊 + ⌘K 原生 dialog 命令面板",
+      "heroAnatomy": "横向画框，滚轮转横向，速度驱动倾斜与色散",
+      "gridGrammar": "横向画框序列，一帧一个主角",
+      "motion": "惯性（lerp）、弹簧、速度倾斜；一切只动 transform/opacity",
+      "artType": "Instrument Serif 超大 + Inter 标注",
+      "vibe": "电影感、炫技、有重量",
+      "world": "暗房里的一卷胶片：横向惯性滚动的展示厅",
+      "material": "玻璃面板 + WebGL 玻璃球 + 胶片齿孔",
+      "set_piece": "WebGL 玻璃球（色散+抖动）+ 水平惯性片条 + goo 滤镜",
+      "voice": "影像术语：曝光、显影、定影",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "horizontal",
+        "type": "serif",
+        "motion": "inertial",
+        "material": "glass",
+        "palette": "amber-dark"
+      },
+      "signatures": [
+        {
+          "id": "webgl",
+          "label": "WebGL 主视觉",
+          "test": "getContext\\(['\"]webgl"
+        },
+        {
+          "id": "inertia",
+          "label": "惯性插值",
+          "test": "1\\s*-\\s*Math\\.exp"
+        },
+        {
+          "id": "dialog",
+          "label": "原生 dialog",
+          "test": "<dialog"
+        },
+        {
+          "id": "reduced",
+          "label": "减少动态等价",
+          "test": "prefers-reduced-motion"
+        }
+      ],
+      "never": [
+        "滚动劫持无出口",
+        "CPU 动画布局属性"
+      ],
+      "mobile": "横向转纵向流（≤860px），玻璃球降分辨率",
+      "specimen": "assets/styles/darkroom-filmstrip.html",
+      "energy": "loud",
+      "best_for": "摄影/影像作品集/电影/导演/横向叙事/个人炫技站",
+      "avoid_for": "文字密集的文档站",
+      "mood": "暗房、胶片、横向惯性"
+    },
+    {
+      "id": "warm-editorial-calm",
+      "archetype": "warm-editorial-calm",
+      "name": "暖调编辑",
+      "en": "Warm Editorial Calm",
+      "category": "产品",
+      "polarity": "light",
+      "bg": "#F7F5F0",
+      "surface": "#FFFFFF",
+      "ink": "#181816",
+      "muted": "#55524B",
+      "accent": "#C96442",
+      "border": "rgba(24,24,22,0.10)",
+      "radius": "12px",
+      "displayFont": "Newsreader, Noto Serif SC, serif",
+      "bodyFont": "-apple-system, Inter, PingFang SC, sans-serif",
+      "navTopology": "极简顶栏，小字，无胶囊",
+      "heroAnatomy": "衬线大标题 + 一句说明 + 单按钮，其余留白",
+      "gridGrammar": "窄行宽正文栏 + 偶尔一块反色黑曜石区块",
+      "motion": "小而稳：淡入 + 8px 位移",
+      "artType": "Newsreader 衬线标题 + 系统无衬线正文",
+      "vibe": "温和、专业、可读",
+      "world": "安静的产品文档：纸感、陶土色、一点黑曜石",
+      "material": "暖白纸 + 发丝线 + 黑曜石反色区",
+      "set_piece": "黑曜石反色区块 + 陶土色强调线",
+      "voice": "平实、解释性",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "single-column",
+        "type": "serif",
+        "motion": "gentle",
+        "material": "paper",
+        "palette": "terracotta"
+      },
+      "signatures": [
+        {
+          "id": "serif-display",
+          "label": "衬线标题",
+          "test": "Newsreader"
+        },
+        {
+          "id": "obsidian",
+          "label": "反色黑曜石区块",
+          "test": "--obsidian"
+        },
+        {
+          "id": "hairline",
+          "label": "发丝线",
+          "test": "--hairline"
+        }
+      ],
+      "never": [
+        "渐变文字",
+        "霓虹",
+        "三等分图标卡"
+      ],
+      "mobile": "正文栏满宽，区块上下堆叠",
+      "specimen": "assets/styles/warm-editorial-calm.html",
+      "energy": "calm",
+      "best_for": "SaaS 产品页/博客/笔记/咨询/写作与知识工具",
+      "avoid_for": "夜店、潮流炫技、游戏",
+      "mood": "温暖、可读、可信"
+    },
+    {
+      "id": "bauhaus-construct",
+      "archetype": "bauhaus-construct",
+      "name": "包豪斯构成",
+      "en": "Bauhaus Construct",
+      "category": "设计",
+      "polarity": "light",
+      "bg": "#F1EBDC",
+      "surface": "#F1EBDC",
+      "ink": "#111111",
+      "muted": "#555555",
+      "accent": "#D7261E",
+      "border": "#111111",
+      "radius": "0px",
+      "displayFont": "Jost, Noto Sans SC, sans-serif",
+      "bodyFont": "Jost, Noto Sans SC, sans-serif",
+      "navTopology": "导航是网格里的一排格子，当前格反色",
+      "heroAnatomy": "12×6 模数网格：标题格、圆形格、方形格、信息条、按钮格拼成一整面",
+      "gridGrammar": "12 列严格模数，所有边都是 4px 黑线",
+      "motion": "只做位移/旋转 90°，700ms 指数缓动，没有淡入",
+      "artType": "几何无衬线，只水平/竖直排字",
+      "vibe": "理性、教条、强烈",
+      "world": "1923 年的设计学院海报：形状即图像",
+      "material": "红黄蓝三原色 + 黑 + 4px 粗线分割的模数网格",
+      "set_piece": "圆 + 三角 + 方块构成的主视觉，三角缓慢摆动，hover 卡片内形状旋转 90°",
+      "voice": "口号式，宣言体",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "modular-grid",
+        "type": "geometric",
+        "motion": "snap",
+        "material": "flat-geometry",
+        "palette": "rby-black"
+      },
+      "signatures": [
+        {
+          "id": "grid12",
+          "label": "12 列模数网格",
+          "test": "repeat\\(12,\\s*1fr\\)"
+        },
+        {
+          "id": "thick-rule",
+          "label": "4px 粗线",
+          "test": "4px solid"
+        },
+        {
+          "id": "primary",
+          "label": "三原色",
+          "test": "--r:|--y:|--b:"
+        },
+        {
+          "id": "shapes",
+          "label": "圆/三角几何",
+          "test": "clip-path:\\s*polygon|border-radius:\\s*50%"
+        }
+      ],
+      "never": [
+        "阴影",
+        "渐变",
+        "圆角卡片",
+        "第二种强调色"
+      ],
+      "mobile": "网格格子改纵向堆叠，粗线保留",
+      "specimen": "assets/styles/bauhaus-construct.html",
+      "energy": "loud",
+      "best_for": "设计工作室/建筑/课程教育/几何品牌/展览",
+      "avoid_for": "温柔母婴、奢华",
+      "mood": "理性、几何、原色"
+    },
+    {
+      "id": "blueprint-draft",
+      "archetype": "blueprint-draft",
+      "name": "蓝图制图",
+      "en": "Blueprint Draft",
+      "category": "工程",
+      "polarity": "dark",
+      "bg": "#0E3A73",
+      "surface": "#0B2F5E",
+      "ink": "#E8F1FF",
+      "muted": "#9FC0F0",
+      "accent": "#FFD23F",
+      "border": "rgba(232,241,255,0.14)",
+      "radius": "0px",
+      "displayFont": "Barlow Condensed, Noto Sans SC, sans-serif",
+      "bodyFont": "IBM Plex Mono, Noto Sans SC, monospace",
+      "navTopology": "顶部是图纸页眉（图号/页码），导航像图纸索引",
+      "heroAnatomy": "左侧大标题与图号，右侧是会自己画出来的技术图，下方四格参数条 + 修订表",
+      "gridGrammar": "外图框 + 内细框 + 24px/120px 双层方格背景",
+      "motion": "线条逐段描画（dashoffset），旋转部件 24s 匀速，其余静止",
+      "artType": "压缩无衬线标题 + 等宽小字标注",
+      "vibe": "精确、工程、可信",
+      "world": "风洞实验室的蓝图：图纸即规格",
+      "material": "氰版蓝 + 白色 1px 线稿 + 尺寸标注 + 图框与标题栏",
+      "set_piece": "SVG 技术图自己画出来（线稿 + 尺寸线 + 中心线）+ 叶片匀速旋转",
+      "voice": "参数 + 单位 + 修订记录",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "sheet",
+        "type": "mono-condensed",
+        "motion": "draw",
+        "material": "linework",
+        "palette": "cyanotype"
+      },
+      "signatures": [
+        {
+          "id": "grid-bg",
+          "label": "双层方格底",
+          "test": "background-size:\\s*120px 120px"
+        },
+        {
+          "id": "draw",
+          "label": "线稿描画",
+          "test": "stroke-dashoffset"
+        },
+        {
+          "id": "titleblock",
+          "label": "标题栏",
+          "test": "\\.tb\\b"
+        },
+        {
+          "id": "rev-table",
+          "label": "修订表",
+          "test": "REVISIONS|<table"
+        }
+      ],
+      "never": [
+        "圆角",
+        "阴影",
+        "彩色填充面",
+        "渐变"
+      ],
+      "mobile": "图框收窄，参数 2×2，修订表可横向滚动",
+      "specimen": "assets/styles/blueprint-draft.html",
+      "energy": "loud",
+      "best_for": "工程/硬件/建筑/开源硬件/规格文档/技术白皮书",
+      "avoid_for": "时尚、情感类、儿童",
+      "mood": "图纸、测量、冷静精确"
+    },
+    {
+      "id": "clay-toybox",
+      "archetype": "clay-toybox",
+      "name": "黏土玩具",
+      "en": "Clay Toybox",
+      "category": "童趣",
+      "polarity": "light",
+      "bg": "#FFF1E3",
+      "surface": "#FFFFFF",
+      "ink": "#4A2F4F",
+      "muted": "#7A617D",
+      "accent": "#FF9EC0",
+      "border": "transparent",
+      "radius": "44px",
+      "displayFont": "Baloo 2, Noto Sans SC, sans-serif",
+      "bodyFont": "Baloo 2, Noto Sans SC, sans-serif",
+      "navTopology": "悬浮胶囊导航，hover 时弹性放大+歪头",
+      "heroAnatomy": "标题拆成三块彩色黏土字轮流上下浮动，右侧一堆会眨眼的黏土球",
+      "gridGrammar": "大圆角卡片 + 松散错位，间距很大",
+      "motion": "弹簧过冲（cubic-bezier 1.8），按下压扁，空闲时轻轻浮动",
+      "artType": "圆润粗体 + 中文圆体",
+      "vibe": "可爱、柔软、有弹性",
+      "world": "软胶积木玩具店：一切都像捏出来的",
+      "material": "黏土：超大圆角 + 内高光 + 内阴影 + 柔和投影，糖果粉彩",
+      "set_piece": "黏土球角色眨眼 + 积木弹跳 + 跑马灯条带",
+      "voice": "口语、叠词、温柔",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "blobs",
+        "type": "rounded",
+        "motion": "spring",
+        "material": "clay",
+        "palette": "candy-pastel"
+      },
+      "signatures": [
+        {
+          "id": "puffy",
+          "label": "黏土内光影",
+          "test": "inset\\s+6px\\s+6px"
+        },
+        {
+          "id": "spring",
+          "label": "弹簧过冲",
+          "test": "cubic-bezier\\(\\.34,\\s*1\\.8"
+        },
+        {
+          "id": "pill",
+          "label": "胶囊",
+          "test": "border-radius:\\s*999px"
+        },
+        {
+          "id": "idle",
+          "label": "空闲浮动",
+          "test": "@keyframes\\s+bob"
+        }
+      ],
+      "never": [
+        "硬边",
+        "直角",
+        "黑色描边",
+        "单色线稿"
+      ],
+      "mobile": "球堆叠在标题下方，卡片单列",
+      "specimen": "assets/styles/clay-toybox.html",
+      "energy": "loud",
+      "best_for": "儿童/玩具/亲子/教育 App/休闲游戏",
+      "avoid_for": "金融、法律、奢华、严肃B端",
+      "mood": "软萌、弹性、糖果色"
+    },
+    {
+      "id": "liquid-glass-ios27",
+      "archetype": "liquid-glass-ios27",
+      "name": "液态玻璃",
+      "en": "Liquid Glass iOS 27",
+      "category": "系统",
+      "polarity": "dark",
+      "bg": "#1B1147",
+      "surface": "#1B1147",
+      "ink": "#FFFFFF",
+      "muted": "rgba(255,255,255,0.72)",
+      "accent": "#FFB347",
+      "border": "rgba(255,255,255,0.38)",
+      "radius": "34px",
+      "displayFont": "Inter, Noto Sans SC, sans-serif",
+      "bodyFont": "Inter, Noto Sans SC, sans-serif",
+      "navTopology": "底部/顶部悬浮玻璃胶囊 dock",
+      "heroAnatomy": "超轻体巨型温度数字直接落在场景上（不放卡片），悬浮玻璃胶囊 dock，右侧可拖动的玻璃放大镜，时刻拨盘改变场景",
+      "gridGrammar": "12 列 bento，玻璃只放在色彩之上，不叠玻璃",
+      "motion": "弹簧跟随（透镜）+ 1.1s 色带换色；玻璃本身不乱动",
+      "artType": "超轻体大数字 + 中等字重标注",
+      "vibe": "通透、柔和、有光",
+      "world": "天气 App：真实折射的玻璃浮在清晰的海报式黄昏之上",
+      "material": "位移贴图透镜（边缘折射）+ 高光边 + 深色自适应着色；背景是扁平色带 + 等压线，不是渐变",
+      "set_piece": "可拖动玻璃透镜（backdrop-filter:url(#lens) 位移贴图）+ 清晨/黄昏/深夜拨盘重新着色整个扁平场景",
+      "voice": "天气口吻，一句温柔的话",
+      "fingerprint": {
+        "polarity": "chromatic",
+        "composition": "scene",
+        "type": "sans-light",
+        "motion": "spring-damped",
+        "material": "refractive-glass",
+        "palette": "posterized-dusk"
+      },
+      "signatures": [
+        {
+          "id": "refraction",
+          "label": "位移贴图折射",
+          "test": "feDisplacementMap"
+        },
+        {
+          "id": "lens-backdrop",
+          "label": "backdrop-filter 引用透镜",
+          "test": "backdrop-filter:\\s*url\\(#|backdropFilter=`url\\(#"
+        },
+        {
+          "id": "flat-bands",
+          "label": "扁平色带场景",
+          "test": "class=\"band\""
+        },
+        {
+          "id": "no-gradient",
+          "label": "零 CSS 渐变",
+          "test": "^(?![\\s\\S]*(linear|radial|conic)-gradient\\s*\\(\\s*(?!.*<))(?![\\s\\S]*\\.field)"
+        }
+      ],
+      "never": [
+        "模糊的彩色渐变圆斑 / 极光 / 网格渐变背景",
+        "任何 CSS 渐变充当背景",
+        "玻璃叠玻璃",
+        "实色卡片"
+      ],
+      "mobile": "拨盘换到标题下，透镜缩小到 150px，卡片单列",
+      "specimen": "assets/styles/liquid-glass-ios27.html",
+      "energy": "loud",
+      "best_for": "iOS 与系统/智能硬件/相机/天气/苹果生态应用发布",
+      "avoid_for": "纸媒、复古、长文章",
+      "mood": "折射玻璃、通透、系统感"
+    },
+    {
+      "id": "cockpit-dense",
+      "archetype": "cockpit-dense",
+      "name": "驾驶舱高密度",
+      "en": "Cockpit Dense",
+      "category": "数据",
+      "polarity": "dark",
+      "bg": "#0A0D12",
+      "surface": "#10151C",
+      "ink": "#C9D4E3",
+      "muted": "#6C7A8E",
+      "accent": "#4DB5FF",
+      "border": "#242D3A",
+      "radius": "0px",
+      "displayFont": "Chakra Petch, Noto Sans SC, sans-serif",
+      "bodyFont": "Chakra Petch, Noto Sans SC, sans-serif",
+      "navTopology": "顶栏：标识 + 视图标签 + 时钟，没有大导航",
+      "heroAnatomy": "KPI 条（6 格）→ 左表格右侧仪表/迷你图/告警，一屏看完",
+      "gridGrammar": "1px 栅线分隔面板，表头吸顶",
+      "motion": "状态点 steps 闪烁，仪表分段填充，其余静止",
+      "artType": "Chakra 标签 + JetBrains 等宽数字（tabular-nums）",
+      "vibe": "冷静、专业、高信息量",
+      "world": "机场运控塔：每个像素都在传达信息",
+      "material": "深灰仪表盘 + 1px 栅线 + 分段仪表 + 形状+颜色双编码状态",
+      "set_piece": "分段仪表 + 形状编码状态（圆/三角/菱形）+ 吸顶表头",
+      "voice": "缩写、数字、单位",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "panels",
+        "type": "condensed-mono",
+        "motion": "pulse",
+        "material": "instrument",
+        "palette": "signal"
+      },
+      "signatures": [
+        {
+          "id": "tabular",
+          "label": "等宽数字",
+          "test": "tabular-nums"
+        },
+        {
+          "id": "segmented",
+          "label": "分段仪表",
+          "test": "repeating-linear-gradient\\(90deg"
+        },
+        {
+          "id": "shape-status",
+          "label": "形状编码状态",
+          "test": "clip-path:\\s*polygon"
+        },
+        {
+          "id": "gridline",
+          "label": "1px 栅线",
+          "test": "gap:\\s*1px"
+        }
+      ],
+      "never": [
+        "圆角",
+        "大标题",
+        "装饰插图",
+        "仅靠颜色表示状态"
+      ],
+      "mobile": "KPI 2 列，表格横向滚动",
+      "specimen": "assets/styles/cockpit-dense.html",
+      "energy": "calm",
+      "best_for": "数据看板/监控/交易/运维/内部系统",
+      "avoid_for": "营销落地页、情感品牌",
+      "mood": "高密度、信号、仪表"
+    },
+    {
+      "id": "field-notes-botanical",
+      "archetype": "field-notes-botanical",
+      "name": "植物手账",
+      "en": "Field Notes Botanical",
+      "category": "自然",
+      "polarity": "light",
+      "bg": "#F7F0E1",
+      "surface": "#EFE5CF",
+      "ink": "#2D2A22",
+      "muted": "#7B745F",
+      "accent": "#B4583A",
+      "border": "rgba(120,90,50,0.25)",
+      "radius": "20px",
+      "displayFont": "Fraunces, Noto Serif SC, serif",
+      "bodyFont": "Noto Serif SC, serif",
+      "navTopology": "手写字体导航，hover 为荧光笔涂抹",
+      "heroAnatomy": "左边手写眉题与大标题，右边斜放的标本拍立得，花枝一笔笔画出来",
+      "gridGrammar": "笔记本页面 + 红色边线 + 装订孔，条目行虚线分隔",
+      "motion": "花枝描边 2.8s 生长，叶片依次弹出，拍立得 hover 摆正",
+      "artType": "Fraunces 标题 + 手写 Caveat 批注 + 宋体正文",
+      "vibe": "温暖、个人、有手温",
+      "world": "博物学者的野外笔记本",
+      "material": "牛皮纸 + 米色横线本 + 胶带 + 拍立得标本",
+      "set_piece": "SVG 花枝生长动画 + 胶带 + 斜放的拍立得",
+      "voice": "第一人称观察笔记",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "journal",
+        "type": "serif-hand",
+        "motion": "grow",
+        "material": "kraft",
+        "palette": "kraft-moss"
+      },
+      "signatures": [
+        {
+          "id": "hand",
+          "label": "手写批注字体",
+          "test": "Caveat"
+        },
+        {
+          "id": "tape",
+          "label": "胶带",
+          "test": "repeating-linear-gradient\\(45deg"
+        },
+        {
+          "id": "ruled",
+          "label": "横线本",
+          "test": "repeating-linear-gradient\\(transparent"
+        },
+        {
+          "id": "grow",
+          "label": "描边生长",
+          "test": "stroke-dashoffset"
+        }
+      ],
+      "never": [
+        "科技蓝",
+        "玻璃",
+        "硬阴影",
+        "几何形"
+      ],
+      "mobile": "拍立得置于标题下，条目单列",
+      "specimen": "assets/styles/field-notes-botanical.html",
+      "energy": "calm",
+      "best_for": "植物/咖啡/户外/有机食品/手作/自然品牌",
+      "avoid_for": "科技冷感、金融",
+      "mood": "手记、牛皮纸、生长"
+    },
+    {
+      "id": "klein-monolith",
+      "archetype": "klein-monolith",
+      "name": "克莱因单色",
+      "en": "Klein Monolith",
+      "category": "艺术",
+      "polarity": "light",
+      "bg": "#002FA7",
+      "surface": "#FFFFFF",
+      "ink": "#FFFFFF",
+      "muted": "#EEF1FB",
+      "accent": "#FFFFFF",
+      "border": "transparent",
+      "radius": "0px",
+      "displayFont": "Instrument Serif, Noto Serif SC, serif",
+      "bodyFont": "Archivo, Noto Sans SC, sans-serif",
+      "navTopology": "极简反色顶栏（mix-blend-mode:difference）",
+      "heroAnatomy": "整屏蓝，巨型 “Bleu” 衬线字被屏幕裁切，白色圆随滚动下沉",
+      "gridGrammar": "整面色块交替（蓝/白/浅蓝），无卡片",
+      "motion": "色块滑动、1s 指数缓出、滚动视差",
+      "artType": "Instrument Serif 超巨型 + Archivo 小字大写",
+      "vibe": "极简、艺术、克制",
+      "world": "只用一种蓝的空间装置工作室",
+      "material": "国际克莱因蓝 #002FA7 的整面色块 + 白 + 巨大被裁切的衬线字",
+      "set_piece": "巨字被视口裁切 + 滚动视差白圆 + 满屏色墙",
+      "voice": "极短，像展签",
+      "fingerprint": {
+        "polarity": "chromatic",
+        "composition": "monolith",
+        "type": "serif-giant",
+        "motion": "plane-slide",
+        "material": "pigment",
+        "palette": "ikb"
+      },
+      "signatures": [
+        {
+          "id": "ikb",
+          "label": "克莱因蓝",
+          "test": "#002fa7"
+        },
+        {
+          "id": "giant",
+          "label": "巨型字(>=180px)",
+          "test": "clamp\\(180px"
+        },
+        {
+          "id": "blend",
+          "label": "反色顶栏",
+          "test": "mix-blend-mode:\\s*difference"
+        },
+        {
+          "id": "planes",
+          "label": "整面色块",
+          "test": "min-height:\\s*(100|90)svh"
+        }
+      ],
+      "never": [
+        "第二种颜色",
+        "渐变",
+        "阴影",
+        "圆角卡片",
+        "图标"
+      ],
+      "mobile": "巨字缩放到 64vw，墙改纵向",
+      "specimen": "assets/styles/klein-monolith.html",
+      "energy": "loud",
+      "best_for": "艺术展/文化机构/品牌宣言/概念产品/单页叙事",
+      "avoid_for": "信息密集的产品页",
+      "mood": "单色巨构、宣言感"
+    },
+    {
+      "id": "ink-guofeng",
+      "archetype": "ink-guofeng",
+      "name": "国风水墨",
+      "en": "Ink Guofeng",
+      "category": "东方",
+      "energy": "loud",
+      "polarity": "light",
+      "bg": "#E6E3D3",
+      "surface": "#DCD9C6",
+      "ink": "#1A1814",
+      "muted": "#8A8A7C",
+      "accent": "#B5352A",
+      "border": "rgba(26,24,20,0.35)",
+      "radius": "0px",
+      "displayFont": "Noto Serif SC, serif",
+      "bodyFont": "Noto Serif SC, serif",
+      "artType": "宋体粗细对比 + 真·毛笔书写的大字（画布笔锋模拟）",
+      "world": "一间徽州墨坊：青绿山水、长卷徐徐展开、毛笔当场写字",
+      "vibe": "留白、墨韵、有笔锋",
+      "voice": "短句、半文言、有画面",
+      "material": "宣纸灰绿 + 程序化皴法山水 + 泥金墨锭 + 一枚朱砂印",
+      "gridGrammar": "首屏山水视差 → 滚动横向展开的长卷 → 墨锭陈列",
+      "heroAnatomy": "毛笔逐笔写出的「山水」大字 + 四层程序化青绿山峦 + 竖排题名 + 朱印落款，可拖动以墨作画",
+      "navTopology": "顶部散落细字导航，字距宽，hover 为毛笔飞白下划线",
+      "motion": "笔画有轻重与飞白（真实笔锋模拟）；其余缓慢、墨晕式显现",
+      "set_piece": "Canvas 毛笔书写（沿 SVG 路径取点，刷毛随机缺墨 = 飞白）+ 程序化山水 + 滚动横向展开的长卷",
+      "mobile": "毛笔字占满首屏宽度；长卷改为底部题跋切换；墨锭变横向吸附滑动",
+      "never": [
+        "圆角卡片",
+        "紫蓝渐变",
+        "红金龙纹等廉价国风",
+        "emoji",
+        "把中文竖排做成装饰而无阅读顺序"
+      ],
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "handscroll",
+        "type": "brush-song",
+        "motion": "brush-write",
+        "material": "ink-wash",
+        "palette": "qinglv-cinnabar"
+      },
+      "signatures": [
+        {
+          "id": "brush",
+          "label": "毛笔笔锋模拟",
+          "test": "getPointAtLength"
+        },
+        {
+          "id": "bristle",
+          "label": "刷毛飞白",
+          "test": "bristle"
+        },
+        {
+          "id": "ridge",
+          "label": "程序化山峦",
+          "test": "displace"
+        },
+        {
+          "id": "seal",
+          "label": "朱砂印",
+          "test": "--cinnabar"
+        },
+        {
+          "id": "scroll",
+          "label": "滚动展开长卷",
+          "test": "position\\s*:\\s*sticky"
+        }
+      ],
+      "specimen": "assets/styles/ink-guofeng.html",
+      "best_for": "中国传统文化/书画/茶墨文房/博物馆/非遗/节气诗词/国风游戏与文旅",
+      "avoid_for": "廉价红金龙纹式伪国风、纯科技感发布",
+      "mood": "山水、毛笔书写、留白与朱印"
+    },
+    {
+      "id": "hardware-synth",
+      "archetype": "hardware-synth",
+      "name": "硬件合成器",
+      "en": "Hardware Synth",
+      "category": "工业",
+      "energy": "loud",
+      "polarity": "light",
+      "bg": "#A9A69D",
+      "surface": "#D8D5CC",
+      "ink": "#1D1C1A",
+      "muted": "#6D6A61",
+      "accent": "#FF5A1F",
+      "border": "rgba(0,0,0,0.25)",
+      "radius": "0px",
+      "displayFont": "Archivo Black, sans-serif",
+      "bodyFont": "Archivo, sans-serif",
+      "artType": "Archivo Black 巨标 + 等宽丝印小字",
+      "world": "页面本身是一台口袋合成器：注塑面板、丝印标注、会吸附刻度的旋钮、能发声的步进序列器",
+      "vibe": "触感、玩具般的精密、可操作",
+      "voice": "短标签、大写、产品说明书口吻",
+      "material": "注塑塑料 + 丝印 + 橡胶按键 + 绿色 LCD",
+      "gridGrammar": "整页是一块面板：标题区 → 旋钮 + LCD → 16 步序列 → 参数",
+      "heroAnatomy": "超大 Archivo Black 机型名 + 四个真能转的旋钮 + 实时示波器",
+      "navTopology": "无导航栏；功能即控件",
+      "motion": "旋钮每格有刻度吸附；按键按下有 4px 行程；LED 随节拍点亮",
+      "set_piece": "真能转的旋钮 + WebAudio 序列器 + 示波器（LCD 显示真实波形）",
+      "mobile": "LCD 提到最上；旋钮 2×2 放大；序列器 8×2",
+      "never": "阴影以外的渐变装饰",
+      "fingerprint": {
+        "polarity": "light",
+        "composition": "faceplate",
+        "type": "grotesk-silkscreen",
+        "motion": "detent",
+        "material": "moulded-plastic",
+        "palette": "orange-grey"
+      },
+      "signatures": [
+        {
+          "id": "knob",
+          "label": "可转动旋钮",
+          "test": "role=\"slider\""
+        },
+        {
+          "id": "detent",
+          "label": "刻度吸附",
+          "test": "detent"
+        },
+        {
+          "id": "scope",
+          "label": "实时示波器",
+          "test": "createAnalyser"
+        },
+        {
+          "id": "plastic",
+          "label": "塑料面板",
+          "test": "--plastic"
+        }
+      ],
+      "specimen": "assets/styles/hardware-synth.html",
+      "best_for": "硬件产品/音乐科技/创客工具/乐器与音频应用/玩具式生产力工具",
+      "avoid_for": "金融、医疗、法律、奢华",
+      "mood": "触感、精密、好玩、橙灰"
+    },
+    {
+      "id": "papercut-depth",
+      "archetype": "papercut-depth",
+      "name": "剪纸层叠",
+      "en": "Papercut Depth",
+      "category": "手作",
+      "energy": "calm",
+      "polarity": "chromatic",
+      "bg": "#F6E6C8",
+      "surface": "#F2B266",
+      "ink": "#2F2540",
+      "muted": "#7A3350",
+      "accent": "#C4484D",
+      "border": "rgba(0,0,0,0.25)",
+      "radius": "0px",
+      "displayFont": "Fraunces, serif",
+      "bodyFont": "Jost, sans-serif",
+      "artType": "Fraunces 粗衬线 + Jost 小标",
+      "world": "万物都是剪刀剪出来的彩纸，一层压一层，景深只来自真实的纸影",
+      "vibe": "温暖、手工、旅行感",
+      "voice": "口语、画面感、像手写的旅行卡片",
+      "material": "彩纸 + 硬接触阴影 + 软落影 + 扇形撕边",
+      "gridGrammar": "首屏五层纸山水视差 → 一张张锯齿边纸页叠上来 → 车票卡",
+      "heroAnatomy": "五层剪纸山林 + 纸火车缓缓驶过 + 巨型衬线标题",
+      "navTopology": "顶栏深色纸条",
+      "motion": "层间视差（指针与滚动）；票卡弹性悬浮",
+      "set_piece": "五层剪刀山水 + 沿边锯齿 die-cut 纸页 + 穿孔车票",
+      "mobile": "车票改为横向吸附滑动；火车缩小",
+      "never": "渐变填充、模糊阴影之外的光效、圆角卡片",
+      "fingerprint": {
+        "polarity": "chromatic",
+        "composition": "stacked-layers",
+        "type": "soft-serif",
+        "motion": "parallax-depth",
+        "material": "cut-paper",
+        "palette": "sunrise-flat"
+      },
+      "signatures": [
+        {
+          "id": "shadow",
+          "label": "纸影",
+          "test": "drop-shadow"
+        },
+        {
+          "id": "diecut",
+          "label": "剪切边",
+          "test": "clip-path|clipPath"
+        },
+        {
+          "id": "layers",
+          "label": "多层视差",
+          "test": "class=\"layer\""
+        },
+        {
+          "id": "paper",
+          "label": "纸色变量",
+          "test": "--paper-1"
+        }
+      ],
+      "specimen": "assets/styles/papercut-depth.html",
+      "best_for": "旅行/文旅/绘本/儿童教育/手作品牌/节日活动/小众咖啡与书店",
+      "avoid_for": "信息密集的后台、金融、科技冷感",
+      "mood": "温暖、手作、有景深"
+    },
+    {
+      "id": "arcade-crt",
+      "archetype": "arcade-crt",
+      "name": "街机 CRT",
+      "en": "Arcade CRT",
+      "category": "游戏",
+      "energy": "loud",
+      "polarity": "dark",
+      "bg": "#07070B",
+      "surface": "#1A1A26",
+      "ink": "#F4F1EA",
+      "muted": "#6E6E8C",
+      "accent": "#FFD51F",
+      "border": "rgba(0,0,0,0.25)",
+      "radius": "0px",
+      "displayFont": "Silkscreen, monospace",
+      "bodyFont": "Chakra Petch, sans-serif",
+      "artType": "Silkscreen 像素字 + Chakra Petch 正文",
+      "world": "页面是一台街机：凸面 CRT、扫描线、一个真能玩的像素小游戏（没人玩时自动演示）",
+      "vibe": "怀旧、直白、四色原色",
+      "voice": "全大写短句、投币口吻",
+      "material": "CRT 荧幕 + 机箱面板 + 像素精灵",
+      "gridGrammar": "机箱面板：左 CRT 右标题与 HUD；下方排行榜",
+      "heroAnatomy": "可游玩的 8-bit 射击小游戏 + 像素大标题 + 实时得分 HUD",
+      "navTopology": "无导航；跑马灯横幅",
+      "motion": "逐帧步进（steps）；闪烁的 INSERT COIN",
+      "set_piece": "画布 8-bit 精灵游戏（吸引模式自动演示，按键/触摸即开始）",
+      "mobile": "CRT 置顶；加三枚触控按键；排行榜单列",
+      "never": "辉光渐变、圆角卡片、平滑缓动",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "bezel-hud",
+        "type": "pixel",
+        "motion": "sprite-step",
+        "material": "crt",
+        "palette": "arcade-primary"
+      },
+      "signatures": [
+        {
+          "id": "crt",
+          "label": "CRT 扫描线",
+          "test": "repeating-linear-gradient\\(0deg"
+        },
+        {
+          "id": "sprites",
+          "label": "像素精灵",
+          "test": "spr\\("
+        },
+        {
+          "id": "steps",
+          "label": "逐帧动画",
+          "test": "steps\\("
+        },
+        {
+          "id": "pix",
+          "label": "像素字体",
+          "test": "Silkscreen"
+        }
+      ],
+      "specimen": "assets/styles/arcade-crt.html",
+      "best_for": "游戏/电竞/独立开发者作品/复古主题活动/像素艺术/技术社区趣味页",
+      "avoid_for": "金融、医疗、奢华、严肃企业站",
+      "mood": "怀旧、好玩、四色原色"
+    },
+    {
+      "id": "kinetic-type-wall",
+      "archetype": "kinetic-type-wall",
+      "name": "动态字墙",
+      "en": "Kinetic Type Wall",
+      "category": "排版",
+      "energy": "loud",
+      "polarity": "dark",
+      "bg": "#0B0B0A",
+      "surface": "#16160F",
+      "ink": "#F2F1EA",
+      "muted": "#8B8A82",
+      "accent": "#D7FF3D",
+      "border": "rgba(0,0,0,0.25)",
+      "radius": "0px",
+      "displayFont": "Archivo Black, sans-serif",
+      "bodyFont": "Archivo, sans-serif",
+      "artType": "Archivo Black 满宽巨字 + Space Mono 标签",
+      "world": "没有一张图：页面是一面巨型字母墙，字母躲开你的指针，跑马灯随滚动速度倾斜",
+      "vibe": "直接、锋利、字体即图像",
+      "voice": "极短英文标题 + 一句中文说明",
+      "material": "纯排版：Archivo Black 巨字 + 酸性柠檬绿",
+      "gridGrammar": "三行满宽巨字 → 双向跑马灯 → 在线字体测试 → 字符格",
+      "heroAnatomy": "铺满视口的巨型大写字母，指针靠近时倾斜、拉伸、躲闪",
+      "navTopology": "悬浮极细等宽导航（difference 混合）",
+      "motion": "磁性斥力（指针）+ 滚动速度驱动的跑马灯倾斜",
+      "set_piece": "逐字母磁性躲闪 + 滚速倾斜的双向跑马灯 + 可编辑字体测试器",
+      "mobile": "三行巨字改为竖排「图腾」三列；其余纵向流",
+      "never": "图片、插画、渐变、圆角",
+      "fingerprint": {
+        "polarity": "dark",
+        "composition": "type-wall",
+        "type": "grotesk-giant",
+        "motion": "magnetic",
+        "material": "pure-type",
+        "palette": "black-lime"
+      },
+      "signatures": [
+        {
+          "id": "magnet",
+          "label": "磁性字母",
+          "test": "function magnet"
+        },
+        {
+          "id": "marquee",
+          "label": "滚速跑马灯",
+          "test": "data-dir"
+        },
+        {
+          "id": "tester",
+          "label": "在线测试器",
+          "test": "contenteditable"
+        },
+        {
+          "id": "lime",
+          "label": "柠檬绿",
+          "test": "--lime"
+        }
+      ],
+      "specimen": "assets/styles/kinetic-type-wall.html",
+      "best_for": "字体厂牌/排版工作室/设计机构/发布会倒计时/品牌宣言页/潮流媒体",
+      "avoid_for": "需要大量图片的电商、儿童、母婴",
+      "mood": "锋利、直接、反图像"
+    }
+  ]
+}

@@ -140,7 +140,11 @@ enum class BixAction {
     /** Planting and waving a pixel goal flag on a milestone hill (Proactive Goals & Check-in). */
     GoalFlag,
     /** Standing guard before a glowing pixel privacy fence blocking private notifications. */
-    PrivacyFence
+    PrivacyFence,
+    Forge,
+    Constellation,
+    WarRoom,
+    Arena
 }
 
 /** User-selectable 8-bit pixel accessories synced across every Bix appearance in the app. */
@@ -149,7 +153,10 @@ enum class BixAccessory(val label: String) {
     Shades("墨镜"),
     HardHat("安全帽"),
     Crown("皇冠"),
-    Headset("耳机")
+    Headset("耳机"),
+    Cape("英雄披风"),
+    Astronaut("宇航头盔"),
+    CyberHalo("赛博光环")
 }
 
 object BixPrefs {
@@ -227,7 +234,8 @@ fun classifyToolBixAction(toolName: String): BixAction = when (toolName) {
     "recall_spill" -> BixAction.Spill
     "board_write", "board_read" -> BixAction.Blackboard
     "open_deeplink" -> BixAction.Handoff
-    else -> BixAction.Coding
+    "forge_create" -> BixAction.Forge
+    else -> if (toolName.startsWith("forge_")) BixAction.Forge else BixAction.Coding
 }
 
 /**
@@ -560,6 +568,10 @@ fun bixCycleMs(action: BixAction): Int = when (action) {
     BixAction.MemoryPod -> 920
     BixAction.GoalFlag -> 700
     BixAction.PrivacyFence -> 860
+    BixAction.Forge -> 560
+    BixAction.Constellation -> 1300
+    BixAction.WarRoom -> 960
+    BixAction.Arena -> 620
     else -> 1300
 }
 
@@ -582,7 +594,8 @@ private fun bixHasProp(action: BixAction): Boolean = when (action) {
     BixAction.Teaching, BixAction.Budget, BixAction.Sleeping, BixAction.Alarm,
     BixAction.Router, BixAction.Ticket, BixAction.Spill, BixAction.Watchdog,
     BixAction.Blackboard, BixAction.Debate,
-    BixAction.Relay, BixAction.Island, BixAction.MemoryPod, BixAction.GoalFlag, BixAction.PrivacyFence -> true
+    BixAction.Relay, BixAction.Island, BixAction.MemoryPod, BixAction.GoalFlag, BixAction.PrivacyFence,
+    BixAction.Forge, BixAction.Constellation, BixAction.WarRoom, BixAction.Arena -> true
     else -> false
 }
 
@@ -625,6 +638,10 @@ fun DrawScope.drawBixPose(
         BixAction.MemoryPod -> drawBixMemoryPod(phase, compact, acc)
         BixAction.GoalFlag -> drawBixGoalFlag(phase, compact, acc)
         BixAction.PrivacyFence -> drawBixPrivacyFence(phase, compact, acc)
+        BixAction.Forge -> drawBixForge(phase, compact, acc)
+        BixAction.Constellation -> drawBixConstellation(phase, compact, acc)
+        BixAction.WarRoom -> drawBixWarRoom(phase, compact, acc)
+        BixAction.Arena -> drawBixArena(phase, compact, acc)
     }
 }
 
@@ -740,6 +757,17 @@ private fun DrawScope.drawCoreBix(
         }
     }
 
+    // Hero Cape drawn behind body when equipped
+    if (accessory == BixAccessory.Cape) {
+        p(1.6f, 6.2f, 2.0f, 5.2f, BixStopRed)
+        p(10.4f, 6.2f, 2.0f, 5.2f, BixStopRed)
+        p(2.4f, 10.6f, 9.2f, 1.8f, Color(0xFFB02533))
+    }
+    if (accessory == BixAccessory.CyberHalo) {
+        p(3.0f, 0.1f, 8.0f, 0.9f, Color(0xFF5CE1E6))
+        p(4.2f, 1.0f, 5.6f, 0.5f, BixCodeVolt)
+    }
+
     // Body silhouette & warm honey fill
     p(3f, 3f, 8f, 1f, BixOutline)
     p(2f, 4f, 10f, 6f, BixOutline)
@@ -813,6 +841,11 @@ private fun DrawScope.drawCoreBix(
         p(7.5f, 6.2f, 2.8f, 1.4f, Color(0xFF14161A))
         p(4.2f, 6.4f, 0.9f, 0.5f, Color.White.copy(alpha = 0.75f))
         p(8.0f, 6.4f, 0.9f, 0.5f, Color.White.copy(alpha = 0.75f))
+    } else if (accessory == BixAccessory.Astronaut) {
+        p(2.2f, 2.4f, 9.6f, 0.8f, Color(0xFFE6F4FA))
+        p(2.2f, 2.4f, 0.8f, 7.0f, Color(0xFFE6F4FA))
+        p(11.0f, 2.4f, 0.8f, 7.0f, Color(0xFFE6F4FA))
+        p(3.0f, 3.2f, 8.0f, 5.4f, Color(0x385CE1E6))
     } else if (accessory == BixAccessory.Headset) {
         // Headband arch + glowing ear cups
         p(3.0f, 2.4f, 8.0f, 0.8f, BixLaptopEdge)
@@ -1415,6 +1448,77 @@ private fun DrawScope.drawBixPrivacyFence(phase: Float, compact: Boolean, acc: B
     px(2.6f, 1.0f, 1.6f, 1.6f, u, sx, sy, BeeGreen)
 }
 
+/** v0.8.0 Forge: Bix hammering glowing golden pixels on a mini anvil with flying sparks! */
+private fun DrawScope.drawBixForge(phase: Float, compact: Boolean, acc: BixAccessory) {
+    val u = if (compact) size.height / 14f else size.height / 17f
+    val bx = if (compact) 0.4f * u else (size.width - 21f * u) * 0.5f
+    val by = size.height - 13.5f * u
+    val strike = phase > 0.5f
+    drawCoreBix(bx, by, u, wingUp = strike, face = 1, accessory = acc)
+    val sx = bx + 11.8f * u
+    val sy = by + 2.2f * u
+    px(0.6f, 5.2f, 6.4f, 1.6f, u, sx, sy, Color(0xFF5A6270))
+    px(1.8f, 6.8f, 4.0f, 2.2f, u, sx, sy, Color(0xFF3E4450))
+    val hy = if (strike) 3.2f else 1.2f
+    px(2.6f, hy, 2.6f, 1.5f, u, sx, sy, BixGold)
+    px(1.2f, hy + 0.5f, 1.6f, 0.7f, u, sx, sy, BixStripe)
+    if (strike) {
+        px(4.8f, 1.4f, 1.0f, 1.0f, u, sx, sy, BixCodeVolt)
+        px(6.2f, 2.6f, 0.9f, 0.9f, u, sx, sy, BixCoral)
+        px(2.0f, 0.8f, 0.9f, 0.9f, u, sx, sy, BixGoldLight)
+    }
+}
+
+/** v0.8.0 Constellation: Bix gazing through a pixel star-map with twinkling golden & cyan stars. */
+private fun DrawScope.drawBixConstellation(phase: Float, compact: Boolean, acc: BixAccessory) {
+    val u = if (compact) size.height / 14f else size.height / 17f
+    val bx = if (compact) 0.4f * u else (size.width - 21f * u) * 0.5f
+    val by = size.height - 13.5f * u
+    drawCoreBix(bx, by, u, wingUp = phase < 0.5f, face = 4, accessory = acc)
+    val sx = bx + 11.8f * u
+    val sy = by + 1.0f * u
+    val twinkle = phase < 0.5f
+    px(1.2f, 1.2f, 1.4f, 1.4f, u, sx, sy, if (twinkle) BixGoldLight else Color(0xFF5CE1E6))
+    px(5.2f, 2.0f, 1.2f, 1.2f, u, sx, sy, if (twinkle) Color(0xFF5CE1E6) else BixCodeVolt)
+    px(3.2f, 5.2f, 1.5f, 1.5f, u, sx, sy, BixGold)
+    px(2.4f, 2.4f, 1.4f, 0.5f, u, sx, sy, Color(0x66FFFFFF))
+    px(4.2f, 3.6f, 1.2f, 0.5f, u, sx, sy, Color(0x66FFFFFF))
+}
+
+/** v0.8.0 WarRoom: Bix presiding at a round strategy table with glowing holo-token. */
+private fun DrawScope.drawBixWarRoom(phase: Float, compact: Boolean, acc: BixAccessory) {
+    val u = if (compact) size.height / 14f else size.height / 17f
+    val bx = if (compact) 0.4f * u else (size.width - 21f * u) * 0.5f
+    val by = size.height - 13.5f * u
+    drawCoreBix(bx, by, u, wingUp = phase < 0.5f, face = 2, accessory = acc)
+    val sx = bx + 11.8f * u
+    val sy = by + 2.0f * u
+    px(0.6f, 5.4f, 6.6f, 1.6f, u, sx, sy, BixStripe)
+    px(1.4f, 7.0f, 5.0f, 1.8f, u, sx, sy, Color(0xFF2F3542))
+    val glowY = if (phase < 0.5f) 2.2f else 1.5f
+    px(2.8f, glowY, 2.2f, 2.2f, u, sx, sy, Color(0xFF5CE1E6))
+    px(3.4f, glowY + 0.5f, 1.0f, 1.0f, u, sx, sy, BixGoldLight)
+}
+
+/** v0.8.0 Arena: Bix waving twin checkered victory flags at the blind battle arena! */
+private fun DrawScope.drawBixArena(phase: Float, compact: Boolean, acc: BixAccessory) {
+    val u = if (compact) size.height / 14f else size.height / 17f
+    val bx = if (compact) 0.4f * u else (size.width - 21f * u) * 0.5f
+    val by = size.height - 13.5f * u
+    val wave = phase < 0.5f
+    drawCoreBix(bx, by, u, wingUp = wave, face = 2, accessory = acc)
+    val sx = bx + 11.8f * u
+    val sy = by + 1.2f * u
+    px(1.2f, 1.2f, 0.8f, 7.2f, u, sx, sy, BixGoldLight)
+    val fy = if (wave) 1.2f else 1.8f
+    px(2.0f, fy, 1.4f, 1.4f, u, sx, sy, Color.White)
+    px(3.4f, fy, 1.4f, 1.4f, u, sx, sy, BixOutline)
+    px(4.8f, fy, 1.4f, 1.4f, u, sx, sy, Color.White)
+    px(2.0f, fy + 1.4f, 1.4f, 1.4f, u, sx, sy, BixOutline)
+    px(3.4f, fy + 1.4f, 1.4f, 1.4f, u, sx, sy, BixCodeVolt)
+    px(4.8f, fy + 1.4f, 1.4f, 1.4f, u, sx, sy, BixOutline)
+}
+
 // ============================================================
 // 3. Physical Bounce-Up & Roof-Landing Stage (半弹出摘要框顶栖息)
 // ============================================================
@@ -1775,7 +1879,8 @@ fun BixBadgeCard() {
             BixAction.Budget, BixAction.Alarm, BixAction.Sleeping, BixAction.Blocked,
             BixAction.Router, BixAction.Ticket, BixAction.Spill, BixAction.Watchdog,
             BixAction.Blackboard, BixAction.Debate,
-            BixAction.Relay, BixAction.Island, BixAction.MemoryPod, BixAction.GoalFlag, BixAction.PrivacyFence
+            BixAction.Relay, BixAction.Island, BixAction.MemoryPod, BixAction.GoalFlag, BixAction.PrivacyFence,
+            BixAction.Forge, BixAction.Constellation, BixAction.WarRoom, BixAction.Arena
         )
     }
 

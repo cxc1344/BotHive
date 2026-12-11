@@ -724,6 +724,12 @@ class Store(private val ctx: Context) {
             skills.addAll(PRESET_SKILLS.filter { p -> skills.none { it.id == p.id } })
             skillsSeeded = true
             save()
+        } else if (skills.none { it.id == "preset-taste-engine" }) {
+            // v0.8.1: auto-install bundled Taste Engine v5.1 skill for existing users on upgrade.
+            PRESET_SKILLS.firstOrNull { it.id == "preset-taste-engine" }?.let {
+                skills.add(0, it)
+                save()
+            }
         }
         // In-process routine scheduler: fires due self-assigned tasks while the app process lives.
         scope.launch {

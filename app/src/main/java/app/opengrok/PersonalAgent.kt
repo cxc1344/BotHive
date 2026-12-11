@@ -169,13 +169,11 @@ object PersonalAgent {
             .joinToString("\n") { "- [${it.category.label}/${it.confidence.label}] ${it.content}" }
         val tk = SuperAgent.createTicket(
             title = "目标跟进：${goal.title}",
-            goal = goal.title,
             ownerBotId = targetBotId,
+            chatId = chatId,
             priority = 2,
-            source = "personal_goal",
-            threadChatId = chatId
+            checkpoint = "触发主动 Check-in（Draft-First）"
         )
-        SuperAgent.updateTicket(tk.id, checkpoint = "触发主动 Check-in（Draft-First）")
         val prompt = buildString {
             append("请为我的长期目标「${goal.title}」做一次轻量、眼里有活儿的主动 Check-in（Draft-First）：\n")
             if (goal.notes.isNotBlank()) append("目标备注：${goal.notes}\n")

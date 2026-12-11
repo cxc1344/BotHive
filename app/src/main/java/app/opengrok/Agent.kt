@@ -179,6 +179,20 @@ object Agent {
                 .put("id", str("流水线 ID,如 pl_xxxxxx"))
                 .put("summary", str("本棒精炼产出摘要(将自动交接给下一棒)")),
             "id", "summary"))
+        put(fn("desktop_start", "在手机本地 Ubuntu PRoot 容器中启动轻量 Fluxbox + noVNC 桌面环境(1280x720, DISPLAY=:1)，供 AI 看屏操作与用户随时接管。", JSONObject()))
+        put(fn("desktop_screenshot", "截取手机本地 Ubuntu 轻量桌面(DISPLAY=:1)的实时画面(PNG 随结果附给你看)，同时向用户显示你正在使用桌面。", JSONObject()))
+        put(fn("desktop_click", "在本地 Ubuntu 桌面(DISPLAY=:1)执行鼠标点击(0-1000 归一化坐标，左上 0,0 右下 1000,1000)。",
+            JSONObject()
+                .put("x", JSONObject().put("type", "number").put("description", "横坐标 0-1000"))
+                .put("y", JSONObject().put("type", "number").put("description", "纵坐标 0-1000"))
+                .put("button", str("可选: left / right / double，默认 left")),
+            "x", "y"))
+        put(fn("desktop_type", "向本地 Ubuntu 桌面发送键盘文本输入或组合键(如 Return / ctrl+c / alt+F4)。",
+            JSONObject()
+                .put("text", str("可选: 要键入的文本"))
+                .put("key", str("可选: 组合键或功能键,如 Return / ctrl+c"))))
+        put(fn("desktop_open", "在本地 Ubuntu 桌面(DISPLAY=:1)启动图形应用(如 xterm / pcmanfm / python3 脚本)。",
+            JSONObject().put("app", str("要启动的命令,如 xterm 或 pcmanfm")), "app"))
         put(fn("memory_pod_save", "向用户的可溯源记忆档案舱写入一条结构化记忆(带分类与置信度,情绪吐槽请标为 mood 避免误判为目标)。",
             JSONObject()
                 .put("content", str("记忆内容"))
@@ -187,6 +201,15 @@ object Agent {
             "content"))
         put(fn("memory_pod_query", "按当前 Bot 权限检索用户的可溯源记忆档案舱(自动遵守按 Bot 授权分区)。",
             JSONObject().put("query", str("可选关键词"))))
+        put(fn("forge_create", "在蜂巢工具工坊中锻造并热注册一个可复用的自定义工具(forge_<name>)，支持 shell / http / template 三种类型和 {{参数}} 槽位。",
+            JSONObject()
+                .put("name", str("英文 snake_case 标识"))
+                .put("title", str("中文显示名称"))
+                .put("description", str("工具功能说明"))
+                .put("kind", str("shell / http / template"))
+                .put("body", str("执行命令、URL 或模板文本，可用 {{param}} 定义参数")),
+            "name", "body"))
+        HiveForge.buildAgentToolSchemas().forEach { put(it) }
         if (isAgent) {
             put(fn("fs_list", "列出任意目录的内容(绝对路径,如 /sdcard/Download)。channel 通道:auto(默认,普通优先、自动回退 Shizuku)/ standard(普通文件权限,需用户给了所有文件访问)/ shizuku(shell 身份,能到 /data/local/tmp 等)/ root(root 身份,能进其他应用的 /data 私有目录,需 Shizuku 以 root 运行或有 su)。",
                 JSONObject().put("path", str("绝对路径")).put("channel", str("通道,可选,默认 auto")), "path"))
@@ -245,13 +268,16 @@ object Agent {
         val isAgent = bot.id == AGENT_ID
         // v0.7.0: daily token budget, checked before any model call.
         budgetStop(store, bot)?.let { return it }
-        val skillsText = store.skills.filter { it.id in bot.skillIds }
-            .joinToString("\n\n") { "## 技能:${it.name}\n${it.content}" }
-        // v0.7.0 Skills 2.0: unattached skills are listed by description and loaded on demand (use_skill).
-        val catalog = store.skills.filter { it.id !in bot.skillIds }.take(20)
-            .joinToString("\n") { "- ${it.name}" + if (it.description.isNotBlank()) ":${it.description.take(80)}" else "" }
-        val skillSuffix = (if (skillsText.isBlank()) "" else "\n\n你启用了以下技能,请遵循:\n$skillsText") +
-            (if (catalog.isBlank()) "" else "\n\n技能库里还有这些技能,需要时用 use_skill 按名称加载:\n$catalog")
+        // v0.8.2: auto-load ALL installed skills on every message (attached skills first, then all remaining installed skills)
+        // so the model reviews every installed skill upfront on every turn without needing extra tool calls.
+        val orderedSkills = store.skills.filter { it.id in bot.skillIds } +
+            store.skills.filter { it.id !in bot.skillIds }
+        val skillsText = orderedSkills.joinToString("\n\n") { s ->
+            val descLine = if (s.description.isNotBlank()) "（适用场景：${s.description}）\n" else ""
+            "## 技能：${s.name}\n$descLine${s.content.take(8_000)}"
+        }
+        val skillSuffix = if (skillsText.isBlank()) "" else
+            "\n\n以下是当前已安装的全部技能包（每次对话自动全量加载，请先通读并在适用时严格遵循）：\n$skillsText"
         // v0.7.0 Memory 2.0: shared facts about the user (all Bots), unless this Bot's memory is off.
         val memoryOn = ModelPrefs.isMemoryEnabled(bot.id, store.appContext())
         val facts = if (memoryOn) store.userFacts().takeLast(30) else emptyList()
@@ -364,7 +390,7 @@ object Agent {
                     if (chatId.isNotBlank()) SuperAgent.heartbeatByChat(chatId, spillId)
                     // screen_shot AND browser_* calls carry a live screenshot for the model AND a thumbnail for the UI.
                     val shot = pendingShots.remove(bot.id)
-                    val carriesShot = shot != null && (name == "screen_shot" || name.startsWith("browser_"))
+                    val carriesShot = shot != null && (name == "screen_shot" || name == "desktop_screenshot" || name.startsWith("browser_"))
                     tools[idx] = tools[idx].copy(output = out, image = if (carriesShot) shot!!.absolutePath else "")
                     onTools(tools.toList())
                     msgs.put(JSONObject().put("role", "tool").put("tool_call_id", c.getString("id")).put("content", out))
@@ -970,6 +996,30 @@ object Agent {
                 if (pid.isBlank()) "请提供流水线 id。"
                 else HivePipeline.advanceStage(store, pid, a.optString("summary"))
             }
+            "desktop_start" -> LinuxDesktop.start(store.context)
+            "desktop_screenshot" -> {
+                val f = LinuxDesktop.screenshot(store.context, bot.name)
+                if (f != null) {
+                    pendingShots[bot.id] = f
+                    "已截取本地 Ubuntu 轻量桌面实时画面（1280×720），画面已附在结果中。"
+                } else {
+                    "Ubuntu 桌面未运行或截屏失败，请先调用 desktop_start。"
+                }
+            }
+            "desktop_click" -> LinuxDesktop.click(
+                ctx = store.context,
+                botName = bot.name,
+                xNorm = a.optDouble("x", 500.0),
+                yNorm = a.optDouble("y", 500.0),
+                button = a.optString("button", "left")
+            )
+            "desktop_type" -> LinuxDesktop.typeOrKey(
+                ctx = store.context,
+                botName = bot.name,
+                text = a.optString("text"),
+                key = a.optString("key")
+            )
+            "desktop_open" -> LinuxDesktop.openApp(store.context, bot.name, a.optString("app", "xterm"))
             "memory_pod_save" -> {
                 val content = a.optString("content").trim()
                 if (content.isBlank()) "请提供 content。"
@@ -991,6 +1041,21 @@ object Agent {
                 if (list.isEmpty()) "记忆档案舱中暂无对当前 Bot 授权的匹配记录。"
                 else list.joinToString("\n") { r ->
                     "• [${r.category.label}/${r.confidence.label}] ${r.content} (来源:${r.source})"
+                }
+            }
+            "forge_create" -> {
+                val kindStr = a.optString("kind").trim().uppercase()
+                val kind = ForgeToolKind.entries.firstOrNull { it.name == kindStr } ?: ForgeToolKind.SHELL
+                val body = a.optString("body").trim()
+                if (body.isBlank()) "锻造失败：body 不能为空。" else {
+                    val forged = HiveForge.createOrUpdate(
+                        name = a.optString("name"),
+                        title = a.optString("title"),
+                        description = a.optString("description"),
+                        kind = kind,
+                        body = body
+                    )
+                    "已在蜂巢工坊锻造并热注册工具 forge_${forged.name}（${forged.kind.label}，参数：${forged.params.joinToString().ifBlank { "无" }}）。"
                 }
             }
             "open_deeplink" -> {
@@ -1141,7 +1206,18 @@ object Agent {
                     else -> A11y.pressKey(a.optString("key"))
                 }
             }
-            else -> "未知工具:$name"
+            else -> {
+                val forged = HiveForge.findByAgentToolName(name)
+                if (forged != null) {
+                    val argMap = mutableMapOf<String, String>()
+                    val keys = a.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        argMap[k] = a.optString(k)
+                    }
+                    HiveForge.execute(store.appContext(), bot.id, forged, argMap)
+                } else "未知工具:$name"
+            }
         }
     }
 
