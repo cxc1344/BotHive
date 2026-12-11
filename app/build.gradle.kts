@@ -43,6 +43,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    sourceSets { getByName("main") { java { exclude("app/bothive/**") } } }
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
