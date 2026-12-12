@@ -35,6 +35,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
@@ -68,24 +70,22 @@ import java.util.UUID
 import app.opengrok.ThemeAccent
 import app.opengrok.ThemeAccentDeep
 
-// BotHive vNext · Claude-style skeleton palette (sampled values in UiTokens.kt).
-// The legacy names below are what ~230 call sites reference; re-pointing them here
-// recolours every screen in one place. The bee's own colours live in BeeUi.kt and
-// are untouched. Floating surfaces layer the glass material over these values.
-// Accent colors (Honey/HoneyDeep/HoneyPale) are now driven by ThemeColor (user-selectable).
-val Bg = Color(0xFF0B0C0E)            // Deep Titanium Obsidian canvas
-val Card = Color(0xFF16181D)          // Smoked Crystal Glass fallback
-val Line = Color(0x1FFFFFFF)          // Crisp 12% white optical hairline
-val Fg = Color(0xFFF6F7F9)            // Pearl White primary text
-val Sub = Color(0xFF969BA6)           // Cool Titanium secondary text
+// v0.9.0「瘦身」: the legacy palette names (~230 call sites) now forward to the theme-aware
+// tokens in DesignSystem.kt, so dark / light follow the system and every screen recolours live.
+val Bg: Color get() = HiveColors.bg
+val Card: Color get() = HiveColors.surface
+val Line: Color get() = HiveColors.hairline
+val Fg: Color get() = HiveColors.ink
+val Sub: Color get() = HiveColors.ink2
 val Honey: Color get() = ThemeColor.currentColor
 val HoneyDeep: Color get() = ThemeColor.currentDeep
 val HoneyPale: Color get() = ThemeColor.currentPale
-val Ink = Color(0xFF0B0C0E)           // Crisp obsidian ink on light/accent pills
-val BeeGreen = Color(0xFF9DDC77)      // success/running dot
-val BeeDanger = Color(0xFFE0705A)     // semantic danger coral
-val BeePanel = Color(0xFF121419)      // sunken glass panel fallback
-val BeePanelRaised = Color(0xFF191C23) // raised glass panel fallback
+/** Ink on accent fills (near-black on every accent preset). */
+val Ink: Color get() = HiveColors.onAccent
+val BeeGreen: Color get() = HiveColors.success
+val BeeDanger: Color get() = HiveColors.danger
+val BeePanel: Color get() = HiveColors.surface
+val BeePanelRaised: Color get() = HiveColors.surfaceHigh
 
 // Resolved at composition time via ThemeColor — use these in composables:
 // (getters, not frozen vals: each read re-reads ThemeColor's snapshot state,
@@ -128,20 +128,30 @@ sealed interface Screen {
     data object WarRoom : Screen
     data object ModelArena : Screen
     data object BixEvolution : Screen
+    // v0.9.0「瘦身」: the dock's other three tabs (对话 is Home).
+    data object Tasks : Screen
+    data object Memory : Screen
+    data object MyHive : Screen
 }
+
+/** The four dock destinations, in dock order. */
+val DOCK_TABS: List<Screen> = listOf(Screen.Home, Screen.Tasks, Screen.Memory, Screen.MyHive)
+
+/** Back for the current screen (its parent); screens' back buttons use this so back is consistent. */
+val LocalHiveBack = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
 fun App(store: Store) {
     val ctx = LocalContext.current
     remember { UiState.init(ctx) }
     remember { ThemeColor.init(ctx); BixPrefs.init(ctx); ModelPrefs.init(ctx); SuperAgent.init(ctx); HiveBlackboard.init(ctx); HivePipeline.init(ctx); MemoryPod.init(ctx); PersonalAgent.init(ctx); HiveForge.init(ctx); HiveWarRoom.init(ctx); ModelArena.init(ctx); HiveWatchdog.start(store) }
-    // v0.8.2: auto-check Taste Engine skill updates from github.com/cxc1344/taste-engine on every launch.
-    LaunchedEffect(Unit) { SkillUpdater.checkForUpdate(ctx) }
-    SkillUpdateDialog(store)
+    // v0.9.0: Taste Engine update check at most once per 24 h, silent on failure; an available
+    // update shows as a red dot on 我的蜂巢 and a row in settings (no popup).
+    LaunchedEffect(Unit) { SkillUpdater.maybeAutoCheck(ctx) }
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    SideEffect { if (HiveTheme.dark.value != systemDark) HiveTheme.dark.value = systemDark }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-    var drawer by remember { mutableStateOf(false) }
     val nav: (Screen) -> Unit = { s ->
-        drawer = false
         screen = if (s == Screen.BotMode) resolveBotTarget(store) else s
     }
     // The floating window's stop button cancels the live Agent run.
@@ -149,12 +159,11 @@ fun App(store: Store) {
         AgentMode.stopHook = { store.stopChat(AGENT_ID) }
         true
     }
-    BackHandler(drawer) { drawer = false }
     // v0.7.0: predictive back. While the system back gesture is in progress the current page
     // shrinks and slides toward the gesture edge; releasing goes back, cancelling restores it.
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backFromLeft by remember { mutableStateOf(true) }
-    androidx.activity.compose.PredictiveBackHandler(enabled = !drawer && screen != Screen.Home) { progress ->
+    androidx.activity.compose.PredictiveBackHandler(enabled = screen != Screen.Home) { progress ->
         try {
             progress.collect { e ->
                 backFromLeft = e.swipeEdge == androidx.activity.BackEventCompat.EDGE_LEFT
@@ -167,15 +176,16 @@ fun App(store: Store) {
             throw e
         }
     }
-    // A notification asked to open a chat (Notify → MainActivity → store.openRequest).
+    // A notification / share sheet / Quick Settings tile asked to open something.
     val openReq = store.openRequest.value
     LaunchedEffect(openReq) {
         val id = openReq ?: return@LaunchedEffect
         store.openRequest.value = null
-        drawer = false
         screen = when {
             id == AGENT_ID -> Screen.AgentChat
             id == "approvals" -> Screen.Approvals
+            id == OPEN_COMPOSE -> Screen.Home
+            id == OPEN_TASKS -> Screen.Tasks
             else -> Screen.Chat(id)
         }
     }
@@ -186,25 +196,30 @@ fun App(store: Store) {
             else -> {}
         }
     }
-    MaterialTheme(
-        // vNext: body/UI typography is the system sans (Claude look); the bundled serif is
-        // reserved for display moments via HiveSerif (greeting / titles / sheet titles).
-        typography = hiveTypography(),
-        colorScheme = darkColorScheme(
-            primary = ThemeAccent, onPrimary = Ink,
-            primaryContainer = ThemeAccentDeep, onPrimaryContainer = Fg,
-            secondary = BeeGreen, onSecondary = Ink,
-            background = Bg, surface = Bg, onSurface = Fg,
-            surfaceVariant = Card, onSurfaceVariant = Sub, outline = Line,
-            error = BeeDanger
-        )
-    ) {
+    val dark = HiveTheme.isDark
+    val scheme = if (dark) darkColorScheme(
+        primary = ThemeAccent, onPrimary = Ink,
+        primaryContainer = HiveColors.accentSoft, onPrimaryContainer = Fg,
+        secondary = HiveColors.ink2, onSecondary = Bg,
+        background = Bg, onBackground = Fg, surface = Bg, onSurface = Fg,
+        surfaceVariant = Card, onSurfaceVariant = Sub, outline = Line, outlineVariant = Line,
+        surfaceContainer = Card, surfaceContainerHigh = HiveColors.surfaceHigh, surfaceContainerHighest = HiveColors.surfaceHigh,
+        error = BeeDanger
+    ) else lightColorScheme(
+        primary = ThemeAccent, onPrimary = Ink,
+        primaryContainer = HiveColors.accentSoft, onPrimaryContainer = Fg,
+        secondary = HiveColors.ink2, onSecondary = Bg,
+        background = Bg, onBackground = Fg, surface = Bg, onSurface = Fg,
+        surfaceVariant = Card, onSurfaceVariant = Sub, outline = Line, outlineVariant = Line,
+        surfaceContainer = Card, surfaceContainerHigh = HiveColors.surfaceHigh, surfaceContainerHighest = HiveColors.surfaceHigh,
+        error = BeeDanger
+    )
+    MaterialTheme(typography = hiveTypography(), colorScheme = scheme) {
         CompositionLocalProvider(
-            LocalOpenDrawer provides { drawer = true },
-            // vNext drops the global serif override: the ~230 Text call sites inherit the
-            // sans base family; serif moments opt in explicitly with HiveSerif styles.
-            androidx.compose.material3.LocalTextStyle provides
-                androidx.compose.material3.LocalTextStyle.current
+            // v0.9.0: the drawer is gone; legacy "open drawer" callers land on 对话 (recents + search).
+            LocalOpenDrawer provides { screen = Screen.Home },
+            LocalHiveBack provides { screen = parentOf(screen) },
+            androidx.compose.material3.LocalTextStyle provides HiveType.body
         ) {
             val glassTier = GlassStyle.tier.value
             // v0.7.0 (F21): the GPU readback only runs while the activity is resumed.
@@ -224,8 +239,7 @@ fun App(store: Store) {
             val enableLiveCapture = glassTier.shader && BackdropLens.supported() && resumed && !GlassStyle.capped
             val captureLayer = rememberGraphicsLayer()
 
-            // Async GPU readback loop: completely idle when static (dirtySeq unchanged);
-            // throttled to ~30fps during scrolling/transitions, never blocking UI draw on main thread.
+            // Async GPU readback loop: idle when static (dirtySeq unchanged), ~20 fps otherwise.
             LaunchedEffect(enableLiveCapture) {
                 if (!enableLiveCapture) {
                     AppBackdrop.clearLiveFrame()
@@ -239,10 +253,7 @@ fun App(store: Store) {
                     if (seq != lastSeq && rw > 0 && rh > 0) {
                         lastSeq = seq
                         val bmp = runCatching { captureLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
-                        if (bmp != null) {
-                            AppBackdrop.publishLiveFrame(bmp, rw, rh)
-                        }
-                        // ~20 fps is plenty for a blurred lens and halves the readback cost.
+                        if (bmp != null) AppBackdrop.publishLiveFrame(bmp, rw, rh)
                         delay(50L)
                     } else {
                         delay(48L)
@@ -250,20 +261,15 @@ fun App(store: Store) {
                 }
             }
 
+            val onTab = screen in DOCK_TABS
             Box(Modifier.fillMaxSize().background(Bg)) {
-                // Real-content capture container: wraps Bg + HoneycombBackdrop + ScreenHost.
-                // AppDrawer sits outside as a sibling layer so overlays never enter the backdrop.
-                // During captureLayer.record(), AppBackdrop.isCapturing = true skips all glass
-                // surfaces and borders so glass only refracts real underlying UI content.
-                // Dedicated optical backdrop layer captured for Liquid Glass refraction.
-                // Kept strictly separate from ScreenHost so animated transitions, capsules,
-                // and composers NEVER leak or ghost inside glass lenses.
+                // Optical backdrop for the GPU lens (Highest tier). v0.9.0: a flat matte canvas —
+                // no softbox pools, rings or honeycomb behind the content any more.
                 Box(
                     Modifier.fillMaxSize().drawWithContent {
                         val rootW = size.width.toInt()
                         val rootH = size.height.toInt()
                         if (enableLiveCapture && rootW > 0 && rootH > 0) {
-                            // v0.7.0 (F21): the lens is blurred anyway; capture at a third of the size.
                             val s = (AppBackdrop.CAPTURE_SCALE * 0.66f).coerceAtLeast(0.25f)
                             val capW = (rootW * s).toInt().coerceAtLeast(1)
                             val capH = (rootH * s).toInt().coerceAtLeast(1)
@@ -283,84 +289,98 @@ fun App(store: Store) {
                     }
                 ) {
                     Box(Modifier.fillMaxSize().background(Bg))
-                    StudioOpticalBackdrop(Modifier.fillMaxSize())
-                    HoneycombBackdrop(Modifier.fillMaxSize(), alpha = .28f)
                 }
                 Box(
                     Modifier.fillMaxSize().systemBarsPadding().imePadding().graphicsLayer {
                         val p = if (GlassStyle.motionEnabled) backProgress else 0f
-                        val sc = 1f - 0.08f * p
+                        val sc = 1f - 0.06f * p
                         scaleX = sc
                         scaleY = sc
-                        translationX = (if (backFromLeft) 1f else -1f) * size.width * 0.06f * p
-                        alpha = 1f - 0.15f * p
+                        translationX = (if (backFromLeft) 1f else -1f) * size.width * 0.05f * p
+                        alpha = 1f - 0.12f * p
                     }
                 ) {
                     ScreenHost(screen, store, nav)
                 }
+                // The floating glass dock: only on the four top-level tabs, hidden while typing.
+                val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = onTab && !imeOpen,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn(tween(GlassMotion.ms(180))) + slideInVertically(if (GlassStyle.motionEnabled) spring(dampingRatio = 0.86f, stiffness = 520f) else androidx.compose.animation.core.snap()) { it / 2 },
+                    exit = fadeOut(tween(GlassMotion.ms(120))) + slideOutVertically(tween(GlassMotion.ms(160))) { it / 2 }
+                ) {
+                    HiveDock(store, current = screen, onSelect = { nav(it) })
+                }
                 AiBrowserTaskPill(Modifier.align(Alignment.TopEnd))
-                AppDrawer(store, drawer, screen, { drawer = false }, nav)
-                BixScreenFlightOverlay(
-                    screen = screen,
-                    drawerOpen = drawer,
-                    backProgress = backProgress,
-                    backFromLeft = backFromLeft,
-                    modifier = Modifier.systemBarsPadding()
-                )
+                // Bix flying between screens is now opt-in (设置 →「Bix 动画」, default off).
+                if (BixPrefs.flightEnabled) {
+                    BixScreenFlightOverlay(
+                        screen = screen,
+                        drawerOpen = false,
+                        backProgress = backProgress,
+                        backFromLeft = backFromLeft,
+                        modifier = Modifier.systemBarsPadding()
+                    )
+                }
                 AiBrowserSheetOverlay()
+                ShareTargetSheet(store, onOpenChat = { id -> nav(if (id == AGENT_ID) Screen.AgentChat else Screen.Chat(id)) })
             }
         }
     }
 }
 
+/** Every destination, rendered without any transition. */
+@Composable
+private fun ScreenContent(s: Screen, store: Store, nav: (Screen) -> Unit) {
+    when (s) {
+        Screen.Home -> HomeScreen(store, nav)
+        Screen.BotMode -> {}
+        Screen.BotHub -> BotHubScreen(store, nav)
+        is Screen.Chat -> ChatScreen(store, s.id, nav)
+        is Screen.EditBot -> EditBotScreen(store, s.id, nav)
+        is Screen.EditProvider -> EditProviderScreen(store, s.id, nav)
+        Screen.AgentChat -> AgentChatScreen(store, nav)
+        Screen.EditAgent -> EditAgentScreen(store, nav)
+        Screen.AgentSettings -> AgentSettingsScreen(store, nav)
+        Screen.Workflows -> WorkflowsScreen(store, nav)
+        is Screen.EditWorkflow -> EditWorkflowScreen(store, s.id, nav)
+        is Screen.EditMcp -> EditMcpScreen(store, s.id, nav)
+        is Screen.EditSkill -> EditSkillScreen(store, s.id, nav)
+        Screen.NewGroup -> NewGroupScreen(store, nav)
+        Screen.Settings -> SettingsScreen(store, nav)
+        Screen.Search -> SearchScreen(store, nav)
+        Screen.Approvals -> ApprovalInboxScreen(store, nav)
+        Screen.Policy -> PolicyScreen(store, nav)
+        Screen.Routines -> RoutinesScreen(store, nav)
+        Screen.Usage -> UsageScreen(store, nav)
+        Screen.Activity -> ActivityScreen(store, nav)
+        Screen.HiveCenter -> HiveCenterScreen(store, nav)
+        Screen.SuperAgent -> SuperAgentScreen(store, nav)
+        Screen.PersonalHub -> PersonalHubScreen(store, nav)
+        Screen.LinuxDesktop -> LinuxDesktopScreen(store, nav)
+        Screen.HiveForge -> HiveForgeScreen(store, nav)
+        Screen.MemoryConstellation -> MemoryConstellationScreen(store, nav)
+        Screen.WarRoom -> WarRoomScreen(store, nav)
+        Screen.ModelArena -> ModelArenaScreen(store, nav)
+        Screen.BixEvolution -> BixEvolutionScreen(store, nav)
+        Screen.Tasks -> TasksScreen(store, nav)
+        Screen.Memory -> MemoryScreen(store, nav)
+        Screen.MyHive -> MyHiveScreen(store, nav)
+    }
+}
+
 /**
- * Renders the current screen and animates transitions between screens.
- *
- * Two directions are distinguished so navigation feels physical rather than uniform:
- *  - forward (drilling in: home → chat/editor) slides in from the right, the old screen drifts left
- *  - back (returning) slides in from the left
- * Home↔Home-adjacent screens additionally fade, and depth changes are kept subtle (a few percent of
- * the width) so repeated navigation stays calm instead of feeling bouncy.
+ * Renders the current screen. v0.9.0 motion budget: tab ↔ tab is a short cross-fade; drilling in
+ * or out is one small horizontal slide + fade on the shared spring. No zooms, no hub dives.
+ * Off tier / system "remove animations" renders screens directly.
  */
 @Composable
 private fun ScreenHost(screen: Screen, store: Store, nav: (Screen) -> Unit) {
-    // Off tier (or system "remove animations") renders screens directly with no transition.
     if (!GlassStyle.motionEnabled) {
-        when (screen) {
-            Screen.Home -> HomeScreen(store, nav)
-            Screen.BotMode -> {}
-            Screen.BotHub -> BotHubScreen(store, nav)
-            is Screen.Chat -> ChatScreen(store, screen.id, nav)
-            is Screen.EditBot -> EditBotScreen(store, screen.id, nav)
-            is Screen.EditProvider -> EditProviderScreen(store, screen.id, nav)
-            Screen.AgentChat -> AgentChatScreen(store, nav)
-            Screen.EditAgent -> EditAgentScreen(store, nav)
-            Screen.AgentSettings -> AgentSettingsScreen(store, nav)
-            Screen.Workflows -> WorkflowsScreen(store, nav)
-            is Screen.EditWorkflow -> EditWorkflowScreen(store, screen.id, nav)
-            is Screen.EditMcp -> EditMcpScreen(store, screen.id, nav)
-            is Screen.EditSkill -> EditSkillScreen(store, screen.id, nav)
-            Screen.NewGroup -> NewGroupScreen(store, nav)
-            Screen.Settings -> SettingsScreen(store, nav)
-            Screen.Search -> SearchScreen(store, nav)
-            Screen.Approvals -> ApprovalInboxScreen(store, nav)
-            Screen.Policy -> PolicyScreen(store, nav)
-            Screen.Routines -> RoutinesScreen(store, nav)
-            Screen.Usage -> UsageScreen(store, nav)
-            Screen.Activity -> ActivityScreen(store, nav)
-            Screen.HiveCenter -> HiveCenterScreen(store, nav)
-            Screen.SuperAgent -> SuperAgentScreen(store, nav)
-            Screen.PersonalHub -> PersonalHubScreen(store, nav)
-            Screen.LinuxDesktop -> LinuxDesktopScreen(store, nav)
-            Screen.HiveForge -> HiveForgeScreen(store, nav)
-            Screen.MemoryConstellation -> MemoryConstellationScreen(store, nav)
-            Screen.WarRoom -> WarRoomScreen(store, nav)
-            Screen.ModelArena -> ModelArenaScreen(store, nav)
-            Screen.BixEvolution -> BixEvolutionScreen(store, nav)
-        }
+        ScreenContent(screen, store, nav)
         return
     }
-    // Depth decides direction: 0 = home, 1 = main destinations, 2 = editors/detail.
     val depth = remember(screen) { screenDepth(screen) }
     val previousDepth = remember { mutableStateOf(depth) }
     val forward = depth >= previousDepth.value
@@ -369,115 +389,49 @@ private fun ScreenHost(screen: Screen, store: Store, nav: (Screen) -> Unit) {
     AnimatedContent(
         targetState = screen,
         transitionSpec = {
-            val modeSwitch = (initialState is Screen.Chat && targetState == Screen.AgentChat) ||
-                (initialState == Screen.AgentChat && targetState is Screen.Chat)
-            val isHubEnter = targetState == Screen.SuperAgent || targetState == Screen.HiveCenter || targetState == Screen.BotHub || targetState == Screen.PersonalHub || targetState == Screen.LinuxDesktop || targetState == Screen.HiveForge || targetState == Screen.MemoryConstellation || targetState == Screen.WarRoom || targetState == Screen.ModelArena || targetState == Screen.BixEvolution
-            val isHubExit = initialState == Screen.SuperAgent || initialState == Screen.HiveCenter || initialState == Screen.BotHub || initialState == Screen.PersonalHub || initialState == Screen.LinuxDesktop || initialState == Screen.HiveForge || initialState == Screen.MemoryConstellation || initialState == Screen.WarRoom || initialState == Screen.ModelArena || initialState == Screen.BixEvolution
-            when {
-                targetState == Screen.Search -> {
-                    val enter = slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f),
-                        initialOffsetY = { full -> -(full / 16) }
-                    ) + fadeIn(tween(GlassMotion.screenFade()))
-                    val exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.98f, animationSpec = tween(160))
-                    enter togetherWith exit
-                }
-                isHubEnter && !isHubExit -> {
-                    // Command hub dive: vertical lift + gentle zoom-in matching Bix's upward arc.
-                    val enter = slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 400f),
-                        initialOffsetY = { full -> full / 14 }
-                    ) + scaleIn(initialScale = 0.94f, animationSpec = spring(dampingRatio = 0.88f, stiffness = 400f)) +
-                        fadeIn(tween(GlassMotion.screenFade()))
-                    val exit = scaleOut(targetScale = 0.96f, animationSpec = tween(180)) + fadeOut(tween(150))
-                    enter togetherWith exit
-                }
-                isHubExit && targetState == Screen.Home -> {
-                    // Returning from command hub to Home: soft zoom-out settle.
-                    val enter = scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f)) +
-                        fadeIn(tween(GlassMotion.screenFade()))
-                    val exit = slideOutVertically(
-                        animationSpec = tween(GlassMotion.screenSlide(), easing = FastOutSlowInEasing),
-                        targetOffsetY = { full -> full / 16 }
-                    ) + fadeOut(tween(150))
-                    enter togetherWith exit
-                }
-                else -> {
-                    // Bot <-> Agent or standard forward/back depth slide.
-                    val dir = if (modeSwitch) (if (targetState == Screen.AgentChat) 1 else -1) else if (forward) 1 else -1
-                    val dist = if (modeSwitch) 5 else 11
-                    val enter = slideInHorizontally(
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
-                        initialOffsetX = { full -> dir * (full / dist) }
-                    ) + fadeIn(tween(GlassMotion.screenFade())) +
-                        scaleIn(initialScale = 0.97f, animationSpec = spring(dampingRatio = 0.9f, stiffness = 420f))
-                    val exit = slideOutHorizontally(
-                        animationSpec = tween(GlassMotion.screenSlide(), easing = FastOutSlowInEasing),
-                        targetOffsetX = { full -> -dir * (full / (dist + 4)) }
-                    ) + scaleOut(targetScale = 0.985f, animationSpec = tween(160)) + fadeOut(tween(150))
-                    enter togetherWith exit
-                }
+            val tabSwitch = initialState in DOCK_TABS && targetState in DOCK_TABS
+            if (tabSwitch) {
+                fadeIn(tween(GlassMotion.ms(200))) togetherWith fadeOut(tween(GlassMotion.ms(120)))
+            } else {
+                val dir = if (forward) 1 else -1
+                val enter = slideInHorizontally(
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
+                    initialOffsetX = { full -> dir * (full / 12) }
+                ) + fadeIn(tween(GlassMotion.screenFade()))
+                val exit = slideOutHorizontally(
+                    animationSpec = tween(GlassMotion.screenSlide(), easing = FastOutSlowInEasing),
+                    targetOffsetX = { full -> -dir * (full / 20) }
+                ) + fadeOut(tween(GlassMotion.ms(140)))
+                enter togetherWith exit
             }
         },
         label = "screen"
-    ) { s ->
-        when (s) {
-            Screen.Home -> HomeScreen(store, nav)
-            Screen.BotMode -> {}
-            Screen.BotHub -> BotHubScreen(store, nav)
-            is Screen.Chat -> ChatScreen(store, s.id, nav)
-            is Screen.EditBot -> EditBotScreen(store, s.id, nav)
-            is Screen.EditProvider -> EditProviderScreen(store, s.id, nav)
-            Screen.AgentChat -> AgentChatScreen(store, nav)
-            Screen.EditAgent -> EditAgentScreen(store, nav)
-            Screen.AgentSettings -> AgentSettingsScreen(store, nav)
-            Screen.Workflows -> WorkflowsScreen(store, nav)
-            is Screen.EditWorkflow -> EditWorkflowScreen(store, s.id, nav)
-            is Screen.EditMcp -> EditMcpScreen(store, s.id, nav)
-            is Screen.EditSkill -> EditSkillScreen(store, s.id, nav)
-            Screen.NewGroup -> NewGroupScreen(store, nav)
-            Screen.Settings -> SettingsScreen(store, nav)
-            Screen.Search -> SearchScreen(store, nav)
-            Screen.Approvals -> ApprovalInboxScreen(store, nav)
-            Screen.Policy -> PolicyScreen(store, nav)
-            Screen.Routines -> RoutinesScreen(store, nav)
-            Screen.Usage -> UsageScreen(store, nav)
-            Screen.Activity -> ActivityScreen(store, nav)
-            Screen.HiveCenter -> HiveCenterScreen(store, nav)
-            Screen.SuperAgent -> SuperAgentScreen(store, nav)
-            Screen.PersonalHub -> PersonalHubScreen(store, nav)
-            Screen.LinuxDesktop -> LinuxDesktopScreen(store, nav)
-            Screen.HiveForge -> HiveForgeScreen(store, nav)
-            Screen.MemoryConstellation -> MemoryConstellationScreen(store, nav)
-            Screen.WarRoom -> WarRoomScreen(store, nav)
-            Screen.ModelArena -> ModelArenaScreen(store, nav)
-            Screen.BixEvolution -> BixEvolutionScreen(store, nav)
-        }
-    }
+    ) { s -> ScreenContent(s, store, nav) }
 }
 
-/** Where system back goes from [s]: editors return to their list, everything else to Home. */
-private fun parentOf(s: Screen): Screen = when (s) {
+/** Where back goes from [s]. Detail pages return to the dock tab that owns them. */
+internal fun parentOf(s: Screen): Screen = when (s) {
     is Screen.EditWorkflow -> Screen.Workflows
-    Screen.Policy, Screen.Usage -> Screen.Settings
-    is Screen.EditProvider, is Screen.EditMcp, is Screen.EditSkill -> Screen.Settings
     Screen.EditAgent, Screen.AgentSettings -> Screen.AgentChat
+    // 任务
+    Screen.SuperAgent, Screen.Workflows, Screen.Routines, Screen.Approvals -> Screen.Tasks
+    // 记忆
+    Screen.MemoryConstellation -> Screen.Memory
+    // 我的蜂巢
+    Screen.BotHub, Screen.Settings, Screen.Policy, Screen.Usage, Screen.Activity, Screen.HiveCenter,
+    Screen.HiveForge, Screen.LinuxDesktop, Screen.PersonalHub, Screen.BixEvolution,
+    is Screen.EditProvider, is Screen.EditMcp, is Screen.EditSkill -> Screen.MyHive
     else -> Screen.Home
 }
 
 /** Navigation depth used to pick the slide direction. */
 private fun screenDepth(s: Screen): Int = when (s) {
-    Screen.Home -> 0
-    Screen.Settings, Screen.Workflows, Screen.Search, Screen.NewGroup -> 1
-    Screen.AgentChat -> 1
+    Screen.Home, Screen.Tasks, Screen.Memory, Screen.MyHive -> 0
     Screen.EditAgent, Screen.AgentSettings -> 2
-    is Screen.Chat -> 1
     is Screen.EditBot, is Screen.EditProvider, is Screen.EditWorkflow,
     is Screen.EditMcp, is Screen.EditSkill -> 2
-    Screen.BotMode -> 1
-    Screen.BotHub -> 1
-    Screen.Approvals, Screen.Routines, Screen.Activity, Screen.HiveCenter, Screen.SuperAgent, Screen.PersonalHub, Screen.LinuxDesktop, Screen.HiveForge, Screen.MemoryConstellation, Screen.WarRoom, Screen.ModelArena, Screen.BixEvolution -> 1
     Screen.Policy, Screen.Usage -> 2
+    else -> 1
 }
 
 @Composable
@@ -499,6 +453,13 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     var input by remember { mutableStateOf("") }
     val staged = remember { mutableStateListOf<AttachItem>() }
     val pickFiles = AttachPickerLauncher { staged.addAll(it) }
+    // v0.9.0: content shared from another app lands here as a draft — never sent automatically.
+    LaunchedEffect(id) {
+        ShareInbox.takeDraft(id)?.let { d ->
+            if (d.text.isNotBlank()) input = if (input.isBlank()) d.text else input + "\n" + d.text
+            staged.addAll(d.items)
+        }
+    }
     var confirm by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showFilesSheet by remember { mutableStateOf(false) }
@@ -534,22 +495,15 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             // v0.7.0 (iOS 27.3-style scroll edge): text fades out softly under the floating top bar.
             modifier = Modifier.fillMaxSize().topScrollFade(104.dp),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp,
-                top = 118.dp,
+                start = HiveSpace.margin, end = HiveSpace.margin,
+                top = 64.dp,
                 bottom = if (readOnly) 24.dp else 96.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             items(msgs, key = { it.id }) { m ->
-                if (GlassStyle.motionEnabled) {
-                    var appeared by remember(m.id) { mutableStateOf(false) }
-                    LaunchedEffect(m.id) { appeared = true }
-                    RowEnter(appeared) {
-                        MsgView(store, m, showName = !isBot, thinking = busy && m.id == msgs.last().id, go = go, chatId = id)
-                    }
-                } else {
-                    MsgView(store, m, showName = !isBot, thinking = busy && m.id == msgs.last().id, go = go, chatId = id)
-                }
+                // v0.9.0: messages appear without an entrance animation.
+                MsgView(store, m, showName = !isBot, thinking = busy && m.id == msgs.last().id, go = go, chatId = id)
             }
         }
         if (msgs.isEmpty()) {
@@ -590,7 +544,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                                 }
                                     .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)
                                     .padding(horizontal = 13.dp, vertical = 8.dp)
-                            ) { Text(q, color = Fg, fontSize = 12.sp) }
+                            ) { Text(q, color = Fg, fontSize = 13.sp) }
                         }
                     }
                 }
@@ -609,73 +563,38 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                         atBottom = true
                         scrollScope.launch { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.lastIndex) }
                     }
-                    .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 999.dp, fallbackBg = Card),
+                    .floatingGlass(thickness = ImmersiveThickness.THICK, radius = 999.dp),
                 contentAlignment = Alignment.Center
             ) { Icon(Ic.Down, "回到底部", tint = Fg, modifier = Modifier.size(20.dp)) }
         }
 
-        // Floating top bar: GRADUAL_BLUR-style scrim fades in smoothly as content scrolls under (8..56px).
-        Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .drawWithContent {
-                    if (!AppBackdrop.isCapturing && headerBlurFraction > 0.01f) {
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Bg.copy(alpha = 0.64f * headerBlurFraction),
-                                0.72f to Bg.copy(alpha = 0.22f * headerBlurFraction),
-                                1f to Color.Transparent
-                            )
-                        )
-                    }
-                    drawContent()
-                }
-        ) {
-            AppTopBar(store, "bot", go)
-            ChatSubHeader(id, !isBot, store.title(id), store.subtitle(id)) {
-                ExportButton(store, id)
+        // v0.9.0: top bar — back, title, three actions; its glass appears only once content scrolls under it.
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            HiveTopBar(
+                title = store.title(id), scrolled = headerBlurFraction, onBack = LocalHiveBack.current,
+                alwaysShowTitle = true
+            ) {
                 if (isBot) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                        IconButton(onClick = { showModelSheet = true }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Tune, "切换模型", tint = ThemeAccentPale, modifier = Modifier.size(18.dp)) }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                        IconButton(onClick = { showFilesSheet = true }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Artifacts, "沙盒文件柜", tint = Fg, modifier = Modifier.size(17.dp)) }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                        IconButton(onClick = { showMemorySheet = true }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Info, "记忆大脑", tint = Fg, modifier = Modifier.size(17.dp)) }
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                        IconButton(onClick = { go(Screen.EditBot(id.removePrefix("bot:"))) }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Edit, "编辑 Bot", tint = Fg, modifier = Modifier.size(18.dp)) }
+                    HiveIconButton(Ic.Tune, "切换模型", onClick = { showModelSheet = true })
+                    var more by remember { mutableStateOf(false) }
+                    Box {
+                        HiveIconButton(Ic.Menu, "更多", onClick = { more = true })
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = HiveColors.surface) {
+                            DropdownMenuItem(text = { Text("沙盒文件柜") }, leadingIcon = { Icon(Ic.Artifacts, null) }, onClick = { more = false; showFilesSheet = true })
+                            DropdownMenuItem(text = { Text("记忆大脑") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; showMemorySheet = true })
+                            DropdownMenuItem(text = { Text("编辑 Bot") }, leadingIcon = { Icon(Ic.Edit, null) }, onClick = { more = false; go(Screen.EditBot(id.removePrefix("bot:"))) })
+                        }
                     }
                 } else if (id.startsWith("group:")) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                        IconButton(onClick = { go(Screen.BotHub) }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Group, "蜂巢指挥台", tint = Fg, modifier = Modifier.size(18.dp)) }
-                    }
+                    HiveIconButton(Ic.Group, "蜂巢指挥台", onClick = { go(Screen.BotHub) })
                 }
+                ExportButton(store, id)
             }
             ApprovalCards(store, id)
         }
 
         if (!readOnly) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .drawWithContent {
-                        if (!AppBackdrop.isCapturing) {
-                            drawRect(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.35f to Bg.copy(alpha = 0.25f),
-                                    1f to Bg.copy(alpha = 0.72f)
-                                )
-                            )
-                        }
-                        drawContent()
-                    }
-            ) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 AttachChips(staged) { staged.remove(it) }
                 ChatComposer(
                     value = input,
@@ -694,7 +613,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                             ) {
                                 Text(
                                     if (projectMode) "立项模式" else "普通对话",
-                                    color = if (projectMode) ThemeAccent else Sub, fontSize = 12.sp
+                                    color = if (projectMode) ThemeAccent else Sub, fontSize = 13.sp
                                 )
                             }
                         }
@@ -779,7 +698,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
     val canResend = chatId.startsWith("bot:") || chatId.startsWith("group:") || chatId == AGENT_ID
     when {
         m.role == "project" -> ProjectCard(store, m.text, go)
-        m.role == "system" -> Text(m.text, color = Sub, fontSize = 12.sp,
+        m.role == "system" -> Text(m.text, color = Sub, fontSize = 13.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         m.from == null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             val ctx = LocalContext.current
@@ -787,9 +706,10 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
             var askResend by remember { mutableStateOf(false) }
             var showEdit by remember { mutableStateOf(false) }
             var editDraft by remember(m.id, m.text) { mutableStateOf(m.text) }
+            // v0.9.0: the user bubble is a filled surface-high shape; bot replies stay unbubbled.
             Box(
                 modifier = Modifier.widthIn(max = 300.dp)
-                    .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 20.dp, fallbackBg = UserBubble)
+                    .clip(RoundedCornerShape(20.dp)).background(HiveColors.surfaceHigh)
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     if (m.images.isNotEmpty()) {
@@ -811,7 +731,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                         }
                     }
                     // User input stays literal: typing **text** should not become bold.
-                    if (m.text.isNotBlank()) SelectionContainer { Text(m.text, color = Fg, fontSize = 16.sp, lineHeight = 23.sp) }
+                    if (m.text.isNotBlank()) SelectionContainer { Text(m.text, style = HiveType.body.copy(fontSize = 16.sp, lineHeight = 24.sp)) }
                 }
             }
             // v0.6.4: Compact user message actions — Edit, Copy, Resend (gated on !chatBusy).
@@ -822,7 +742,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (m.time > 0) {
-                        Text(timeAgo(m.time), color = Sub.copy(alpha = 0.72f), fontSize = 10.sp)
+                        Text(timeAgo(m.time), color = Sub.copy(alpha = 0.72f), fontSize = 11.sp)
                         Spacer(Modifier.width(4.dp))
                     }
                     Box(
@@ -881,7 +801,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                                         showEdit = false
                                     }.clip(RoundedCornerShape(14.dp)).background(BeeDanger.copy(alpha = 0.16f))
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) { Text("删除消息", color = BeeDanger, fontSize = 12.sp) }
+                                ) { Text("删除消息", color = BeeDanger, fontSize = 13.sp) }
                             }
                         }
                     },
@@ -923,7 +843,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
         }
         else -> Column(Modifier.fillMaxWidth()) {
             val (thoughtText, answerText) = remember(m.text) { splitThinkingContent(m.text) }
-            if (showName) Text(store.botName(m.from), color = Sub, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+            if (showName) Text(store.botName(m.from), color = Sub, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
             if (m.tools.isNotEmpty() || thoughtText.isNotBlank() || (thinking && answerText.isBlank())) {
                 ToolsPanel(
                     tools = m.tools,
@@ -1009,7 +929,7 @@ private fun AssistantActions(store: Store, chatId: String, m: Msg) {
         }
         if (m.time > 0) {
             Spacer(Modifier.width(4.dp))
-            Text(timeAgo(m.time), color = Sub.copy(alpha = 0.72f), fontSize = 10.sp)
+            Text(timeAgo(m.time), color = Sub.copy(alpha = 0.72f), fontSize = 11.sp)
         }
     }
     if (askResend) {
@@ -1138,18 +1058,25 @@ fun ToolsPanel(
     }
 
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        // v0.9.0: the whole tool timeline is one quiet row (no card); tap for the step list.
         Row(
-            Modifier.fillMaxWidth()
-                .harmonyGlass(thickness = ImmersiveThickness.THICK, radius = 16.dp, fallbackBg = Card)
+            Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(HiveSpace.radiusRow))
                 .clickable { showSummary = true }
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 2.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BixScene(action = currentBixAction, compact = true)
+            if (runningIdx >= 0 || isLiveThinking) {
+                BixScene(action = currentBixAction, compact = true)
+            } else {
+                Box(Modifier.size(20.dp).clip(CircleShape).background(HiveColors.surfaceHigh), contentAlignment = Alignment.Center) {
+                    Icon(Ic.Check, null, tint = HiveColors.ink2, modifier = Modifier.size(12.dp))
+                }
+            }
             Spacer(Modifier.width(8.dp))
             Text(
                 collapsedText,
-                color = if (runningIdx >= 0 || isLiveThinking) Fg else Sub,
+                color = if (runningIdx >= 0 || isLiveThinking) Fg else HiveColors.ink3,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1282,7 +1209,7 @@ private fun ToolDetail(t: ToolCall, actions: ToolActions) {
         if (t.output.isNotBlank() || t.args.isNotBlank()) {
             Text("参数", color = Sub, fontSize = 11.sp)
             Text(
-                prettyArgs(t.args), color = Fg, fontSize = 12.sp, fontFamily = HiveFonts.Mono,
+                prettyArgs(t.args), color = Fg, fontSize = 13.sp, fontFamily = HiveFonts.Mono,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
             )
             Text("输出", color = Sub, fontSize = 11.sp)
@@ -1290,7 +1217,7 @@ private fun ToolDetail(t: ToolCall, actions: ToolActions) {
                 val empty = t.output.isBlank()
                 Text(
                     if (empty) "(无输出)" else t.output,
-                    color = if (empty) Sub else Fg, fontSize = 12.sp, fontFamily = HiveFonts.Mono,
+                    color = if (empty) Sub else Fg, fontSize = 13.sp, fontFamily = HiveFonts.Mono,
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             }
@@ -1329,11 +1256,7 @@ private fun ToolActionRow(t: ToolCall, a: ToolActions) {
 
 @Composable
 fun SmallChip(text: String, onClick: () -> Unit) {
-    Box(
-        Modifier.pressBounce(onClick = onClick)
-            .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 14.dp, fallbackBg = Line)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) { Text(text, color = Fg, fontSize = 12.sp) }
+    HiveChipPill(text, selected = false, onClick = onClick)
 }
 
 /** Three-dot loading indicator shown while a Bot is preparing its reply — coral, sequentially lit. */
@@ -1366,22 +1289,19 @@ fun Field(
     visual: VisualTransformation = VisualTransformation.None, minLines: Int = 1,
     trailing: @Composable (() -> Unit)? = null
 ) {
-    Box(
-        Modifier.fillMaxWidth()
-            .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 18.dp, fallbackBg = Card)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-    ) {
+    Box(Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value, onValueChange = onChange, label = { Text(label) },
+            textStyle = HiveType.body,
             singleLine = singleLine, minLines = minLines, visualTransformation = visual,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             trailingIcon = trailing,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(HiveSpace.radiusRow),
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Fg, unfocusedTextColor = Fg,
-                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                focusedBorderColor = ThemeAccent.copy(alpha = 0.78f), unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = HiveColors.surface, unfocusedContainerColor = HiveColors.surface,
+                focusedBorderColor = ThemeAccent, unfocusedBorderColor = HiveColors.hairline,
                 focusedLabelColor = ThemeAccent, unfocusedLabelColor = Sub, cursorColor = ThemeAccent
             )
         )
@@ -1390,15 +1310,8 @@ fun Field(
 
 @Composable
 fun PillButton(text: String, filled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.pressBounce(onClick = onClick)
-            .then(
-                if (filled) Modifier.clip(RoundedCornerShape(26.dp)).background(PillWhite)
-                else Modifier.harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 26.dp, fallbackBg = Card)
-            )
-            .padding(vertical = 14.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(text, color = if (filled) Ink else Fg, fontWeight = FontWeight.SemiBold) }
+    // v0.9.0: primary = accent pill, secondary = surface-high pill (design-system buttons).
+    HiveButton(text, modifier = modifier, kind = if (filled) HiveButtonKind.Primary else HiveButtonKind.Secondary, onClick = onClick)
 }
 
 @Composable
@@ -1426,7 +1339,7 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).pressBounce { back() }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card), contentAlignment = Alignment.Center) { Icon(Ic.Back, null, tint = Fg, modifier = Modifier.size(20.dp)) }
+            HiveIconButton(Ic.Back, "返回", onClick = { back() })
             Spacer(Modifier.width(12.dp))
             Text(if (old == null) "新建 Bot" else "编辑 Bot", style = HiveSerif.SheetTitle())
         }
@@ -1449,7 +1362,7 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("总经理", color = Fg, fontSize = 15.sp)
-                    Text("可立项、派工、审查员工成果", color = Sub, fontSize = 12.sp)
+                    Text("可立项、派工、审查员工成果", color = Sub, fontSize = 13.sp)
                 }
                 LiquidSwitch(checked = isManager, onCheckedChange = { isManager = it })
             }
@@ -1464,13 +1377,13 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
             )
             val prov = store.provider(providerId)
             if (prov != null) {
-                Text("使用预设「${prov.name}」:${prov.baseUrl} · Key 已保存在预设中(在设置里管理)", color = Sub, fontSize = 12.sp)
+                Text("使用预设「${prov.name}」:${prov.baseUrl} · Key 已保存在预设中(在设置里管理)", color = Sub, fontSize = 13.sp)
             } else {
-                if (store.providers.isEmpty()) Text("还没有预设:可在「设置 → Provider 预设」里添加,之后所有 Bot 直接选用", color = Sub, fontSize = 12.sp)
+                if (store.providers.isEmpty()) Text("还没有预设:可在「设置 → Provider 预设」里添加,之后所有 Bot 直接选用", color = Sub, fontSize = 13.sp)
                 Field("Base URL", baseUrl, { baseUrl = it }, keyboard = KeyboardType.Uri)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("允许 HTTP 明文连接", color = Fg, fontSize = 14.sp)
+                        Text("允许 HTTP 明文连接", color = Fg, fontSize = 15.sp)
                         Text("仅对可信的本地或内网 API 开启,HTTP 可能泄露 API Key", color = Sub, fontSize = 11.sp)
                     }
                     LiquidSwitch(checked = allowInsecureHttp, onCheckedChange = { allowInsecureHttp = it })
@@ -1499,7 +1412,7 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
                         }
                     }
                 }) { Text("从服务商拉取模型列表", color = Fg, fontSize = 13.sp) }
-                if (modelMsg.isNotBlank()) Text(modelMsg, color = Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (modelMsg.isNotBlank()) Text(modelMsg, color = Sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
             if (models.isNotEmpty()) {
                 SearchableModelList(
@@ -1518,15 +1431,15 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Shell 命令先经我批准", color = Fg, fontSize = 14.sp)
+                    Text("Shell 命令先经我批准", color = Fg, fontSize = 15.sp)
                     Text("开启后,它每次想执行命令都会先在对话里发一张批准卡,你点执行才会真跑(安全策略拦截仍然先生效)", color = Sub, fontSize = 11.sp)
                 }
                 LiquidSwitch(checked = shellAppr, onCheckedChange = { shellAppr = it })
             }
-            Text("技能包", color = Fg, fontSize = 14.sp)
+            Text("技能包", color = Fg, fontSize = 15.sp)
             SkillsPicker(store, skillSel)
             store.persistenceError.value?.let {
-                Text(it, color = BeeDanger, fontSize = 12.sp)
+                Text(it, color = BeeDanger, fontSize = 13.sp)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -1564,7 +1477,7 @@ fun NewGroupScreen(store: Store, go: (Screen) -> Unit) {
     val picked = remember { mutableStateListOf<String>() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).pressBounce { go(Screen.Home) }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card), contentAlignment = Alignment.Center) { Icon(Ic.Back, null, tint = Fg, modifier = Modifier.size(20.dp)) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Spacer(Modifier.width(12.dp))
             Text("新建群聊", style = HiveSerif.SheetTitle())
         }
@@ -1592,50 +1505,5 @@ fun NewGroupScreen(store: Store, go: (Screen) -> Unit) {
                 store.addGroup(g); go(Screen.Chat("group:${g.id}"))
             }
         }
-    }
-}
-
-
-/**
- * Architectural studio light canvas drawn inside AppBackdrop's captureLayer.
- * Provides crisp neutral titanium softbox pools + subtle ThemeAccent rim glow +
- * fine geometric light arcs so every floating Liquid Glass lens has real optical
- * luminance contrast to bend, magnify, and prism-split (zero cliché purple/pink AI gradient).
- */
-@Composable
-fun StudioOpticalBackdrop(modifier: Modifier = Modifier) {
-    val accent = ThemeAccent
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        // Top-left cool titanium studio softbox pool
-        drawCircle(
-            brush = Brush.radialGradient(
-                0f to Color(0xFFE8EEF8).copy(alpha = 0.14f),
-                0.55f to Color(0xFFB8C4D8).copy(alpha = 0.045f),
-                1f to Color.Transparent,
-                center = Offset(w * 0.16f, h * 0.10f),
-                radius = w * 0.78f
-            ),
-            radius = w * 0.78f,
-            center = Offset(w * 0.16f, h * 0.10f)
-        )
-        // Bottom-right signature ThemeAccent ambient studio bounce
-        drawCircle(
-            brush = Brush.radialGradient(
-                0f to accent.copy(alpha = 0.15f),
-                0.55f to accent.copy(alpha = 0.045f),
-                1f to Color.Transparent,
-                center = Offset(w * 0.86f, h * 0.86f),
-                radius = w * 0.72f
-            ),
-            radius = w * 0.72f,
-            center = Offset(w * 0.86f, h * 0.86f)
-        )
-        // Crisp architectural orbital rings for subtle optical lensing reference lines
-        val ringCol = Color.White.copy(alpha = 0.045f)
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-        drawCircle(color = ringCol, radius = w * 0.42f, center = Offset(w * 0.5f, h * 0.44f), style = stroke)
-        drawCircle(color = ringCol, radius = w * 0.66f, center = Offset(w * 0.5f, h * 0.44f), style = stroke)
     }
 }

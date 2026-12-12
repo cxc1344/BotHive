@@ -11,9 +11,10 @@ import androidx.activity.enableEdgeToEdge
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v0.9.0: system bar icons follow the light / dark theme.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         val store = (application as OgApp).store
         Policy.init(this)
@@ -49,8 +50,20 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
-    /** v0.7.0: a tapped notification carries the chat to open; the UI navigates and clears openRequest. */
+    /**
+     * v0.7.0: a tapped notification carries the chat to open; the UI navigates and clears openRequest.
+     * v0.9.0: also the Quick Settings tile ([OPEN_COMPOSE], optionally with voice) and the share
+     * trampoline (the payload is already in [ShareInbox]; this just brings the app forward).
+     */
     private fun handleOpenChat(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_START_VOICE, false) == true) {
+            intent.removeExtra(EXTRA_START_VOICE)
+            ComposeRequest.voice.value = true
+        }
+        if (intent?.getBooleanExtra(EXTRA_FOCUS_COMPOSER, false) == true) {
+            intent.removeExtra(EXTRA_FOCUS_COMPOSER)
+            ComposeRequest.focus.value = true
+        }
         val id = intent?.getStringExtra(Notify.EXTRA_OPEN_CHAT)?.trim().orEmpty()
         if (id.isEmpty() || id.length > 200) return
         intent?.removeExtra(Notify.EXTRA_OPEN_CHAT)

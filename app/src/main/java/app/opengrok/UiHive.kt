@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,53 +82,37 @@ import java.util.UUID
 // Shared building blocks
 // ---------------------------------------------------------------------------------------------
 
-/** Page header: round back button, serif title, a small Bix pose on the right. */
+/**
+ * Page header for detail pages (v0.9.0): 48dp back button, centred headline title, optional
+ * trailing actions. Back always goes to the page's parent (see parentOf), whatever [onBack] the
+ * caller passed, so pages reached from a different tab still return to the right place.
+ * [bix] is kept for source compatibility; Bix no longer decorates page headers.
+ */
 @Composable
 fun HivePageHeader(title: String, bix: BixAction, onBack: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+    val back = LocalHiveBack.current
     Row(
-        Modifier.fillMaxWidth().tasteScrollEdgeScrim(fromTop = true).padding(horizontal = 10.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(40.dp).tasteTouchTilt(maxTiltDeg = 6f, pressScaleTarget = 0.94f, onClick = onBack)
-                .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)
-                .tasteSpecularRim(radius = 999.dp),
-            contentAlignment = Alignment.Center
-        ) { Icon(Ic.Back, "返回", tint = Fg, modifier = Modifier.size(20.dp)) }
-        Text(title, style = HiveSerif.SheetTitle(), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AnimatedContent(
-                targetState = bix,
-                transitionSpec = {
-                    (scaleIn(initialScale = 0.72f, animationSpec = spring(dampingRatio = 0.55f, stiffness = 480f)) +
-                        fadeIn(tween(180))) togetherWith fadeOut(tween(120))
-                },
-                label = "header-bix"
-            ) { pose ->
-                BixScene(action = pose, compact = true)
-            }
+        HiveIconButton(Ic.Back, "返回", onClick = back)
+        Text(title, style = HiveType.headline, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Row(Modifier.widthIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             if (trailing != null) trailing()
         }
     }
 }
 
-/** A titled glass section; Bix in [bix] pose sits next to the title. */
+/** A titled matte section card. [bix] kept for source compatibility (no longer drawn). */
 @Composable
 fun HiveSection(title: String, bix: BixAction, subtitle: String = "", content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth()
-            .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 20.dp, fallbackBg = Card)
-            .tasteSpecularRim(radius = 20.dp)
-            .padding(16.dp),
+        Modifier.fillMaxWidth().matte().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BixScene(action = bix, compact = true)
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                if (subtitle.isNotBlank()) Text(subtitle, color = Sub, fontSize = 12.sp, lineHeight = 17.sp)
-            }
+        Column {
+            Text(title, style = HiveType.headline)
+            if (subtitle.isNotBlank()) Text(subtitle, style = HiveType.caption)
         }
         content()
     }
@@ -136,37 +121,29 @@ fun HiveSection(title: String, bix: BixAction, subtitle: String = "", content: @
 /** A label + LiquidSwitch row. */
 @Composable
 fun HiveSwitchRow(title: String, desc: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Fg, fontSize = 14.sp)
-            if (desc.isNotBlank()) Text(desc, color = Sub, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(title, style = HiveType.body)
+            if (desc.isNotBlank()) Text(desc, style = HiveType.caption)
         }
         Spacer(Modifier.width(8.dp))
         LiquidSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
-/** Small selectable chip (accent when selected). */
+/** Small selectable chip (accent wash when selected). */
 @Composable
 fun HiveChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .tasteTouchTilt(maxTiltDeg = 3.5f, pressScaleTarget = 0.955f, onClick = onClick)
-            .then(
-                if (selected) Modifier.clip(RoundedCornerShape(14.dp)).background(ThemeAccent)
-                else Modifier.tasteMatteCard(radius = 14.dp)
-            )
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) { Text(text, color = if (selected) Ink else Fg, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) }
+    HiveChipPill(text, selected, onClick = onClick)
 }
 
-/** Coloured badge text. */
+/** Coloured badge text (semantic colours only). */
 @Composable
 fun HiveBadge(text: String, color: Color) {
     Box(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.18f))
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    ) { Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+        Modifier.clip(RoundedCornerShape(999.dp)).background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) { Text(text, style = HiveType.micro.copy(color = color)) }
 }
 
 /**
@@ -270,7 +247,7 @@ fun ApprovalItemCard(store: Store, ap: Approval, showChat: Boolean) {
                 Spacer(Modifier.width(6.dp))
                 Text(
                     store.botName(ap.botId) + if (showChat) " · " + store.title(ap.chatId) else "",
-                    color = Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 if (ap.expiresMs > 0) {
@@ -281,9 +258,9 @@ fun ApprovalItemCard(store: Store, ap: Approval, showChat: Boolean) {
                     )
                 }
             }
-            if (ap.summary.isNotBlank()) Text(ap.summary, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (ap.summary.isNotBlank()) Text(ap.summary, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                displayCmd, color = if (ap.summary.isBlank()) Fg else Sub, fontSize = 12.sp,
+                displayCmd, color = if (ap.summary.isBlank()) Fg else Sub, fontSize = 13.sp,
                 fontFamily = HiveFonts.Mono, maxLines = 6, overflow = TextOverflow.Ellipsis
             )
             if (verdict.isNotBlank()) {
@@ -299,7 +276,7 @@ fun ApprovalItemCard(store: Store, ap: Approval, showChat: Boolean) {
                     }
                     Text(
                         head + if (ap.sentinelNote.isNotBlank()) " · " + ap.sentinelNote else "",
-                        color = sentinelVerdictColor(verdict), fontSize = 12.sp, lineHeight = 16.sp
+                        color = sentinelVerdictColor(verdict), fontSize = 13.sp, lineHeight = 16.sp
                     )
                 }
             }
@@ -349,7 +326,7 @@ fun ApprovalInboxScreen(store: Store, go: (Screen) -> Unit) {
                 list.forEach { ap ->
                     ApprovalItemCard(store, ap, showChat = true)
                     TextButton(onClick = { go(if (ap.chatId == AGENT_ID) Screen.AgentChat else Screen.Chat(ap.chatId)) }) {
-                        Text("打开所在对话", color = Sub, fontSize = 12.sp)
+                        Text("打开所在对话", color = Sub, fontSize = 13.sp)
                     }
                 }
             }
@@ -386,7 +363,7 @@ fun PolicyScreen(store: Store, go: (Screen) -> Unit) {
                     val level = Policy.level(cls)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(cls.label, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(cls.label, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             HiveBadge(level.label, levelColor(level))
                         }
                         Text(cls.desc, color = Sub, fontSize = 11.sp, lineHeight = 15.sp)
@@ -399,7 +376,7 @@ fun PolicyScreen(store: Store, go: (Screen) -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                                 scrollable = true,
                                 height = 34.dp,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 itemPadding = 10.dp
                             )
                         }
@@ -416,7 +393,7 @@ fun PolicyScreen(store: Store, go: (Screen) -> Unit) {
                 HiveSwitchRow("也审查自动放行的对外操作", "网页输入、MCP 调用、屏幕输入等;会多花一些额度", reviewAuto) {
                     Policy.sentinelReviewAuto = it; reviewAuto = it
                 }
-                Text("由谁来审查", color = Sub, fontSize = 12.sp)
+                Text("由谁来审查", color = Sub, fontSize = 13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HiveChip("执行者自己", reviewer.isBlank()) { Policy.sentinelReviewerId = ""; reviewer = "" }
                     store.bots.forEach { b ->
@@ -467,13 +444,13 @@ fun VaultSection() {
     ) {
         val names = Vault.names()
         if (names.isEmpty()) {
-            Text("还没有凭据", color = Sub, fontSize = 12.sp)
+            Text("还没有凭据", color = Sub, fontSize = 13.sp)
         } else {
             names.forEach { n ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Ic.Key, null, tint = ThemeAccentPale, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(n, color = Fg, fontSize = 14.sp, fontFamily = HiveFonts.Mono, modifier = Modifier.weight(1f))
+                    Text(n, color = Fg, fontSize = 15.sp, fontFamily = HiveFonts.Mono, modifier = Modifier.weight(1f))
                     SmallChip("删除") { removing = n }
                 }
             }
@@ -549,9 +526,9 @@ fun RoutinesScreen(store: Store, go: (Screen) -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 HiveBadge(triggerLabel(r.trigger), if (r.trigger == "time") ThemeAccentPale else BeeGreen)
                                 Spacer(Modifier.width(6.dp))
-                                Text(store.botName(r.ownerId), color = Sub, fontSize = 12.sp)
+                                Text(store.botName(r.ownerId), color = Sub, fontSize = 13.sp)
                             }
-                            Text(r.task, color = Fg, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(r.task, color = Fg, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             val whenText = when (r.trigger) {
                                 "notification" -> "收到 ${r.matchApp.ifBlank { "任意应用" }} 的通知" +
                                     (if (r.matchText.isNotBlank()) " 且包含「${r.matchText}」" else "") + " · 间隔 ≥ ${r.minIntervalMin} 分钟"
@@ -601,9 +578,9 @@ fun RoutinesScreen(store: Store, go: (Screen) -> Unit) {
                         Column {
                             Text(
                                 hiveTime(h.startMs) + " · " + triggerLabel(h.trigger) + " · " + if (h.ok) "成功" else "失败",
-                                color = if (h.ok) BeeGreen else BeeDanger, fontSize = 12.sp
+                                color = if (h.ok) BeeGreen else BeeDanger, fontSize = 13.sp
                             )
-                            Text(h.summary.take(200), color = Fg, fontSize = 12.sp)
+                            Text(h.summary.take(200), color = Fg, fontSize = 13.sp)
                         }
                     }
                 }
@@ -643,12 +620,12 @@ private fun RoutineEditorDialog(store: Store, old: Routine?, onDone: () -> Unit)
         title = { Text(if (old == null) "新建例行任务" else "编辑例行任务") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("交给谁", color = Sub, fontSize = 12.sp)
+                Text("交给谁", color = Sub, fontSize = 13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     owners.forEach { (id, n) -> HiveChip(n, owner == id) { owner = id } }
                 }
                 Field("要做什么", task, { task = it }, singleLine = false, minLines = 3)
-                Text("什么时候开工", color = Sub, fontSize = 12.sp)
+                Text("什么时候开工", color = Sub, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HiveChip("定时", trigger == "time") { trigger = "time" }
                     HiveChip("收到通知", trigger == "notification") { trigger = "notification" }
@@ -716,7 +693,7 @@ fun WebhookSection(store: Store) {
         HiveSwitchRow("允许局域网访问", "默认只接受本机请求;开启后同一 Wi-Fi 下的设备也能调用", lan) {
             WebhookServer.setAllowLan(ctx, it, store); lan = it
         }
-        Text("令牌", color = Sub, fontSize = 12.sp)
+        Text("令牌", color = Sub, fontSize = 13.sp)
         Text(
             if (showToken) token else token.take(4) + "••••••••" + token.takeLast(2),
             color = Fg, fontSize = 13.sp, fontFamily = HiveFonts.Mono
@@ -782,7 +759,7 @@ fun UsageScreen(store: Store, go: (Screen) -> Unit) {
                         "今天 ${fmtTokens(today)}" + (if (budget > 0) " / 预算 ${fmtTokens(budget)}" else " · 未设预算") +
                             " · 30 天 ${fmtTokens(mine.sumOf { it.promptTokens + it.completionTokens })} · ${mine.sumOf { it.calls }} 次调用" +
                             (if (usd != null) " · 约 $%.2f".format(usd) else ""),
-                        color = Sub, fontSize = 12.sp
+                        color = Sub, fontSize = 13.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SmallChip("每日预算") { budgetOf = id to (if (budget > 0) budget.toString() else "") }
@@ -814,7 +791,7 @@ fun UsageScreen(store: Store, go: (Screen) -> Unit) {
             title = { Text("单价 · $model") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("美元 / 每百万 tokens,用于估算费用(不影响计费)。", color = Sub, fontSize = 12.sp)
+                    Text("美元 / 每百万 tokens,用于估算费用(不影响计费)。", color = Sub, fontSize = 13.sp)
                     Field("输入单价", inP, { inP = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, keyboard = KeyboardType.Decimal)
                     Field("输出单价", outP, { outP = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, keyboard = KeyboardType.Decimal)
                 }
@@ -943,7 +920,7 @@ private fun ActivityRow(bix: BixAction, title: String, sub: String, onClick: () 
         BixScene(action = bix, compact = true)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Fg, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Fg, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = Sub, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Ic.Chevron, null, tint = Sub, modifier = Modifier.size(16.dp))
@@ -961,7 +938,7 @@ private fun ReplayPane(steps: List<ActivityItem>, index: Int, onIndex: (Int) -> 
             BixScene(action = classifyToolBixAction(t.name), compact = true)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("第 ${index + 1} / ${steps.size} 步 · ${item.botName}", color = Sub, fontSize = 12.sp)
+                Text("第 ${index + 1} / ${steps.size} 步 · ${item.botName}", color = Sub, fontSize = 13.sp)
                 Text(humanToolSummary(t), color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(hiveTime(item.time) + " · " + t.name, color = Sub, fontSize = 11.sp)
             }
@@ -995,14 +972,14 @@ private fun ReplayPane(steps: List<ActivityItem>, index: Int, onIndex: (Int) -> 
         }
         Text("参数", color = Sub, fontSize = 11.sp)
         SelectionContainer {
-            Text(prettyJson(t.args), color = Fg, fontSize = 12.sp, fontFamily = HiveFonts.Mono)
+            Text(prettyJson(t.args), color = Fg, fontSize = 13.sp, fontFamily = HiveFonts.Mono)
         }
         Text("输出", color = Sub, fontSize = 11.sp)
         Box(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
             SelectionContainer {
                 Text(
                     t.output.ifBlank { "(无输出)" }, color = if (t.output.isBlank()) Sub else Fg,
-                    fontSize = 12.sp, fontFamily = HiveFonts.Mono,
+                    fontSize = 13.sp, fontFamily = HiveFonts.Mono,
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             }
@@ -1042,7 +1019,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
             ) {
                 val activeCount = SuperAgent.tickets.count { it.status == TicketStatus.RUNNING || it.status == TicketStatus.QUEUED }
                 val pausedCount = SuperAgent.tickets.count { it.status == TicketStatus.PAUSED }
-                Text("活跃工单 $activeCount · 可续跑 $pausedCount · Fast Path 已过滤 ${SuperAgent.fastPathSavedCount.intValue} 次噪音", color = Sub, fontSize = 12.sp)
+                Text("活跃工单 $activeCount · 可续跑 $pausedCount · Fast Path 已过滤 ${SuperAgent.fastPathSavedCount.intValue} 次噪音", color = Sub, fontSize = 13.sp)
                 PillButton("打开超级工单中枢", modifier = Modifier.fillMaxWidth()) { go(Screen.SuperAgent) }
             }
             HiveSection(
@@ -1055,7 +1032,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
                     ai.isNotBlank() -> "状态：（$ai）正在使用中"
                     else -> "状态：${LinuxDesktop.state.value.label}"
                 }
-                Text(info, color = if (ai.isNotBlank() || LinuxDesktop.state.value == DesktopState.RUNNING) BeeGreen else Sub, fontSize = 12.sp)
+                Text(info, color = if (ai.isNotBlank() || LinuxDesktop.state.value == DesktopState.RUNNING) BeeGreen else Sub, fontSize = 13.sp)
                 PillButton("打开 Ubuntu 轻量桌面", modifier = Modifier.fillMaxWidth()) { go(Screen.LinuxDesktop) }
             }
             HiveSection(
@@ -1063,7 +1040,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
                 "切出 App 到微信/浏览器时，原版像素 Bix 依然悬浮吸附在屏幕边缘实时播报工单与接力进度，轻点即发指令。"
             ) {
                 val on = BixFloatingIsland.active.value
-                Text(if (on) "灵动蜂巢岛运行中（可拖动贴边、轻点展开）" else "当前未开启，开启需授予悬浮窗权限", color = if (on) BeeGreen else Sub, fontSize = 12.sp)
+                Text(if (on) "灵动蜂巢岛运行中（可拖动贴边、轻点展开）" else "当前未开启，开启需授予悬浮窗权限", color = if (on) BeeGreen else Sub, fontSize = 13.sp)
                 PillButton(if (on) "关闭 Bix 灵动岛" else "一键开启 Bix 灵动岛", modifier = Modifier.fillMaxWidth()) {
                     BixFloatingIsland.toggle(store.context, store)
                 }
@@ -1076,7 +1053,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
                 Text(
                     "LV.${snap.tier.level} ${snap.tier.title} (${snap.xp} XP) · 自造工具 ${HiveForge.tools.size} · 圆桌 ${HiveWarRoom.sessions.size} · 盲测 ${ModelArena.history.size}",
                     color = BeeGreen,
-                    fontSize = 12.sp
+                    fontSize = 13.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     PillButton("工具工坊", modifier = Modifier.weight(1f)) { go(Screen.HiveForge) }
@@ -1096,7 +1073,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
                 Text(
                     if (teStatus.isNotBlank()) "Taste Engine v$teVer · $teStatus"
                     else "Taste Engine v$teVer（每次启动自动检查 github.com/cxc1344/taste-engine 更新）",
-                    color = Sub, fontSize = 11.5.sp
+                    color = Sub, fontSize = 11.sp
                 )
                 PillButton(
                     if (SkillUpdater.checking.value) "正在检查 Taste Engine 更新…" else "立即检查 Taste Engine 更新",
@@ -1113,7 +1090,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
                 "个人智能体中枢 (v0.7.2)", BixAction.MemoryPod,
                 "主动目标 Check-in + 可溯源记忆档案舱（一键搬家）+ 通知隐私围栏 + Bot 预算信封。"
             ) {
-                Text("目标 ${PersonalAgent.goals.size} · 记忆舱 ${MemoryPod.records.size} · 隐私围栏已拦 ${PersonalAgent.blockedCount.intValue} 条", color = Sub, fontSize = 12.sp)
+                Text("目标 ${PersonalAgent.goals.size} · 记忆舱 ${MemoryPod.records.size} · 隐私围栏已拦 ${PersonalAgent.blockedCount.intValue} 条", color = Sub, fontSize = 13.sp)
                 PillButton("打开个人智能体中枢", modifier = Modifier.fillMaxWidth()) { go(Screen.PersonalHub) }
             }
             HiveSection(
@@ -1163,7 +1140,7 @@ fun HiveCenterScreen(store: Store, go: (Screen) -> Unit) {
             ) {
                 val recording = TeachRecorder.recording.value
                 Field("你要示范的目标(例如:在某 App 里导出本月账单)", goal, { goal = it }, singleLine = false, minLines = 2)
-                Text("学会后交给谁", color = Sub, fontSize = 12.sp)
+                Text("学会后交给谁", color = Sub, fontSize = 13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     owners.forEach { (id, n) -> HiveChip(n, teachOwner == id) { teachOwner = id } }
                 }

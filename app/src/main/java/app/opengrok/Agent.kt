@@ -268,16 +268,10 @@ object Agent {
         val isAgent = bot.id == AGENT_ID
         // v0.7.0: daily token budget, checked before any model call.
         budgetStop(store, bot)?.let { return it }
-        // v0.8.2: auto-load ALL installed skills on every message (attached skills first, then all remaining installed skills)
-        // so the model reviews every installed skill upfront on every turn without needing extra tool calls.
-        val orderedSkills = store.skills.filter { it.id in bot.skillIds } +
-            store.skills.filter { it.id !in bot.skillIds }
-        val skillsText = orderedSkills.joinToString("\n\n") { s ->
-            val descLine = if (s.description.isNotBlank()) "（适用场景：${s.description}）\n" else ""
-            "## 技能：${s.name}\n$descLine${s.content.take(8_000)}"
-        }
-        val skillSuffix = if (skillsText.isBlank()) "" else
-            "\n\n以下是当前已安装的全部技能包（每次对话自动全量加载，请先通读并在适用时严格遵循）：\n$skillsText"
+        // v0.9.0: only skills attached to this Bot are injected in full (capped at 8k chars each);
+        // every other installed skill is listed as one line, and the model loads it with use_skill
+        // when it is relevant. Injecting every skill on every turn burned tokens for nothing.
+        val skillSuffix = buildSkillSuffix(store.skills, bot.skillIds)
         // v0.7.0 Memory 2.0: shared facts about the user (all Bots), unless this Bot's memory is off.
         val memoryOn = ModelPrefs.isMemoryEnabled(bot.id, store.appContext())
         val facts = if (memoryOn) store.userFacts().takeLast(30) else emptyList()
@@ -1526,3 +1520,29 @@ internal object ScreenHash {
         return intArrayOf((width - w) / 2, (height - h) / 2, w, h)
     }
 }
+
+/**
+ * v0.9.0: system-prompt section for skills. Attached skills ([attachedIds]) are included in full
+ * (each capped at 8 000 chars); all other installed skills appear as a one-line index
+ * (name + description) with an instruction to call use_skill when one applies.
+ */
+internal fun buildSkillSuffix(skills: List<Skill>, attachedIds: List<String>): String {
+    val attached = skills.filter { it.id in attachedIds }
+    val others = skills.filter { it.id !in attachedIds }
+    val sb = StringBuilder()
+    if (attached.isNotEmpty()) {
+        sb.append("\n\n以下是挂在你身上的技能包，适用时请严格遵循：\n")
+        sb.append(attached.joinToString("\n\n") { s ->
+            val descLine = if (s.description.isNotBlank()) "（适用场景：${s.description}）\n" else ""
+            "## 技能：${s.name}\n$descLine${s.content.take(8_000)}"
+        })
+    }
+    if (others.isNotEmpty()) {
+        sb.append("\n\n其他已安装的技能（只列名称；任务用得上时先调用 use_skill 按名称加载完整内容再做）：\n")
+        sb.append(others.joinToString("\n") { s ->
+            "- ${s.name}" + if (s.description.isNotBlank()) "：${s.description.replace(Regex("\\s+"), " ").take(120)}" else ""
+        })
+    }
+    return sb.toString()
+}
+
