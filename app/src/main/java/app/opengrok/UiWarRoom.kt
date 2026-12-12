@@ -107,7 +107,7 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x28FFD166))
+                        .background(HiveColors.accent.copy(alpha = 0.16f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -115,8 +115,8 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                     BixScene(action = BixAction.WarRoom, compact = true)
                     Text(
                         "正在发言：${HiveWarRoom.activeSpeaker.value.ifBlank { "参会 Bot" }}…",
-                        color = Color(0xFFFFD166),
-                        fontSize = 12.5.sp,
+                        color = HiveColors.accent,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -135,7 +135,7 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 20.dp, fallbackBg = Card)
-                        .tasteSpecularRim(radius = 20.dp, accent = Color(0xFFFFD166))
+                        .tasteSpecularRim(radius = 20.dp, accent = HiveColors.accent)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -144,7 +144,7 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                     Text(
                         "参会席位：${names.ifEmpty { listOf("未指定") }.joinToString(" · ")}  |  第 ${activeSession.round} 轮",
                         color = Sub,
-                        fontSize = 11.5.sp
+                        fontSize = 11.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         HiveChip(if (HiveWarRoom.running.value) "讨论中…" else "▶ 推进下一轮", selected = true) {
@@ -181,11 +181,11 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0x229DDC77))
+                            .background(HiveColors.success.copy(alpha = 0.13f))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("圆桌最终裁决（已同步至共享黑板）", color = BeeGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("圆桌最终裁决（已同步至共享黑板）", color = BeeGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text(activeSession.verdict, color = Fg, fontSize = 13.sp, lineHeight = 19.sp)
                     }
                 }
@@ -195,21 +195,21 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                     val isUser = m.speakerId == "user"
                     val isSys = m.speakerId == "system"
                     val accent = when {
-                        isUser -> Color(0xFF74A6E6)
-                        isSys -> Color(0xFFFFD166)
-                        else -> Color(0xFF9DDC77)
+                        isUser -> HiveColors.ink2
+                        isSys -> HiveColors.accent
+                        else -> HiveColors.success
                     }
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .tasteMatteCard(radius = 16.dp, accentBorder = if (m.pinned) Color(0xFFFFD166) else null)
+                            .tasteMatteCard(radius = 16.dp, accentBorder = if (m.pinned) HiveColors.accent else null)
                             .padding(13.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-                            Text(m.speakerName, color = accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            if (m.round > 0) Text("R${m.round}", color = Sub, fontSize = 10.sp)
+                            Text(m.speakerName, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            if (m.round > 0) Text("R${m.round}", color = Sub, fontSize = 11.sp)
                             if (!isSys) {
                                 HiveChip(if (m.pinned) "已钉黑板" else "钉黑板", selected = m.pinned) {
                                     val pinned = HiveWarRoom.togglePin(activeSession.id, m.id)
@@ -258,9 +258,9 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Field("圆桌议题", topic, { topic = it }, singleLine = false, minLines = 2)
-                    Text("选择参会 Bot（至少 1 个，推荐 2-4 个）：", color = Sub, fontSize = 12.sp)
+                    Text("选择参会 Bot（至少 1 个，推荐 2-4 个）：", color = Sub, fontSize = 13.sp)
                     if (store.bots.isEmpty()) {
-                        Text("还没有创建 Bot，请先在首页添加 Bot。", color = Color(0xFFFF8F5C), fontSize = 12.sp)
+                        Text("还没有创建 Bot，请先在首页添加 Bot。", color = HiveColors.danger, fontSize = 13.sp)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                             store.bots.forEach { b ->
@@ -282,7 +282,7 @@ fun WarRoomScreen(store: Store, go: (Screen) -> Unit) {
                     val created = HiveWarRoom.createSession(topic, picked.toList())
                     selectedSessionId = created.id
                     showCreate = false
-                }) { Text("开会", color = Color(0xFFFFD166)) }
+                }) { Text("开会", color = HiveColors.accent) }
             },
             dismissButton = {
                 TextButton(onClick = { showCreate = false }) { Text("取消", color = Sub) }

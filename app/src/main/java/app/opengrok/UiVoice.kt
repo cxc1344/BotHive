@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -24,7 +25,10 @@ import java.util.Locale
 @Composable
 fun VoiceInputButton(
     onText: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** v0.9.0: start listening as soon as this is true (the Quick Settings tile). */
+    autoStart: Boolean = false,
+    onAutoStarted: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
@@ -41,10 +45,7 @@ fun VoiceInputButton(
         }
     }
 
-    Box(
-        modifier = modifier
-            .size(38.dp)
-            .pressBounce {
+    fun start() {
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(
                         RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -70,13 +71,21 @@ fun VoiceInputButton(
                     else -> Toast.makeText(ctx, "语音输入启动失败:$failure", Toast.LENGTH_SHORT).show()
                 }
             }
-            .harmonyGlass(
-                thickness = ImmersiveThickness.ULTRA_THIN,
-                radius = 999.dp,
-                fallbackBg = PILL
-            ),
+    androidx.compose.runtime.LaunchedEffect(autoStart) {
+        if (autoStart) {
+            onAutoStarted()
+            kotlinx.coroutines.delay(250)
+            start()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .hivePress { start() }
+            .clip(androidx.compose.foundation.shape.CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Ic.Mic, "语音输入", tint = ThemeAccentPale, modifier = Modifier.size(17.dp))
+        Icon(Ic.Mic, "语音输入", tint = HiveColors.ink2, modifier = Modifier.size(22.dp))
     }
 }

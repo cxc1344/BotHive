@@ -79,38 +79,40 @@ object UiTokens {
     const val LENS_ZOOM_CAPSULE = 1.18f
     const val LENS_ZOOM_SWITCH = 1.55f
 
-    val RadiusCard = 22.dp
-    val RadiusSheet = 30.dp
+    val RadiusCard = 12.dp
+    val RadiusSheet = 20.dp
     val RadiusChip = 999.dp
 }
 
+/**
+ * v0.9.0: kept for call-site compatibility, but every style is now the one sans family of the
+ * design system (the bundled serif is reserved for long markdown reading in Markdown.kt).
+ */
 object HiveSerif {
-    val family: FontFamily = HiveFonts.Roman
+    val family: FontFamily = FontFamily.Default
 
     @Composable
     fun Title(size: TextUnit = 28.sp) = androidx.compose.ui.text.TextStyle(
         fontFamily = family, fontSize = size, lineHeight = size * 1.25f,
-        fontWeight = FontWeight.Normal, color = Fg
+        fontWeight = if (size.value >= 26f) FontWeight.Light else FontWeight.SemiBold, color = Fg
     )
 
     @Composable
-    fun SheetTitle() = androidx.compose.ui.text.TextStyle(
-        fontFamily = family, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Fg
-    )
+    fun SheetTitle() = HiveType.headline
 
     @Composable
-    fun Thinking() = androidx.compose.ui.text.TextStyle(
-        fontFamily = family, fontSize = 15.sp, fontStyle = FontStyle.Italic, color = Sub
-    )
+    fun Thinking() = HiveType.caption
 }
 
-val PILL = Color(0xFF20232A)
-val HAIRLINE = Color(0x1FFFFFFF)
-val Coral = Color(0xFFD47755)
-val SelectBlue = Color(0xFF74A6E6)
-val UserBubble = Color(0xFF1E222A)
+val PILL: Color get() = HiveColors.surfaceHigh
+val HAIRLINE: Color get() = HiveColors.hairline
+val Coral: Color get() = HiveColors.danger
+/** v0.9.0: one accent only, so the old "select blue" is the accent. */
+val SelectBlue: Color get() = HiveColors.accent
+val UserBubble: Color get() = HiveColors.surfaceHigh
 val SheetGlassTint = Color(0xFF141820).copy(alpha = 0.14f)
-val PillWhite = Color(0xFFF6F7F9)
+/** Filled primary pill: the accent (was a white pill). */
+val PillWhite: Color get() = HiveColors.accent
 
 /**
  * Floating iOS 26/27 Liquid Glass bottom sheet: inset margins, sculptural rounded crystal corners,
@@ -127,7 +129,7 @@ fun ClaudeSheet(
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible, enter = fadeIn(tween(GlassMotion.drawer())), exit = fadeOut(tween(GlassMotion.drawer()))) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f))
+                Modifier.fillMaxSize().background(HiveColors.scrim)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
             )
         }
@@ -144,28 +146,20 @@ fun ClaudeSheet(
                     .statusBarsPadding()
                     .padding(top = 18.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
-                    .harmonyGlass(
+                    .floatingGlass(
                         thickness = ImmersiveThickness.ULTRA_THICK,
-                        radius = UiTokens.RadiusSheet,
-                        tint = SheetGlassTint,
-                        fallbackBg = Card
+                        radius = UiTokens.RadiusSheet
                     )
             ) {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(38.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.34f)))
+                    Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(HiveColors.ink3.copy(alpha = 0.5f)))
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(38.dp).pressBounce { onDismiss() }
-                            .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Ic.Close, "关闭", tint = Fg, modifier = Modifier.size(18.dp))
-                    }
+                    HiveIconButton(Ic.Close, "关闭", tint = HiveColors.ink2, onClick = onDismiss)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Text(title, style = HiveSerif.SheetTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.width(38.dp))
+                    Spacer(Modifier.width(48.dp))
                 }
                 Column(
                     Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()
@@ -207,12 +201,12 @@ fun SummaryStepRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).padding(bottom = 14.dp)) {
             if (running) {
-                Text(name, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(name, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("执行中…", style = HiveSerif.Thinking(), modifier = Modifier.padding(top = 2.dp))
             } else {
-                Text(name, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(name, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail.isNotBlank()) Text(
-                    detail, color = Sub, fontSize = 12.sp, lineHeight = 16.sp,
+                    detail, color = Sub, fontSize = 13.sp, lineHeight = 16.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
                 )
             }
@@ -265,7 +259,7 @@ object ThemeColor {
     private const val KEY_CUSTOM = "is_custom"
 
     val presets = listOf(
-        ThemePreset("蜂蜜黄", 45f, 0.76f, 1.00f),       // #FFC83D - default
+        ThemePreset("蜂蜜黄", 39f, 0.87f, 1.00f),       // #FFB020 - default (v0.9.0)
         ThemePreset("酸柠荧光", 73f, 1.00f, 1.00f),      // #C8FF00 - signature Acid-Volt
         ThemePreset("极光钛银", 215f, 0.08f, 0.96f),     // #E2E7F5 - optical titanium
         ThemePreset("Claude 橙", 18f, 0.65f, 0.83f),     // #D47755
@@ -286,8 +280,10 @@ object ThemeColor {
     val currentDeep: Color
         get() = Color.hsv(hue, saturation, (value * 0.85f).coerceIn(0f, 1f))
 
+    /** Soft accent for text: pale on dark; on the light theme a darkened accent so it stays legible. */
     val currentPale: Color
-        get() = Color.hsv(hue, (saturation * 0.45f).coerceIn(0f, 1f), value)
+        get() = if (HiveTheme.isDark) Color.hsv(hue, (saturation * 0.45f).coerceIn(0f, 1f), value)
+        else Color.hsv(hue, saturation.coerceAtLeast(0.6f), (value * 0.58f).coerceIn(0f, 1f))
 
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

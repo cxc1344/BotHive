@@ -197,7 +197,7 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             BixScene(action = BixAction.Relay, compact = false)
-                            Text("点右上角「+ 发起接力」，选一套模板即可让多只 Worker 按阶段自动写黑板并接力开跑。", color = Sub, fontSize = 12.sp)
+                            Text("点右上角「+ 发起接力」，选一套模板即可让多只 Worker 按阶段自动写黑板并接力开跑。", color = Sub, fontSize = 13.sp)
                         }
                     }
                 } else {
@@ -211,7 +211,7 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(pipe.title, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(pipe.title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                     Text("ID: ${pipe.id} · ${pipe.stages.count { it.status == StageStatus.DONE }}/${pipe.stages.size} 棒已完成", color = Sub, fontSize = 11.sp)
                                 }
                                 SmallChip("推进下一棒") {
@@ -223,12 +223,12 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                             pipe.stages.forEach { st ->
                                 val stColor = when (st.status) {
                                     StageStatus.DONE -> BeeGreen
-                                    StageStatus.RUNNING -> Color(0xFFC8FF00)
+                                    StageStatus.RUNNING -> HiveColors.accent
                                     StageStatus.FAILED -> BeeDanger
                                     StageStatus.PENDING -> Sub
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("第${st.index + 1}棒·${st.title}", color = Fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text("第${st.index + 1}棒·${st.title}", color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text("[${st.status.label}]", color = stColor, fontSize = 11.sp)
                                     Text("→ ${store.botName(st.botId)}", color = Sub, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -254,8 +254,8 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             BixScene(action = BixAction.Blackboard, compact = false)
-                            Text("蜂巢黑板还是空的", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text("任意 Bot 调用 board_write 写下的调研结论、接口参数或辩论裁决都会实时贴在这里，其他 Bot 可直接 board_read 读取。", color = Sub, fontSize = 12.sp)
+                            Text("蜂巢黑板还是空的", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text("任意 Bot 调用 board_write 写下的调研结论、接口参数或辩论裁决都会实时贴在这里，其他 Bot 可直接 board_read 读取。", color = Sub, fontSize = 13.sp)
                         }
                     }
                 } else {
@@ -267,14 +267,14 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(note.key, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(note.key, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 HiveBadge(note.tag, ThemeAccent)
                             }
-                            Text(note.value, color = Sub, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                            Text(note.value, color = Sub, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "作者：${if (note.authorBotId == "user") "你" else store.botName(note.authorBotId)} · ${fmt.format(Date(note.updatedMs))}",
-                                    color = Sub.copy(alpha = 0.72f), fontSize = 10.sp, modifier = Modifier.weight(1f)
+                                    color = Sub.copy(alpha = 0.72f), fontSize = 11.sp, modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     "擦除", color = BeeDanger, fontSize = 11.sp,
@@ -301,8 +301,8 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             BixScene(action = if (tab == 1) BixAction.Watchdog else BixAction.Ticket, compact = false)
-                            Text("这一栏还没有工单", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text("点「派发工单」即可持久化执行并订阅通知直通，或发起一场「辩论赛」让两只 Bot 正反交锋。", color = Sub, fontSize = 12.sp)
+                            Text("这一栏还没有工单", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text("点「派发工单」即可持久化执行并订阅通知直通，或发起一场「辩论赛」让两只 Bot 正反交锋。", color = Sub, fontSize = 13.sp)
                         }
                     }
                 } else {
@@ -331,7 +331,7 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                     }
                 }
                 if (SuperAgent.watchdogLog.isEmpty()) {
-                    item { Text("暂无异常记录，蜂巢运行平稳。", color = Sub, fontSize = 12.sp) }
+                    item { Text("暂无异常记录，蜂巢运行平稳。", color = Sub, fontSize = 13.sp) }
                 } else {
                     items(SuperAgent.watchdogLog.take(15)) { ev ->
                         Row(
@@ -349,8 +349,8 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                             Box(Modifier.size(7.dp).clip(CircleShape).background(c))
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(ev.message, color = Fg, fontSize = 12.sp)
-                                Text("${fmt.format(Date(ev.timeMs))} · ${ev.ticketId}", color = Sub, fontSize = 10.sp)
+                                Text(ev.message, color = Fg, fontSize = 13.sp)
+                                Text("${fmt.format(Date(ev.timeMs))} · ${ev.ticketId}", color = Sub, fontSize = 11.sp)
                             }
                         }
                     }
@@ -364,7 +364,7 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                     }
                 }
                 if (spills.isEmpty()) {
-                    item { Text("暂无溢写归档。工具输出超过 2,400 字时会自动溢写到磁盘，避免撑爆上下文。", color = Sub, fontSize = 12.sp) }
+                    item { Text("暂无溢写归档。工具输出超过 2,400 字时会自动溢写到磁盘，避免撑爆上下文。", color = Sub, fontSize = 13.sp) }
                 } else {
                     items(spills, key = { it.id }) { sp ->
                         Row(
@@ -379,7 +379,7 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                                 Text("${sp.id} · ${sp.toolName}", color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 Text("${sp.totalLines} 行 · ${sp.totalChars} 字符 · ${fmt.format(Date(sp.createdMs))}", color = Sub, fontSize = 11.sp)
                             }
-                            Text("检索 / 查看", color = ThemeAccentPale, fontSize = 12.sp)
+                            Text("检索 / 查看", color = ThemeAccentPale, fontSize = 13.sp)
                         }
                     }
                 }
@@ -499,7 +499,7 @@ fun SuperAgentScreen(store: Store, go: (Screen) -> Unit) {
                     Field("模拟来源（App 包名 / Webhook）", simSource, { simSource = it })
                     Field("模拟消息内容", simPayload, { simPayload = it }, singleLine = false, minLines = 2)
                     if (resultText.isNotBlank()) {
-                        Text(resultText, color = ThemeAccentPale, fontSize = 12.sp, lineHeight = 17.sp)
+                        Text(resultText, color = ThemeAccentPale, fontSize = 13.sp, lineHeight = 17.sp)
                     }
                 }
             },
@@ -583,7 +583,7 @@ private fun HiveTopologyCanvas(
             .fillMaxWidth()
             .height(172.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x88090B0F))
+            .background(HiveColors.scrim)
     ) {
         val wDp = maxWidth
         val hDp = maxHeight
@@ -609,7 +609,7 @@ private fun HiveTopologyCanvas(
             }
 
             // Orbit ring
-            drawCircle(color = Color.White.copy(alpha = 0.06f), radius = minOf(rx, ry), center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
+            drawCircle(color = HiveColors.hairline, radius = minOf(rx, ry), center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
 
             // Links & flowing energy pulses from Router to each Worker
             workers.forEachIndexed { idx, (id, _) ->
@@ -617,20 +617,20 @@ private fun HiveTopologyCanvas(
                 val wx = cx + (rx * cos(angle)).toFloat()
                 val wy = cy + (ry * sin(angle)).toFloat()
                 val isActive = id in activeWorkerIds
-                val linkColor = if (isActive) accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.16f)
+                val linkColor = if (isActive) accent.copy(alpha = 0.72f) else HiveColors.ink3.copy(alpha = 0.4f)
                 drawLine(linkColor, Offset(cx, cy), Offset(wx, wy), strokeWidth = if (isActive) 2.dp.toPx() else 1.dp.toPx())
 
                 if (isActive) {
                     val p = (t + idx * 0.23f) % 1f
                     val px = cx + (wx - cx) * p
                     val py = cy + (wy - cy) * p
-                    drawCircle(Color(0xFFC8FF00), radius = 3.5.dp.toPx(), center = Offset(px, py))
+                    drawCircle(HiveColors.accent, radius = 3.5.dp.toPx(), center = Offset(px, py))
                     drawCircle(accent.copy(alpha = 0.32f), radius = 7.dp.toPx(), center = Offset(px, py))
                 }
 
                 // Worker hex node
-                drawPath(hexPath(Offset(wx, wy), 15.dp.toPx()), color = if (isActive) accent.copy(alpha = 0.22f) else Color(0xFF171B24))
-                drawPath(hexPath(Offset(wx, wy), 15.dp.toPx()), color = if (isActive) accent else Color.White.copy(alpha = 0.28f), style = Stroke(1.2.dp.toPx()))
+                drawPath(hexPath(Offset(wx, wy), 15.dp.toPx()), color = if (isActive) accent.copy(alpha = 0.22f) else HiveColors.surfaceHigh)
+                drawPath(hexPath(Offset(wx, wy), 15.dp.toPx()), color = if (isActive) accent else HiveColors.ink3, style = Stroke(1.2.dp.toPx()))
             }
 
             // Central Router hex
@@ -663,8 +663,8 @@ private fun HiveTopologyCanvas(
             ) {
                 Text(
                     name.take(4),
-                    color = if (isActive) Color(0xFFFFE88A) else Fg,
-                    fontSize = 10.sp,
+                    color = if (isActive) HiveColors.accent else Fg,
+                    fontSize = 11.sp,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -730,8 +730,8 @@ private fun MetricMiniCard(label: String, value: String, color: Color, modifier:
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(value, color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = Sub, fontSize = 10.sp, maxLines = 1)
+        Text(value, color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Sub, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -843,12 +843,12 @@ private fun CreateTicketDialog(
                 Field("详细目标与验收标准", goal, { goal = it }, singleLine = false, minLines = 3)
                 Field("可选 Fast Path 通知订阅键（App 名或关键词）", sourceKey, { sourceKey = it })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("优先级", color = Sub, fontSize = 12.sp)
+                    Text("优先级", color = Sub, fontSize = 13.sp)
                     HiveChip("P1 紧急", priority == 1) { priority = 1 }
                     HiveChip("P2 普通", priority == 2) { priority = 2 }
                     HiveChip("P3 低", priority == 3) { priority = 3 }
                 }
-                Text("指派责任 Worker", color = Sub, fontSize = 12.sp)
+                Text("指派责任 Worker", color = Sub, fontSize = 13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     candidates.forEach { (id, name) ->
                         HiveChip(name, ownerId == id) { ownerId = id }
@@ -898,23 +898,23 @@ private fun PipelineRelayCanvas(pipe: HiveDagPipeline) {
             val x2 = pad + step * (i + 1)
             val doneSeg = pipe.stages[i].status == StageStatus.DONE
             drawLine(
-                color = if (doneSeg) BeeGreen.copy(alpha = 0.75f) else Color(0x33FFFFFF),
+                color = if (doneSeg) BeeGreen.copy(alpha = 0.75f) else HiveColors.hairline,
                 start = Offset(x1, cy),
                 end = Offset(x2, cy),
                 strokeWidth = 2.5.dp.toPx()
             )
             if (i == activeIdx || (doneSeg && i + 1 == activeIdx)) {
                 val px = x1 + (x2 - x1) * pulse
-                drawCircle(color = Color(0xFFC8FF00), radius = 4.dp.toPx(), center = Offset(px, cy))
+                drawCircle(color = HiveColors.accent, radius = 4.dp.toPx(), center = Offset(px, cy))
             }
         }
         for (i in 0 until n) {
             val cx = pad + step * i
             val col = when (pipe.stages[i].status) {
                 StageStatus.DONE -> BeeGreen
-                StageStatus.RUNNING -> Color(0xFFC8FF00)
+                StageStatus.RUNNING -> HiveColors.accent
                 StageStatus.FAILED -> BeeDanger
-                StageStatus.PENDING -> Color(0xFF3E4452)
+                StageStatus.PENDING -> HiveColors.ink3
             }
             drawCircle(color = col.copy(alpha = 0.25f), radius = 12.dp.toPx(), center = Offset(cx, cy))
             drawCircle(color = col, radius = 6.dp.toPx(), center = Offset(cx, cy))

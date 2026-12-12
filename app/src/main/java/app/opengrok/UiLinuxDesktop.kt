@@ -108,7 +108,7 @@ fun LinuxDesktopScreen(store: Store, go: (Screen) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val dotColor = when {
-                aiOwner.isNotBlank() && !takeover -> Color(0xFFC8FF00)
+                aiOwner.isNotBlank() && !takeover -> HiveColors.accent
                 takeover -> ThemeAccent
                 deskState == DesktopState.RUNNING -> BeeGreen
                 deskState == DesktopState.ERROR -> BeeDanger
@@ -139,7 +139,7 @@ fun LinuxDesktopScreen(store: Store, go: (Screen) -> Unit) {
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF090B0E))
+                .background(HiveColors.bg)
         ) {
             if (deskState == DesktopState.RUNNING) {
                 AndroidView(
@@ -184,7 +184,7 @@ fun LinuxDesktopScreen(store: Store, go: (Screen) -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             BixScene(action = BixAction.Coding, compact = true)
-                            Text("（$aiOwner）正在使用中 · 点画面随时接管", color = Color(0xFFC8FF00), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("（$aiOwner）正在使用中 · 点画面随时接管", color = HiveColors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -210,7 +210,7 @@ fun LinuxDesktopScreen(store: Store, go: (Screen) -> Unit) {
                     Text(
                         text = "直接复用 BotHive 本地 Ubuntu PRoot 容器开启 Fluxbox + noVNC（1280×720），无需外接电脑。AI 可看屏操作并标示「（AI名）正在使用中」，你随时一键接管。",
                         color = Sub,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         lineHeight = 18.sp
                     )
                     Spacer(Modifier.height(16.dp))

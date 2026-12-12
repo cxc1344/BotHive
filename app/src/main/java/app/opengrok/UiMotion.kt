@@ -59,9 +59,9 @@ import kotlin.math.sin
  */
 
 /** Semantic motion colours. */
-val MotionAmber = Color(0xFFFFB020)
-val MotionGreen = Color(0xFF4ADE80)
-val MotionRed = Color(0xFFFF5A4E)
+val MotionAmber: Color get() = HiveColors.accent
+val MotionGreen: Color get() = HiveColors.success
+val MotionRed: Color get() = HiveColors.danger
 
 /** Status ring states for avatars / pills. */
 enum class HaloState { Idle, Thinking, Working, Waiting }

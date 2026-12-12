@@ -109,7 +109,9 @@ private class TabBounds(n: Int) {
 
 @Composable
 private fun RowScope.TabItems(
-    options: List<String>, color: Color, scrollable: Boolean, fontSize: TextUnit, itemPadding: Dp, bounds: TabBounds?
+    options: List<String>, color: Color, scrollable: Boolean, fontSize: TextUnit, itemPadding: Dp, bounds: TabBounds?,
+    highlighted: Boolean = false,
+    itemContent: (@Composable (index: Int, highlighted: Boolean) -> Unit)? = null
 ) {
     options.forEachIndexed { i, label ->
         Box(
@@ -125,7 +127,8 @@ private fun RowScope.TabItems(
                 .padding(horizontal = itemPadding),
             contentAlignment = Alignment.Center
         ) {
-            Text(label, color = color, fontSize = fontSize, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            if (itemContent != null) itemContent(i, highlighted)
+            else Text(label, color = color, fontSize = fontSize, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -141,7 +144,9 @@ private fun DrawScope.drawLiquidDrop(
     accent: Color,
     trackTopLeft: Offset,
     dropShader: android.graphics.RuntimeShader?,
-    dropBrush: ShaderBrush?
+    dropBrush: ShaderBrush?,
+    accentDrop: Boolean = false,
+    matteColor: Color? = null
 ) {
     if (AppBackdrop.isCapturing || alpha <= 0.01f || r <= l) return
     val stretch = if (baseW > 1f) ((r - l) / baseW - 1f).coerceIn(0f, 0.9f) else 0f
@@ -200,7 +205,13 @@ private fun DrawScope.drawLiquidDrop(
         }
     }
 
-    if (!drewRealLens) {
+    if (!drewRealLens && matteColor != null) {
+        // v0.9.0: content segmented controls get a flat, opaque thumb.
+        drawRoundRect(color = matteColor, topLeft = Offset(x, top), size = Size(w, h), cornerRadius = cr, alpha = alpha)
+    } else if (!drewRealLens && accentDrop) {
+        // v0.9.0 dock: the droplet carries the one accent, as a soft wash (Medium / Off / API < 33).
+        drawRoundRect(color = accent.copy(alpha = 0.18f), topLeft = Offset(x, top), size = Size(w, h), cornerRadius = cr, alpha = alpha)
+    } else if (!drewRealLens) {
         // Fallback (API < 33 or Medium/Off): ultra-clear translucent glass pill (no muddy opaque grey block).
         drawRoundRect(
             brush = Brush.verticalGradient(
@@ -245,7 +256,13 @@ fun LiquidSegmented(
     fontSize: TextUnit = 14.sp,
     itemPadding: Dp = 18.dp,
     initialIndex: Int = selected,
-    allowReselect: Boolean = false
+    allowReselect: Boolean = false,
+    /** v0.9.0: the dock passes icon+label items; null keeps the text labels. */
+    itemContent: (@Composable (index: Int, highlighted: Boolean) -> Unit)? = null,
+    /** v0.9.0: true only for the floating dock (glass track); content segmented controls are matte. */
+    floating: Boolean = false,
+    /** v0.9.0: tint the droplet with the accent (dock). */
+    accentDrop: Boolean = false
 ) {
     val n = options.size
     if (n == 0) return
@@ -404,12 +421,16 @@ fun LiquidSegmented(
     val dropBrush = remember(dropShader) { dropShader?.let { ShaderBrush(it) } }
     val trackMod = modifier.height(height)
         .onGloballyPositioned { trackTopLeft = it.localToRoot(Offset.Zero) }
-        .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card, glowBoost = press.value)
+        .then(
+            if (floating) Modifier.floatingGlass(thickness = ImmersiveThickness.THICK, radius = 999.dp, glowBoost = press.value)
+            else Modifier.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL)
+        )
     val innerH = height - 6.dp
     val sizeMod = if (scrollable) Modifier.height(innerH) else Modifier.fillMaxSize()
 
-    val liquid = tier.shader
+    val liquid = tier.shader && floating
     val layered = tier.glassLayers
+    val matteThumb = if (floating) null else HiveColors.surface
     val body: @Composable () -> Unit = {
         Box(
             Modifier
@@ -426,10 +447,10 @@ fun LiquidSegmented(
                     if (!dc.isNaN()) {
                         l = dc - baseW / 2f; r = dc + baseW / 2f
                     }
-                    drawLiquidDrop(l, r, shown.value, press.value, baseW, liquid, layered, accent, trackTopLeft, dropShader, dropBrush)
+                    drawLiquidDrop(l, r, shown.value, press.value, baseW, liquid, layered && floating, accent, trackTopLeft, dropShader, dropBrush, accentDrop, matteThumb)
                 }
         ) {
-            Row(sizeMod) { TabItems(options, Sub, scrollable, fontSize, itemPadding, bounds) }
+            Row(sizeMod) { TabItems(options, Sub, scrollable, fontSize, itemPadding, bounds, false, itemContent) }
             // Same labels in the selected colour, visible only inside the drop: the colour flows with the water.
             Row(
                 sizeMod.drawWithContent {
@@ -446,7 +467,7 @@ fun LiquidSegmented(
                         }
                     }
                 }
-            ) { TabItems(options, Fg, scrollable, fontSize, itemPadding, null) }
+            ) { TabItems(options, Fg, scrollable, fontSize, itemPadding, null, true, itemContent) }
         }
     }
     if (scrollable) {
@@ -479,7 +500,7 @@ fun ModeCapsule(current: String, go: (Screen) -> Unit) {
         onSelect = { i -> go(if (i == 1) Screen.AgentChat else Screen.BotMode) },
         modifier = Modifier.width(200.dp),
         height = 42.dp,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
         initialIndex = from,
         allowReselect = true
     )
@@ -503,36 +524,4 @@ fun Modifier.pressBounce(enabled: Boolean = true, onClick: () -> Unit): Modifier
         scaleX = scale
         scaleY = scale
     }.clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
-}
-
-
-private class QuickAction(val label: String, val icon: ImageVector, val run: () -> Unit)
-
-/** Home shortcuts under the greeting: small pills with press-bounce. */
-@Composable
-fun HomeQuickActions(store: Store, go: (Screen) -> Unit) {
-    val actions = listOf(
-        QuickAction("新建 Bot", Ic.Add) { go(Screen.EditBot(null)) },
-        QuickAction("Agent 新对话", Ic.Phone) { store.newAgentSession(); go(Screen.AgentChat) },
-        QuickAction("工作流", Ic.Tree) { go(Screen.Workflows) },
-        QuickAction("搜索", Ic.Search) { go(Screen.Search) }
-    )
-    val shape = RoundedCornerShape(999.dp)
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        actions.forEach { a ->
-            Row(
-                Modifier.pressBounce { a.run() }
-                    .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 999.dp, fallbackBg = Card)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(a.icon, null, tint = Fg, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(a.label, color = Fg, fontSize = 13.sp)
-            }
-        }
-    }
 }

@@ -64,12 +64,12 @@ import kotlin.math.sin
  * With golden semantic links, tap-to-inspect Liquid Glass bottom card, and an orbiting 8-bit Bix firefly.
  */
 private enum class StarKind(val label: String, val color: Color) {
-    ALL("全部星域", Color(0xFFFFD166)),
-    MEMORY("记忆档案", Color(0xFFFFD166)),
-    BOARD("共享黑板", Color(0xFF5CE1E6)),
-    TICKET("调度工单", Color(0xFFC8FF00)),
-    PIPELINE("接力流水线", Color(0xFFFF8F5C)),
-    FORGE("自造工具", Color(0xFF9DDC77))
+    ALL("全部星域", HiveColors.accent),
+    MEMORY("记忆档案", HiveColors.accent),
+    BOARD("共享黑板", HiveColors.ink2),
+    TICKET("调度工单", HiveColors.accent),
+    PIPELINE("接力流水线", HiveColors.danger),
+    FORGE("自造工具", HiveColors.success)
 }
 
 private data class StarNode(
@@ -85,7 +85,7 @@ private data class StarNode(
 )
 
 @Composable
-fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
+fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit, embedded: Boolean = false) {
     var filter by remember { mutableStateOf(StarKind.ALL) }
     var scale by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -170,10 +170,10 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
         Modifier
             .fillMaxSize()
             .background(Bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .then(if (embedded) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
     ) {
-        HivePageHeader(
+        // v0.9.0: embedded in the 记忆 tab's「星图」segment the tab provides the header.
+        if (!embedded) HivePageHeader(
             title = "蜂巢记忆星图",
             bix = BixAction.Constellation,
             onBack = { go(Screen.Home) },
@@ -211,7 +211,7 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 24.dp, fallbackBg = Card)
-                .tasteSpecularRim(radius = 24.dp, accent = Color(0xFF5CE1E6))
+                .tasteSpecularRim(radius = 24.dp, accent = HiveColors.ink2)
         ) {
             var canvasSize by remember { mutableStateOf(Offset(1f, 1f)) }
 
@@ -255,7 +255,7 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                 // Radial nebula glow
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x24FFD166), Color(0x105CE1E6), Color.Transparent),
+                        colors = listOf(HiveColors.accent.copy(alpha = 0.10f), Color.Transparent),
                         center = Offset(cx, cy),
                         radius = spread * 1.15f
                     ),
@@ -274,7 +274,7 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                         if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
                     }
                     path.close()
-                    drawPath(path, color = Color(0x1EFFFFFF), style = Stroke(width = 1.2.dp.toPx()))
+                    drawPath(path, color = HiveColors.hairline, style = Stroke(width = 1.2.dp.toPx()))
                 }
 
                 // Semantic constellation links (center hub + same-cluster neighbors)
@@ -301,14 +301,14 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                 }
 
                 // Core Hive Nucleus
-                drawCircle(Color(0x33FFD166), radius = 22.dp.toPx() * pulse, center = Offset(cx, cy))
-                drawCircle(Color(0xFFFFD166), radius = 7.dp.toPx(), center = Offset(cx, cy))
+                drawCircle(HiveColors.accent.copy(alpha = 0.2f), radius = 22.dp.toPx() * pulse, center = Offset(cx, cy))
+                drawCircle(HiveColors.accent, radius = 7.dp.toPx(), center = Offset(cx, cy))
 
                 // Orbiting 8-bit Bix Firefly
                 val bx = cx + cos(orbit) * spread * 0.44f
                 val by = cy + sin(orbit) * spread * 0.44f
-                drawCircle(Color(0x44C8FF00), radius = 13.dp.toPx(), center = Offset(bx, by))
-                drawCircle(Color(0xFFFFD166), radius = 4.5.dp.toPx(), center = Offset(bx, by))
+                drawCircle(HiveColors.accent.copy(alpha = 0.27f), radius = 13.dp.toPx(), center = Offset(bx, by))
+                drawCircle(HiveColors.accent, radius = 4.5.dp.toPx(), center = Offset(bx, by))
 
                 // Star Nodes
                 visibleNodes.forEach { n ->
@@ -327,7 +327,7 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                     )
                     if (isSel) {
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = HiveColors.ink,
                             radius = n.radius * 1.65f,
                             center = pos,
                             style = Stroke(width = 2.dp.toPx())
@@ -342,12 +342,12 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                     .align(Alignment.TopStart)
                     .padding(12.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xB811141B))
+                    .background(HiveColors.surface.copy(alpha = 0.8f))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFFD166)))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(HiveColors.accent))
                 Text(
                     "双指缩放 · 拖拽漫游 · 点击星点查看（共 ${visibleNodes.size} 颗星）",
                     color = Sub,
@@ -382,7 +382,7 @@ fun MemoryConstellationScreen(store: Store, go: (Screen) -> Unit) {
                     Text(cur.title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(cur.tag, color = cur.kind.color, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
-                Text(cur.detail, color = Sub, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                Text(cur.detail, color = Sub, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (cur.deletableMemoryId != null) {
                         HiveChip("删除此记忆", selected = false) {

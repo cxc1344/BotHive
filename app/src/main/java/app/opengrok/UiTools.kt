@@ -42,8 +42,8 @@ fun ExportButton(store: Store, chatId: String) {
         }
     }
     Box {
-        Box(Modifier.size(36.dp).pressBounce { menu = true }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card), contentAlignment = Alignment.Center) { Icon(Ic.Share, "导出", tint = Fg, modifier = Modifier.size(18.dp)) }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        HiveIconButton(Ic.Share, "导出", onClick = { menu = true })
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = HiveColors.surface) {
             DropdownMenuItem(text = { Text("分享 Markdown") }, onClick = {
                 menu = false
                 val send = Intent(Intent.ACTION_SEND).setType("text/markdown")
@@ -101,7 +101,7 @@ fun SearchScreen(store: Store, go: (Screen) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // Top bar: back left, serif centred title (list-page pattern, STUDY §2.7).
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).pressBounce { go(Screen.Home) }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card), contentAlignment = Alignment.Center) { Icon(Ic.Back, "返回", tint = Fg, modifier = Modifier.size(20.dp)) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text("搜索", style = HiveSerif.SheetTitle(), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
             Spacer(Modifier.width(48.dp))
         }
@@ -142,7 +142,7 @@ fun SearchScreen(store: Store, go: (Screen) -> Unit) {
                     }.padding(12.dp)
                 ) {
                     Row {
-                        Text(h.title, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(h.title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         if (h.time > 0) Text(timeAgo(h.time), color = Sub, fontSize = 11.sp)
                     }
                     Spacer(Modifier.height(4.dp))

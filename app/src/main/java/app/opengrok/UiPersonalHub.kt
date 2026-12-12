@@ -112,7 +112,7 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                 }
                 if (goals.isEmpty()) {
                     item {
-                        Text("还没有长期目标。试试添加“坚持 11 点前睡觉”或“筹备下月研学/出行”。", color = Sub, fontSize = 12.sp)
+                        Text("还没有长期目标。试试添加“坚持 11 点前睡觉”或“筹备下月研学/出行”。", color = Sub, fontSize = 13.sp)
                     }
                 } else {
                     items(goals, key = { it.id }) { g ->
@@ -124,10 +124,10 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(g.title, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(g.title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 SmallChip("每 ${g.cadenceHours}h") { PersonalAgent.toggleGoal(g.id) }
                             }
-                            if (g.notes.isNotBlank()) Text(g.notes, color = Sub, fontSize = 12.sp)
+                            if (g.notes.isNotBlank()) Text(g.notes, color = Sub, fontSize = 13.sp)
                             if (g.lastDraft.isNotBlank()) Text(g.lastDraft, color = BeeGreen, fontSize = 11.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PillButton("立即 Check-in（备草稿）", modifier = Modifier.weight(1f)) {
@@ -149,7 +149,7 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("可溯源记忆档案舱", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text("可溯源记忆档案舱", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             SmallChip("+ 记一条") { showAddMem = true }
                         }
                         Text("严格区分「用户明说」与「模型推测」；「临时情绪」不会误判成长期目标。支持一键导入其他 AI 的人物小传。", color = Sub, fontSize = 11.sp)
@@ -163,7 +163,7 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                 }
                 if (memories.isEmpty()) {
                     item {
-                        Text("暂无匹配记忆，可点「+ 记一条」或右上角「搬家」从其他 AI 一键导入。", color = Sub, fontSize = 12.sp)
+                        Text("暂无匹配记忆，可点「+ 记一条」或右上角「搬家」从其他 AI 一键导入。", color = Sub, fontSize = 13.sp)
                     }
                 } else {
                     items(memories, key = { it.id }) { m ->
@@ -178,7 +178,7 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                                 Text(
                                     m.category.label,
                                     color = Ink,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
@@ -187,15 +187,15 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                                 )
                                 Text(
                                     m.confidence.label,
-                                    color = if (m.confidence == MemoryConfidence.STATED) BeeGreen else Color(0xFFFFB020),
-                                    fontSize = 10.sp,
+                                    color = if (m.confidence == MemoryConfidence.STATED) BeeGreen else HiveColors.accent,
+                                    fontSize = 11.sp,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0x18FFFFFF))
+                                        .background(HiveColors.hairline)
                                         .clickable { MemoryPod.toggleConfidence(m.id) }
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
-                                Text("来源：${m.source}", color = Sub, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                Text("来源：${m.source}", color = Sub, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                 Text(
                                     "擦除",
                                     color = BeeDanger,
@@ -221,7 +221,7 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                         Text(
                             "本次运行已拦截 ${PersonalAgent.blockedCount.intValue} 条隐私通知",
                             color = BeeGreen,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             modifier = Modifier.padding(top = 6.dp)
                         )
                     }
@@ -234,7 +234,7 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(pkgName, color = Fg, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(pkgName, color = Fg, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text(
                             "移除",
                             color = BeeDanger,
@@ -267,8 +267,8 @@ fun PersonalHubScreen(store: Store, go: (Screen) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(bname, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text("日上限 ${cap / 1000}K tok", color = ThemeAccentPale, fontSize = 12.sp)
+                            Text(bname, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text("日上限 ${cap / 1000}K tok", color = ThemeAccentPale, fontSize = 13.sp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(50_000 to "50K", 120_000 to "120K", 300_000 to "300K", 1_000_000 to "1M").forEach { (v, lbl) ->

@@ -87,7 +87,7 @@ fun ModelArenaScreen(store: Store, go: (Screen) -> Unit) {
                 subtitle = "挑选 2~3 个 Bot 同时盲答同一道题；你先投票选出最佳回答，再揭晓背后的真实模型与延迟！"
             ) {
                 if (store.bots.size < 2) {
-                    Text("至少需要 2 个已配置的 Bot 才能开启盲测对决。", color = Color(0xFFFF8F5C), fontSize = 12.sp)
+                    Text("至少需要 2 个已配置的 Bot 才能开启盲测对决。", color = HiveColors.danger, fontSize = 13.sp)
                 } else {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -127,17 +127,17 @@ fun ModelArenaScreen(store: Store, go: (Screen) -> Unit) {
             if (match != null) {
                 Text(
                     if (revealed) "揭晓结果 · 胜者：${match.winnerLabel}" else "匿名答卷已就绪 · 点击最满意的选手揭晓身份",
-                    color = if (revealed) BeeGreen else Color(0xFFFFD166),
+                    color = if (revealed) BeeGreen else HiveColors.accent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 match.slots.forEach { slot ->
                     val isWinner = revealed && slot.label == match.winnerLabel
-                    val badgeColor = if (isWinner) Color(0xFFC8FF00) else Color(0xFF5CE1E6)
+                    val badgeColor = if (isWinner) HiveColors.accent else HiveColors.ink2
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .tasteMatteCard(radius = 18.dp, accentBorder = if (isWinner) Color(0xFFC8FF00) else null)
+                            .tasteMatteCard(radius = 18.dp, accentBorder = if (isWinner) HiveColors.accent else null)
                             .padding(15.dp),
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -145,7 +145,7 @@ fun ModelArenaScreen(store: Store, go: (Screen) -> Unit) {
                             Text(
                                 if (revealed) "${slot.label} · ${slot.botName} (${slot.modelName})" else "${slot.label} · 身份已隐藏",
                                 color = badgeColor,
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
@@ -162,7 +162,7 @@ fun ModelArenaScreen(store: Store, go: (Screen) -> Unit) {
                                 Toast.makeText(ctx, "身份已揭晓！排行榜已更新", Toast.LENGTH_SHORT).show()
                             }
                         } else if (isWinner) {
-                            TasteEventBadge("★ 本场盲测冠军", Color(0xFFC8FF00))
+                            TasteEventBadge("★ 本场盲测冠军", HiveColors.accent)
                         }
                     }
                 }
@@ -175,18 +175,18 @@ fun ModelArenaScreen(store: Store, go: (Screen) -> Unit) {
                 subtitle = "你的真实盲投偏好沉淀（本地保存，不上传任何数据）"
             ) {
                 if (ModelArena.leaders.isEmpty()) {
-                    Text("完成第一场盲测投票后，这里会自动统计各模型胜率与平均耗时。", color = Sub, fontSize = 12.sp)
+                    Text("完成第一场盲测投票后，这里会自动统计各模型胜率与平均耗时。", color = Sub, fontSize = 13.sp)
                 } else {
                     ModelArena.leaders.forEachIndexed { idx, entry ->
                         val rate = if (entry.matches == 0) 0 else (entry.wins * 100 / entry.matches)
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .tasteMatteCard(radius = 12.dp, accentBorder = if (idx == 0) Color(0xFFFFD166) else null)
+                                .tasteMatteCard(radius = 12.dp, accentBorder = if (idx == 0) HiveColors.accent else null)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("#${idx + 1}", color = Color(0xFFFFD166), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("#${idx + 1}", color = HiveColors.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.padding(horizontal = 4.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(entry.key, color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
