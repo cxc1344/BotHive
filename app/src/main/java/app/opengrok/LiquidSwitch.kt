@@ -95,7 +95,7 @@ fun LiquidSwitch(
 
     var previewChecked by remember { mutableStateOf(checked) }
     val onFill = ThemeAccent
-    val offFill = Color(0xFF4A3C1C)
+    val offFill = if (HiveTheme.isDark) Color(0xFF3A3A3F) else Color(0xFFD9D8D3)
     val fill = if (previewChecked) onFill else offFill
 
     var lastPos by remember { mutableFloatStateOf(if (checked) 1f else 0f) }

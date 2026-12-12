@@ -69,7 +69,7 @@ fun ApprovalCards(store: Store, chatId: String) {
 @Composable
 fun SkillsPicker(store: Store, selected: androidx.compose.runtime.snapshots.SnapshotStateList<String>) {
     if (store.skills.isEmpty()) {
-        Text("还没有技能包:在「设置 → 技能包」里新建(一段可复用的指令,如某个领域的规范或风格)。", color = Sub, fontSize = 12.sp)
+        Text("还没有技能包:在「设置 → 技能包」里新建(一段可复用的指令,如某个领域的规范或风格)。", color = Sub, fontSize = 13.sp)
         return
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -82,7 +82,7 @@ fun SkillsPicker(store: Store, selected: androidx.compose.runtime.snapshots.Snap
                 )
                     .clickable { if (sel) selected.remove(sk.id) else selected.add(sk.id) }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) { Text(sk.name, color = if (sel) Ink else Fg, fontSize = 12.sp) }
+            ) { Text(sk.name, color = if (sel) Ink else Fg, fontSize = 13.sp) }
         }
     }
 }
@@ -95,7 +95,7 @@ fun EditSkillScreen(store: Store, skillId: String?, go: (Screen) -> Unit) {
     var description by remember { mutableStateOf(old?.description ?: "") }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { go(Screen.Settings) }) { Icon(Ic.Back, null, tint = Fg) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text(if (old == null) "新建技能包" else "编辑技能包", style = HiveSerif.SheetTitle(), modifier = Modifier.weight(1f))
             BixScene(action = BixAction.Teaching, compact = true)
         }
@@ -113,7 +113,7 @@ fun EditSkillScreen(store: Store, skillId: String?, go: (Screen) -> Unit) {
                 }
             }
             BixTip("好技能写清六件事:何时使用、需要的输入与权限、步骤、如何验证、输出什么、哪些操作要批准。", BixAction.Teaching)
-            Text("例子:「做数学题时只许用初二上册学过的方法,禁用勾股定理与三角函数。」或某个项目的代码规范、写作风格。", color = Sub, fontSize = 12.sp)
+            Text("例子:「做数学题时只许用初二上册学过的方法,禁用勾股定理与三角函数。」或某个项目的代码规范、写作风格。", color = Sub, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
         }
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -136,7 +136,7 @@ fun WorkflowsScreen(store: Store, go: (Screen) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // List-page top bar: back left, serif centred title, add right (STUDY §2.7).
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).pressBounce { go(Screen.Home) }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card), contentAlignment = Alignment.Center) { Icon(Ic.Back, null, tint = Fg, modifier = Modifier.size(20.dp)) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text("工作流", style = HiveSerif.SheetTitle(), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
             Box(Modifier.size(40.dp).pressBounce { go(Screen.EditWorkflow(null)) }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card), contentAlignment = Alignment.Center) { Icon(Ic.Add, null, tint = Fg, modifier = Modifier.size(20.dp)) }
         }
@@ -144,7 +144,7 @@ fun WorkflowsScreen(store: Store, go: (Screen) -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("把固定套路编成步骤链:每步指定一个执行者(Bot 或 Agent),上一步的输出会填进下一步指令里的 {prev}。点工作流可看运行记录。", color = Sub, fontSize = 12.sp)
+            Text("把固定套路编成步骤链:每步指定一个执行者(Bot 或 Agent),上一步的输出会填进下一步指令里的 {prev}。点工作流可看运行记录。", color = Sub, fontSize = 13.sp)
             if (store.workflows.isEmpty()) Text("还没有工作流,点右上角 + 新建", color = Sub)
             store.workflows.forEach { w ->
                 Column(
@@ -154,7 +154,7 @@ fun WorkflowsScreen(store: Store, go: (Screen) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable { go(Screen.Chat("wf:${w.id}")) }) {
                             Text(w.name, color = Fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text("${w.steps.size} 步 · 上次运行 ${fmtTime(w.lastRunMs)}", color = Sub, fontSize = 12.sp)
+                            Text("${w.steps.size} 步 · 上次运行 ${fmtTime(w.lastRunMs)}", color = Sub, fontSize = 13.sp)
                         }
                         IconButton(onClick = { go(Screen.EditWorkflow(w.id)) }) { Icon(Ic.Edit, null, tint = Sub) }
                     }
@@ -184,7 +184,7 @@ fun EditWorkflowScreen(store: Store, wfId: String?, go: (Screen) -> Unit) {
         store.bots.map { it.id to it.name } + listOfNotNull(store.agent.value?.let { AGENT_ID to it.name })
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { go(Screen.Workflows) }) { Icon(Ic.Back, null, tint = Fg) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text(if (old == null) "新建工作流" else "编辑工作流", style = HiveSerif.SheetTitle())
         }
         Column(
@@ -205,7 +205,7 @@ fun EditWorkflowScreen(store: Store, wfId: String?, go: (Screen) -> Unit) {
                         options = candidates.map { it.second },
                         selected = candidates.indexOfFirst { it.first == step.botId },
                         onSelect = { i -> candidates.getOrNull(i)?.let { steps[idx] = step.copy(botId = it.first) } },
-                        height = 36.dp, fontSize = 12.sp
+                        height = 36.dp, fontSize = 13.sp
                     )
                     Field("指令(可用 {prev} 引用上一步输出)", step.instruction, { steps[idx] = step.copy(instruction = it) },
                         singleLine = false, minLines = 2)
@@ -242,7 +242,7 @@ fun EditMcpScreen(store: Store, serverId: String?, go: (Screen) -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { go(Screen.Settings) }) { Icon(Ic.Back, null, tint = Fg) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text(if (old == null) "添加 MCP 服务" else "编辑 MCP 服务", style = HiveSerif.SheetTitle())
         }
         Column(
@@ -256,7 +256,7 @@ fun EditMcpScreen(store: Store, serverId: String?, go: (Screen) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("启用", color = Fg, fontSize = 15.sp)
-                    Text("启用后,它的工具会出现在所有 Bot 与 Agent 的工具列表里", color = Sub, fontSize = 12.sp)
+                    Text("启用后,它的工具会出现在所有 Bot 与 Agent 的工具列表里", color = Sub, fontSize = 13.sp)
                 }
                 LiquidSwitch(checked = enabled, onCheckedChange = { enabled = it })
             }
@@ -272,9 +272,9 @@ fun EditMcpScreen(store: Store, serverId: String?, go: (Screen) -> Unit) {
                         }
                     }
                 }) { Text("测试连接(列出工具)", color = Fg, fontSize = 13.sp) }
-                if (testMsg.isNotBlank()) Text(testMsg, color = Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (testMsg.isNotBlank()) Text(testMsg, color = Sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
-            Text("仅支持远程 MCP(Streamable HTTP / JSON-RPC)。本地 stdio 型服务(npx/uvx 启动)暂不支持。", color = Sub, fontSize = 12.sp)
+            Text("仅支持远程 MCP(Streamable HTTP / JSON-RPC)。本地 stdio 型服务(npx/uvx 启动)暂不支持。", color = Sub, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
         }
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -334,7 +334,7 @@ fun AttachChips(items: List<AttachItem>, onRemove: (AttachItem) -> Unit) {
                 Modifier.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 16.dp, fallbackBg = Card).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(item.name, color = Fg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                Text(item.name, color = Fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(24.dp).clickable { onRemove(item) }, contentAlignment = Alignment.Center) {
                     Icon(Ic.Close, null, tint = Sub, modifier = Modifier.size(14.dp))
@@ -349,10 +349,9 @@ fun AttachChips(items: List<AttachItem>, onRemove: (AttachItem) -> Unit) {
 @Composable
 fun StopButton(onStop: () -> Unit) {
     Box(
-        Modifier.size(40.dp).pressBounce { onStop() }
-            .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, tint = BeeDanger.copy(alpha = 0.16f), fallbackBg = PILL),
+        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(HiveColors.ink).hivePress { onStop() },
         contentAlignment = Alignment.Center
-    ) { Icon(Ic.Stop, "停止", tint = Fg, modifier = Modifier.size(16.dp)) }
+    ) { Icon(Ic.Stop, "停止", tint = HiveColors.bg, modifier = Modifier.size(16.dp)) }
 }
 
 /** Round send button shared by every composer: luminous white pill when ready, crystal glass otherwise. */
@@ -361,13 +360,11 @@ fun SendButton(enabled: Boolean, onClick: () -> Unit) {
     // v0.7.0: Bix-style acknowledgement — a tiny bounce + haptic the moment a message is sent.
     val (ackMod, ack) = rememberAckBounce()
     Box(
-        Modifier.size(40.dp).then(ackMod).pressBounce(enabled = enabled, onClick = { ack(); onClick() })
-            .then(
-                if (enabled) Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(PillWhite)
-                else Modifier.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL)
-            ),
+        Modifier.size(44.dp).then(ackMod).pressBounce(enabled = enabled, onClick = { ack(); onClick() })
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (enabled) HiveColors.accent else HiveColors.surfaceHigh),
         contentAlignment = Alignment.Center
-    ) { Icon(Ic.Send, "发送", tint = if (enabled) Ink else Sub, modifier = Modifier.size(18.dp)) }
+    ) { Icon(Ic.Send, "发送", tint = if (enabled) HiveColors.onAccent else HiveColors.ink3, modifier = Modifier.size(18.dp)) }
 }
 
 /**
@@ -406,22 +403,23 @@ fun ChatComposer(
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(
             Modifier.fillMaxWidth()
-                .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = radius, tint = SheetGlassTint, fallbackBg = Card)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                // v0.9.0: the composer is a floating glass pill (glass only on the floating layer;
+                // the buttons inside are plain icons, never glass on glass).
+                .floatingGlass(thickness = ImmersiveThickness.THICK, radius = radius)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Leading "+" round button (attachments).
+            // Leading attachment button.
             Box(
-                Modifier.size(38.dp).pressBounce { onPickFiles() }
-                    .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
+                Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).hivePress { onPickFiles() },
                 contentAlignment = Alignment.Center
-            ) { Icon(Ic.Attach, "附件", tint = Fg, modifier = Modifier.size(17.dp)) }
+            ) { Icon(Ic.Attach, "附件", tint = HiveColors.ink2, modifier = Modifier.size(20.dp)) }
             Spacer(Modifier.width(6.dp))
             // Text field expands over the whole middle; in card shape it gets its own row instead.
             BasicTextField(
                 value = value, onValueChange = onValueChange,
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                textStyle = androidx.compose.ui.text.TextStyle(color = Fg, fontSize = 16.sp, lineHeight = 22.sp),
+                textStyle = HiveType.body.copy(fontSize = 16.sp),
                 cursorBrush = SolidColor(ThemeAccent),
                 maxLines = if (focused) 5 else 1,
                 decorationBox = { inner ->
@@ -434,7 +432,7 @@ fun ChatComposer(
             Spacer(Modifier.width(6.dp))
             if (!busy && value.isBlank()) {
                 VoiceInputButton(onText = { spoken -> onValueChange(if (value.isBlank()) spoken else "$value $spoken") })
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(2.dp))
             }
             if (busy) StopButton(onStop = onStop) else SendButton(enabled = canSend, onClick = onSend)
         }
@@ -500,7 +498,7 @@ fun SearchableModelList(
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = Fg, fontSize = 14.sp),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Fg, fontSize = 15.sp),
                 cursorBrush = SolidColor(ThemeAccent),
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp),
                 decorationBox = { inner ->
@@ -634,7 +632,7 @@ private fun ModelListRow(
                 Modifier.clip(RoundedCornerShape(999.dp))
                     .background(ThemeAccent.copy(alpha = 0.18f))
                     .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) { Text("FREE", color = ThemeAccentPale, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("FREE", color = ThemeAccentPale, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
         if (selected) {
             Spacer(Modifier.width(8.dp))

@@ -67,13 +67,13 @@ fun ConnSection(
     )
     val prov = store.provider(providerId)
     if (prov != null) {
-        Text("使用预设「${prov.name}」:${prov.baseUrl} · Key 已保存在预设中(在设置里管理)", color = Sub, fontSize = 12.sp)
+        Text("使用预设「${prov.name}」:${prov.baseUrl} · Key 已保存在预设中(在设置里管理)", color = Sub, fontSize = 13.sp)
     } else {
-        if (store.providers.isEmpty()) Text("还没有预设:可在「设置 → Provider 预设」里添加", color = Sub, fontSize = 12.sp)
+        if (store.providers.isEmpty()) Text("还没有预设:可在「设置 → Provider 预设」里添加", color = Sub, fontSize = 13.sp)
         Field("Base URL", baseUrl, onBaseUrl, keyboard = KeyboardType.Uri)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("允许 HTTP 明文连接", color = Fg, fontSize = 14.sp)
+                Text("允许 HTTP 明文连接", color = Fg, fontSize = 15.sp)
                 Text("仅对可信的本地或内网 API 开启", color = Sub, fontSize = 11.sp)
             }
             LiquidSwitch(checked = allowHttp, onCheckedChange = onHttp)
@@ -100,7 +100,7 @@ fun ConnSection(
                 }
             }
         }) { Text("从服务商拉取模型列表", color = Fg, fontSize = 13.sp) }
-        if (modelMsg.isNotBlank()) Text(modelMsg, color = Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        if (modelMsg.isNotBlank()) Text(modelMsg, color = Sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
     }
     if (models.isNotEmpty()) {
         SearchableModelList(
@@ -122,6 +122,13 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
     var showAgentMemory by remember { mutableStateOf(false) }
     val staged = remember { mutableStateListOf<AttachItem>() }
     val pickFiles = AttachPickerLauncher { staged.addAll(it) }
+    // v0.9.0: content shared to the Agent from another app arrives as a draft (not sent).
+    LaunchedEffect(Unit) {
+        ShareInbox.takeDraft(AGENT_ID)?.let { d ->
+            if (d.text.isNotBlank()) input = if (input.isBlank()) d.text else input + "\n" + d.text
+            staged.addAll(d.items)
+        }
+    }
     val listState = rememberLazyListState()
     val last = msgs.lastOrNull()
     // Smart auto-scroll (v0.6.4 fix): continuously sync near-bottom on scroll & settle.
@@ -149,7 +156,7 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
                 Text(
                     "住在手机本地的一位 Agent:管理手机文件(普通 / Shizuku / Root 分档)、看屏操作、查状态与通知," +
                         "还有自己的 Ubuntu 沙盒;能和云端 Bot 互相派活。",
-                    color = Sub, fontSize = 14.sp, lineHeight = 21.sp, textAlign = TextAlign.Center
+                    color = Sub, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(20.dp))
                 PillButton("创建 Agent", modifier = Modifier.fillMaxWidth()) { go(Screen.EditAgent) }
@@ -219,7 +226,7 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
                             Modifier.pressBounce { store.sendAgent(q, emptyList()) }
                                 .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)
                                 .padding(horizontal = 13.dp, vertical = 8.dp)
-                        ) { Text(q, color = Fg, fontSize = 12.sp) }
+                        ) { Text(q, color = Fg, fontSize = 13.sp) }
                     }
                 }
             }
@@ -245,13 +252,7 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .drawWithContent {
                     if (!AppBackdrop.isCapturing && headerBlurFraction > 0.01f) {
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Bg.copy(alpha = 0.64f * headerBlurFraction),
-                                0.72f to Bg.copy(alpha = 0.22f * headerBlurFraction),
-                                1f to Color.Transparent
-                            )
-                        )
+                        drawRect(Bg.copy(alpha = 0.94f * headerBlurFraction))
                     }
                     drawContent()
                 }
@@ -293,13 +294,7 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .drawWithContent {
                     if (!AppBackdrop.isCapturing) {
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.35f to Bg.copy(alpha = 0.25f),
-                                1f to Bg.copy(alpha = 0.72f)
-                            )
-                        )
+                        // v0.9.0: no gradient scrim; the composer is a floating glass pill.
                     }
                     drawContent()
                 }
@@ -340,7 +335,7 @@ fun EditAgentScreen(store: Store, go: (Screen) -> Unit) {
     var reasoningEffort by remember { mutableStateOf(ModelPrefs.reasoningEffort(AGENT_ID, ctxAgent)) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { go(Screen.Home) }) { Icon(Ic.Back, null, tint = Fg) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text(if (old == null) "创建 Agent" else "编辑 Agent", style = HiveSerif.SheetTitle())
         }
         Column(
@@ -367,15 +362,15 @@ fun EditAgentScreen(store: Store, go: (Screen) -> Unit) {
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Shell 命令先经我批准", color = Fg, fontSize = 14.sp)
+                    Text("Shell 命令先经我批准", color = Fg, fontSize = 15.sp)
                     Text("开启后,Agent 的每条命令都先在对话里等你点「执行」(Shizuku 命令不受此限,请谨慎授权 Shizuku)", color = Sub, fontSize = 11.sp)
                 }
                 LiquidSwitch(checked = shellAppr, onCheckedChange = { shellAppr = it })
             }
-            Text("技能包", color = Fg, fontSize = 14.sp)
+            Text("技能包", color = Fg, fontSize = 15.sp)
             SkillsPicker(store, skillSel)
             store.persistenceError.value?.let {
-                Text(it, color = BeeDanger, fontSize = 12.sp)
+                Text(it, color = BeeDanger, fontSize = 13.sp)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -411,7 +406,7 @@ fun EditProviderScreen(store: Store, providerId: String?, go: (Screen) -> Unit) 
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { go(Screen.Settings) }) { Icon(Ic.Back, null, tint = Fg) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text(if (old == null) "添加 Provider" else "编辑 Provider", style = HiveSerif.SheetTitle())
         }
         Column(
@@ -422,7 +417,7 @@ fun EditProviderScreen(store: Store, providerId: String?, go: (Screen) -> Unit) 
             Field("Base URL", baseUrl, { baseUrl = it }, keyboard = KeyboardType.Uri)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("允许 HTTP 明文连接", color = Fg, fontSize = 14.sp)
+                    Text("允许 HTTP 明文连接", color = Fg, fontSize = 15.sp)
                     Text("仅对可信的本地或内网 API 开启,HTTP 可能泄露 API Key", color = Sub, fontSize = 11.sp)
                 }
                 LiquidSwitch(checked = allowHttp, onCheckedChange = { allowHttp = it })
@@ -446,11 +441,11 @@ fun EditProviderScreen(store: Store, providerId: String?, go: (Screen) -> Unit) 
                         }
                     }
                 }) { Text("测试连接(拉取模型列表)", color = Fg, fontSize = 13.sp) }
-                if (testMsg.isNotBlank()) Text(testMsg, color = Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (testMsg.isNotBlank()) Text(testMsg, color = Sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
-            Text("保存后,新建/编辑 Bot 与 Agent 时可直接选这个预设,再从它的模型列表里点选模型,不必重复粘贴 Key。", color = Sub, fontSize = 12.sp)
+            Text("保存后,新建/编辑 Bot 与 Agent 时可直接选这个预设,再从它的模型列表里点选模型,不必重复粘贴 Key。", color = Sub, fontSize = 13.sp)
             store.persistenceError.value?.let {
-                Text(it, color = BeeDanger, fontSize = 12.sp)
+                Text(it, color = BeeDanger, fontSize = 13.sp)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -508,18 +503,18 @@ fun AgentForm(store: Store, onSaved: () -> Unit) {
     Spacer(Modifier.height(14.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("Shell 命令先经我批准", color = Fg, fontSize = 14.sp)
+            Text("Shell 命令先经我批准", color = Fg, fontSize = 15.sp)
             Text("开启后,Agent 的每条命令都先在对话里等你点「执行」(Shizuku 命令不受此限,请谨慎授权 Shizuku)", color = Sub, fontSize = 11.sp)
         }
         LiquidSwitch(checked = shellAppr, onCheckedChange = { shellAppr = it })
     }
     Spacer(Modifier.height(14.dp))
-    Text("技能包", color = Fg, fontSize = 14.sp)
+    Text("技能包", color = Fg, fontSize = 15.sp)
     Spacer(Modifier.height(8.dp))
     SkillsPicker(store, skillSel)
     store.persistenceError.value?.let {
         Spacer(Modifier.height(10.dp))
-        Text(it, color = BeeDanger, fontSize = 12.sp)
+        Text(it, color = BeeDanger, fontSize = 13.sp)
     }
     Spacer(Modifier.height(16.dp))
     PillButton("保存", modifier = Modifier.fillMaxWidth()) {
@@ -547,11 +542,11 @@ fun AgentPermissions(store: Store) {
         Modifier.fillMaxWidth().harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 16.dp, fallbackBg = Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("全部文件访问(普通通道)", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("全部文件访问(普通通道)", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(
             if (FsTools.allFilesGranted()) "状态:已授权。Agent 的 fs_* 工具可用普通通道管理整个共享存储(绝对路径,如 /sdcard/Download)。"
             else "状态:未授权。开启后 Agent 能用普通通道读写整个共享存储;其他应用的 /data 私有目录仍需 Shizuku / Root 通道。",
-            color = Sub, fontSize = 12.sp
+            color = Sub, fontSize = 13.sp
         )
         if (!FsTools.allFilesGranted()) {
             PillButton("开启全部文件访问", filled = false, modifier = Modifier.fillMaxWidth()) {
@@ -576,8 +571,8 @@ fun AgentPermissions(store: Store) {
         Modifier.fillMaxWidth().harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 16.dp, fallbackBg = Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("应用使用时长", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text("Agent 查看「今天各应用用了多久」需要系统「使用情况访问」授权。", color = Sub, fontSize = 12.sp)
+        Text("应用使用时长", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text("Agent 查看「今天各应用用了多久」需要系统「使用情况访问」授权。", color = Sub, fontSize = 13.sp)
         PillButton("开启使用情况访问", filled = false, modifier = Modifier.fillMaxWidth()) {
             try {
                 context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -590,11 +585,11 @@ fun AgentPermissions(store: Store) {
         Modifier.fillMaxWidth().harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 16.dp, fallbackBg = Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("通知读取", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("通知读取", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(
             if (Notifications.isEnabled(context)) "状态:已开启。Agent 可用 recent_notifications 查看最近通知(微信、短信、应用提醒等)。"
             else "状态:未开启。开启后 Agent 能读最近的通知,适合让它盯消息、汇总提醒。",
-            color = Sub, fontSize = 12.sp
+            color = Sub, fontSize = 13.sp
         )
         if (!Notifications.isEnabled(context)) {
             PillButton("开启通知使用权", filled = false, modifier = Modifier.fillMaxWidth()) {
@@ -610,7 +605,7 @@ fun AgentPermissions(store: Store) {
         Modifier.fillMaxWidth().harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 16.dp, fallbackBg = Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("无障碍(屏幕操作)", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("无障碍(屏幕操作)", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         // Poll the real system state: the in-memory flag alone made this card claim "未开启"
         // whenever the app process had been restarted while the service stayed enabled.
         var a11yTick by remember { mutableStateOf(0) }
@@ -632,7 +627,7 @@ fun AgentPermissions(store: Store) {
                 inSystem -> "状态:系统里已开启,但服务没连上本进程(通常是 App 被系统回收过)。点下面的「重新连接无障碍」即可恢复。"
                 else -> "状态:未开启。开启后 Agent 能截屏看图并操作其他应用(点按、长按、拖动、输入)。开关必须由你在系统无障碍设置里亲手打开,任何应用都无法代开。"
             },
-            color = if (connected) Sub else BeeDanger, fontSize = 12.sp
+            color = if (connected) Sub else BeeDanger, fontSize = 13.sp
         )
         if (!connected) {
             if (inSystem) {
@@ -641,7 +636,7 @@ fun AgentPermissions(store: Store) {
                     reconnectMsg = A11y.reconnect(context)
                     a11yTick++
                 }
-                reconnectMsg?.let { Text(it, color = ThemeAccentPale, fontSize = 12.sp) }
+                reconnectMsg?.let { Text(it, color = ThemeAccentPale, fontSize = 13.sp) }
             }
             PillButton("去开启无障碍", filled = false, modifier = Modifier.fillMaxWidth()) {
                 try {
@@ -656,7 +651,7 @@ fun AgentPermissions(store: Store) {
         Modifier.fillMaxWidth().harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 16.dp, fallbackBg = Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Shizuku 特权通道", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("Shizuku 特权通道", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         // Poll instead of checking once: the binder can come up (or die) while this page is open,
         // and a stale snapshot is exactly what made the card disagree with reality.
         var szTick by remember { mutableStateOf(0) }
@@ -677,7 +672,7 @@ fun AgentPermissions(store: Store) {
                 szGranted -> "状态:已激活并授权。Agent 可用 shizuku_shell 执行 shell 级命令,虚拟屏的启动与点击也走这里。"
                 else -> szProblem ?: "状态未知,点「刷新状态」重试。"
             },
-            color = if (szGranted) Sub else BeeDanger, fontSize = 12.sp
+            color = if (szGranted) Sub else BeeDanger, fontSize = 13.sp
         )
         if (szRunning && !szGranted) {
             PillButton("请求 Shizuku 授权", filled = false, modifier = Modifier.fillMaxWidth()) {
@@ -712,7 +707,7 @@ fun AgentSettingsScreen(store: Store, go: (Screen) -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { go(Screen.AgentChat) }) { Icon(Ic.Back, null, tint = Fg) }
+            HiveIconButton(Ic.Back, "返回", onClick = LocalHiveBack.current)
             Text("Agent 设置", style = HiveSerif.SheetTitle())
         }
         Column(
@@ -733,7 +728,7 @@ fun AgentSettingsScreen(store: Store, go: (Screen) -> Unit) {
             HorizontalDivider(color = Line)
             Text("危险区", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             PillButton("重置 Agent 沙盒", filled = false, modifier = Modifier.fillMaxWidth()) { confirmReset = true }
-            Text("会清空 Agent 沙盒(含 Ubuntu 环境)里的所有文件,聊天记录保留。", color = Sub, fontSize = 12.sp)
+            Text("会清空 Agent 沙盒(含 Ubuntu 环境)里的所有文件,聊天记录保留。", color = Sub, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -778,19 +773,19 @@ fun ScreenModeCard(store: Store) {
         Text(
             if (current == AgentMode.Mode.Main) "主屏模式(当前)"
             else "虚拟屏悬浮窗(当前)",
-            color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+            color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
         )
         Text(
             "主屏模式:Agent 直接操作你正在看的这块屏幕,会打断你。\n" +
                 "虚拟屏模式:Agent 在一块独立的虚拟显示屏里操作 App(同一批应用、同样的登录态),画面显示在一个可拖动的悬浮小窗里,你的主屏照常使用。悬浮窗带暂停/停止。",
-            color = Sub, fontSize = 12.sp, lineHeight = 18.sp
+            color = Sub, fontSize = 13.sp, lineHeight = 18.sp
         )
         if (current == AgentMode.Mode.Virtual) {
-            Text(VirtualScreen.describe(), color = ThemeAccentPale, fontSize = 12.sp)
+            Text(VirtualScreen.describe(), color = ThemeAccentPale, fontSize = 13.sp)
         }
         if (blockers.isNotEmpty()) {
-            Text("虚拟屏前置条件未满足:", color = ThemeAccentPale, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            blockers.forEach { Text("· $it", color = BeeDanger, fontSize = 12.sp) }
+            Text("虚拟屏前置条件未满足:", color = ThemeAccentPale, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            blockers.forEach { Text("· $it", color = BeeDanger, fontSize = 13.sp) }
             if (!VirtualDisplayOverlay.hasPermission(context)) {
                 PillButton("去开启「显示在其他应用上层」", filled = false, modifier = Modifier.fillMaxWidth()) {
                     runCatching {
@@ -825,7 +820,7 @@ fun ScreenModeCard(store: Store) {
             error = null
         }
         (error ?: AgentMode.lastError.value)?.let {
-            Text(it, color = BeeDanger, fontSize = 12.sp)
+            Text(it, color = BeeDanger, fontSize = 13.sp)
         }
         Text(
             "已知边界:银行/支付等启用 FLAG_SECURE 的页面在虚拟屏里会是黑屏,遇到请切回主屏模式处理;个别应用对副屏兼容性较差(方向或尺寸异常),以微信等主流应用可用为准。",
@@ -857,17 +852,17 @@ fun PhoneModelCard() {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("启用专用手机模型", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("启用专用手机模型", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "AutoGLM 风格的手机操作模型:给它截图和任务,它一步步看屏点击,比通用对话模型更擅长连续操作。\n" +
                         "不绑定厂商——任何 OpenAI 兼容接口都能填,预设只是帮你填 Base URL。",
-                    color = Sub, fontSize = 12.sp, lineHeight = 17.sp
+                    color = Sub, fontSize = 13.sp, lineHeight = 17.sp
                 )
             }
             LiquidSwitch(checked = on, onCheckedChange = { on = it })
         }
 
-        Text("快速填充(只填 URL,模型名按需改)", color = Sub, fontSize = 12.sp)
+        Text("快速填充(只填 URL,模型名按需改)", color = Sub, fontSize = 13.sp)
         LiquidChoice(
             options = PhoneModel.presets.map { it.first },
             selected = PhoneModel.presets.indexOfFirst { it.second == url },
@@ -876,7 +871,7 @@ fun PhoneModelCard() {
                 url = u
                 PhoneModel.modelHints[name]?.let { if (model.isBlank()) model = it }
             },
-            height = 36.dp, fontSize = 12.sp
+            height = 36.dp, fontSize = 13.sp
         )
 
         Field("Base URL(如 https://open.bigmodel.cn/api/paas/v4)", url, { url = it }, keyboard = KeyboardType.Uri)
@@ -892,7 +887,7 @@ fun PhoneModelCard() {
         Field("模型名(如 autoglm-phone-9b-multilingual)", model, { model = it }, keyboard = KeyboardType.Uri)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("允许 HTTP", color = Fg, fontSize = 14.sp)
+                Text("允许 HTTP", color = Fg, fontSize = 15.sp)
                 Text("仅用于可信的本地或内网服务", color = Sub, fontSize = 11.sp)
             }
             LiquidSwitch(checked = http, onCheckedChange = { http = it })
@@ -910,7 +905,7 @@ fun PhoneModelCard() {
                 else "配置格式正确。实际可用性会在 phone_task 第一次调用时验证。"
             }
         }
-        msg?.let { Text(it, color = if (it.startsWith("已保存") || it.startsWith("配置格式")) ThemeAccentPale else BeeDanger, fontSize = 12.sp) }
+        msg?.let { Text(it, color = if (it.startsWith("已保存") || it.startsWith("配置格式")) ThemeAccentPale else BeeDanger, fontSize = 13.sp) }
 
         Text(
             "不填也能用:关掉这个开关时,Agent 仍然用当前对话模型 + screen_shot/tap_at 工具自己操作,只是连续操作不如专用模型稳。",

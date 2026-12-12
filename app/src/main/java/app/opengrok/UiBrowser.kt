@@ -413,7 +413,7 @@ fun AiBrowserSheetOverlay() {
                     Column(Modifier.weight(1f)) {
                         Text(
                             AiBrowser.pageTitle.ifBlank { "AI 独立浏览器" },
-                            color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         Text(
@@ -432,7 +432,7 @@ fun AiBrowserSheetOverlay() {
                     ) {
                         Text(
                             if (takeover) "交还 AI" else "接管操控",
-                            color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                            color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -554,12 +554,12 @@ fun AiBrowserSheetOverlay() {
                                     // Ripple ring when clicking/pressing
                                     if (pressed) {
                                         drawCircle(
-                                            color = Color(0xFFFFC83D).copy(alpha = 0.35f),
+                                            color = HiveColors.accent.copy(alpha = 0.35f),
                                             radius = size.minDimension * 0.48f,
                                             center = Offset(12.dp.toPx(), 12.dp.toPx())
                                         )
                                         drawCircle(
-                                            color = Color(0xFFFFC83D),
+                                            color = HiveColors.accent,
                                             radius = size.minDimension * 0.48f,
                                             center = Offset(12.dp.toPx(), 12.dp.toPx()),
                                             style = Stroke(width = 2.dp.toPx())
@@ -573,19 +573,19 @@ fun AiBrowserSheetOverlay() {
                                         lineTo(20.dp.toPx(), 19.dp.toPx())
                                         close()
                                     }
-                                    drawPath(p, color = Color(0xFFFFC83D))
-                                    drawPath(p, color = Color(0xFF14161A), style = Stroke(width = 1.5.dp.toPx()))
+                                    drawPath(p, color = HiveColors.accent)
+                                    drawPath(p, color = HiveColors.surface, style = Stroke(width = 1.5.dp.toPx()))
                                 }
                                 if (AiBrowser.cursorBadge.isNotBlank()) {
                                     Box(
                                         Modifier
                                             .offset(x = 18.dp, y = 18.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xE614161A))
-                                            .border(1.dp, Color(0x99FFC83D), RoundedCornerShape(8.dp))
+                                            .background(HiveColors.surface.copy(alpha = 0.92f))
+                                            .border(1.dp, HiveColors.accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        Text(AiBrowser.cursorBadge, color = Color(0xFFFFE88A), fontSize = 10.sp, maxLines = 1)
+                                        Text(AiBrowser.cursorBadge, color = HiveColors.accent, fontSize = 11.sp, maxLines = 1)
                                     }
                                 }
                             }

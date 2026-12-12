@@ -144,66 +144,29 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
 
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = HiveSpace.margin, end = HiveSpace.margin, top = 6.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. Bix Commander Hero Banner
+                // 1. Header: large title, one status line, three actions (v0.9.0 design system).
                 item {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .harmonyGlass(thickness = ImmersiveThickness.REGULAR, radius = 20.dp, fallbackBg = Card)
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BixScene(
-                                action = if (busyCount > 0) BixAction.DrillingSquad else BixAction.Idle,
-                                compact = false
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("蜂巢指挥台", style = HiveSerif.Title(22.sp))
-                                Text(
-                                    "${store.bots.size} 只 Bot · ${store.groups.size} 个群聊" +
-                                        if (busyCount > 0) " · $busyCount 项运行中" else " · 全部待命",
-                                    color = if (busyCount > 0) ThemeAccentPale else Sub,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Bots", style = HiveType.display)
+                        Text(
+                            "${store.bots.size} 只 Bot · ${store.groups.size} 个群聊" +
+                                if (busyCount > 0) " · $busyCount 项运行中" else " · 全部待命",
+                            style = HiveType.caption
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                Modifier.weight(1f).pressBounce { go(Screen.EditBot(null)) }
-                                    .clip(RoundedCornerShape(14.dp)).background(PillWhite)
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) { Text("+ 新建 Bot", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                            Box(
-                                Modifier.weight(1f).pressBounce { go(Screen.NewGroup) }
-                                    .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 14.dp, fallbackBg = PILL)
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) { Text("+ 建群协作", color = Fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                            Box(
-                                Modifier.weight(1f).pressBounce {
-                                    showBroadcast = !showBroadcast
-                                    if (showBroadcast && selectedBots.isEmpty()) {
-                                        selectedBots.addAll(store.bots.take(3).map { it.id })
-                                    }
-                                }
-                                    .then(
-                                        if (showBroadcast) Modifier.clip(RoundedCornerShape(14.dp)).background(ThemeAccent)
-                                        else Modifier.harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 14.dp, fallbackBg = PILL)
-                                    )
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
+                            HiveButton("新建 Bot", modifier = Modifier.weight(1f), icon = Ic.Add, compact = true) { go(Screen.EditBot(null)) }
+                            HiveButton("建群", modifier = Modifier.weight(1f), kind = HiveButtonKind.Secondary, compact = true) { go(Screen.NewGroup) }
+                            HiveButton(
+                                "群发", modifier = Modifier.weight(1f),
+                                kind = if (showBroadcast) HiveButtonKind.Primary else HiveButtonKind.Secondary, compact = true
                             ) {
-                                Text(
-                                    "蜂巢群发",
-                                    color = if (showBroadcast) Ink else ThemeAccentPale,
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                )
+                                showBroadcast = !showBroadcast
+                                if (showBroadcast && selectedBots.isEmpty()) {
+                                    selectedBots.addAll(store.bots.take(3).map { it.id })
+                                }
                             }
                         }
                     }
@@ -229,10 +192,10 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("蜂巢广播 · 多 Bot 并行作答", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("蜂巢广播 · 多 Bot 并行作答", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 Text(
                                     if (selectedBots.size == store.bots.size && store.bots.isNotEmpty()) "取消全选" else "全选",
-                                    color = ThemeAccentPale, fontSize = 12.sp,
+                                    color = ThemeAccentPale, fontSize = 13.sp,
                                     modifier = Modifier.clickable {
                                         if (selectedBots.size == store.bots.size) selectedBots.clear()
                                         else {
@@ -243,7 +206,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                 )
                             }
                             if (store.bots.isEmpty()) {
-                                Text("还没有 Bot，先从下方模板一键招聘一只吧。", color = Sub, fontSize = 12.sp)
+                                Text("还没有 Bot，先从下方模板一键招聘一只吧。", color = Sub, fontSize = 13.sp)
                             } else {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     store.bots.forEach { b ->
@@ -256,7 +219,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                                 )
                                                 .clickable { if (sel) selectedBots.remove(b.id) else selectedBots.add(b.id) }
                                                 .padding(horizontal = 11.dp, vertical = 5.dp)
-                                        ) { Text(b.name, color = if (sel) Ink else Fg, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
+                                        ) { Text(b.name, color = if (sel) Ink else Fg, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
                                     }
                                 }
                                 Field("广播内容（同时发给已选中的 ${selectedBots.size} 只 Bot）", broadcastPrompt, { broadcastPrompt = it }, singleLine = false, minLines = 2)
@@ -297,7 +260,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                             Spacer(Modifier.width(8.dp))
                             BasicTextField(
                                 value = query, onValueChange = { query = it }, singleLine = true,
-                                textStyle = androidx.compose.ui.text.TextStyle(color = Fg, fontSize = 14.sp),
+                                textStyle = androidx.compose.ui.text.TextStyle(color = Fg, fontSize = 15.sp),
                                 cursorBrush = SolidColor(ThemeAccent),
                                 modifier = Modifier.weight(1f).padding(vertical = 8.dp),
                                 decorationBox = { inner ->
@@ -321,7 +284,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                         )
                                         .clickable { tab = idx }
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) { Text(label, color = if (sel) Ink else Fg, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
+                                ) { Text(label, color = if (sel) Ink else Fg, fontSize = 13.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
                             }
                             Spacer(Modifier.weight(1f))
                             SmallChip("导入 JSON") { importJson = ""; showImportDialog = true }
@@ -358,7 +321,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                         Text(b.name, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (b.isManager) {
                                             Box(Modifier.clip(RoundedCornerShape(6.dp)).background(ThemeAccent.copy(alpha = 0.20f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                                Text("总经理", color = ThemeAccentPale, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text("总经理", color = ThemeAccentPale, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                         if (isBusy) {
@@ -383,7 +346,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                             Text(
                                 preview.replace(Regex("\\s+"), " ").trim(),
                                 color = if (isBusy) ThemeAccentPale else Sub,
-                                fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                                fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                             )
 
                             Row(
@@ -409,7 +372,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                 }
                                 Spacer(Modifier.weight(1f))
                                 if (lastMsg != null && lastMsg.time > 0) {
-                                    Text(timeAgo(lastMsg.time), color = Sub.copy(alpha = 0.7f), fontSize = 10.sp)
+                                    Text(timeAgo(lastMsg.time), color = Sub.copy(alpha = 0.7f), fontSize = 11.sp)
                                 }
                             }
                         }
@@ -439,7 +402,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                 }
                                 Text(
                                     "${members.size} 位成员 · ${members.joinToString("、").ifBlank { "无成员" }}",
-                                    color = Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    color = Sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Icon(Ic.Chevron, null, tint = Sub, modifier = Modifier.size(18.dp))
@@ -451,7 +414,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                 item {
                     Spacer(Modifier.height(4.dp))
                     Text("一键招聘专员模板", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("自动复用你的首个 Provider 预设（或 Agent 接口），点一下直接入职。", color = Sub, fontSize = 12.sp)
+                    Text("自动复用你的首个 Provider 预设（或 Agent 接口），点一下直接入职。", color = Sub, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
@@ -466,9 +429,9 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(tpl.name, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text(tpl.name, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     Box(Modifier.clip(RoundedCornerShape(6.dp)).background(ThemeAccent.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                                        Text(tpl.badge, color = ThemeAccentPale, fontSize = 10.sp)
+                                        Text(tpl.badge, color = ThemeAccentPale, fontSize = 11.sp)
                                     }
                                 }
                                 Text(tpl.desc, color = Sub, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -500,7 +463,7 @@ fun BotHubScreen(store: Store, go: (Screen) -> Unit) {
                                         .clip(RoundedCornerShape(12.dp)).background(PillWhite)
                                         .padding(vertical = 7.dp),
                                     contentAlignment = Alignment.Center
-                                ) { Text("一键招聘", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                ) { Text("一键招聘", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
                     }

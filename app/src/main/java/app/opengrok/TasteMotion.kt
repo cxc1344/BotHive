@@ -87,10 +87,8 @@ fun Modifier.tasteTouchTilt(
 
     this
         .graphicsLayer {
+            // v0.9.0: press feedback only (no 3D tilt).
             if (animate) {
-                cameraDistance = 14f * density
-                rotationX = rotX
-                rotationY = rotY
                 scaleX = scale
                 scaleY = scale
             }
@@ -120,20 +118,13 @@ fun Modifier.tasteTouchTilt(
 fun Modifier.tasteMatteCard(
     radius: Dp = 16.dp,
     accentBorder: Color? = null
-): Modifier = this
-    .clip(RoundedCornerShape(radius))
-    .background(Color(0xFF12141A))
-    .border(
-        width = 0.75.dp,
-        brush = Brush.linearGradient(
-            colors = if (accentBorder != null) {
-                listOf(accentBorder.copy(alpha = 0.55f), Color(0x16FFFFFF), accentBorder.copy(alpha = 0.18f))
-            } else {
-                listOf(Color(0x2EFFFFFF), Color(0x0EFFFFFF), Color(0x18FFFFFF))
-            }
-        ),
-        shape = RoundedCornerShape(radius)
-    )
+): Modifier = composed {
+    // v0.9.0: a plain matte token surface (accent border kept as a flat 1dp line when asked for).
+    val r = if (radius > 16.dp) HiveSpace.radiusRow else radius
+    this.clip(RoundedCornerShape(r))
+        .background(HiveColors.surfaceHigh)
+        .border(1.dp, accentBorder?.copy(alpha = 0.5f) ?: HiveColors.hairline, RoundedCornerShape(r))
+}
 
 /**
  * iOS 27 Scroll-Edge Separation Scrim (`04-ios27-liquid-glass.md`):
@@ -141,35 +132,12 @@ fun Modifier.tasteMatteCard(
  * underneath without fighting the floating glass controls.
  */
 fun Modifier.tasteScrollEdgeScrim(fromTop: Boolean = true): Modifier = this.drawBehind {
-    val colors = if (fromTop) {
-        listOf(Color(0xF50B0C0E), Color(0xC80B0C0E), Color(0x000B0C0E))
-    } else {
-        listOf(Color(0x000B0C0E), Color(0xC80B0C0E), Color(0xF50B0C0E))
-    }
-    drawRect(
-        brush = Brush.verticalGradient(colors = colors, startY = 0f, endY = size.height)
-    )
+    // v0.9.0: page headers sit on the flat page colour; no gradient scrim.
+    drawRect(HiveColors.bg)
 }
 
-/**
- * Directional Specular Rim Catchlight overlay for Hero Liquid Glass surfaces (iOS 27 5-layer spec).
- */
-fun Modifier.tasteSpecularRim(radius: Dp = 22.dp, accent: Color = Color.White): Modifier = this.drawBehind {
-    val r = CornerRadius(radius.toPx(), radius.toPx())
-    drawRoundRect(
-        brush = Brush.linearGradient(
-            colors = listOf(
-                accent.copy(alpha = 0.34f),
-                Color.Transparent,
-                Color(0x1CFFFFFF)
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height)
-        ),
-        cornerRadius = r,
-        style = Stroke(width = 1.dp.toPx())
-    )
-}
+/** v0.9.0: no specular rims on content (matte surfaces carry a hairline instead). */
+fun Modifier.tasteSpecularRim(radius: Dp = 22.dp, accent: Color = Color.White): Modifier = this
 
 /** "Color Is An Event" crisp studio status pill. */
 @Composable

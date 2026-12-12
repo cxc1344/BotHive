@@ -85,8 +85,8 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     val enabledCount = HiveForge.tools.count { it.enabled }
                     val totalCalls = HiveForge.tools.sumOf { it.calls }
-                    ForgeStatTile("已启用工具", "$enabledCount / ${HiveForge.tools.size}", Color(0xFFC8FF00), Modifier.weight(1f))
-                    ForgeStatTile("累计调用", "$totalCalls 次", Color(0xFF5CE1E6), Modifier.weight(1f))
+                    ForgeStatTile("已启用工具", "$enabledCount / ${HiveForge.tools.size}", HiveColors.accent, Modifier.weight(1f))
+                    ForgeStatTile("累计调用", "$totalCalls 次", HiveColors.ink2, Modifier.weight(1f))
                 }
             }
 
@@ -101,7 +101,7 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .tasteMatteCard(radius = 18.dp, accentBorder = if (tool.enabled) Color(0xFFC8FF00) else null)
+                            .tasteMatteCard(radius = 18.dp, accentBorder = if (tool.enabled) HiveColors.accent else null)
                             .padding(15.dp),
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -109,7 +109,7 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(tool.title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                    TasteEventBadge(tool.kind.label, Color(0xFFFFD166))
+                                    TasteEventBadge(tool.kind.label, HiveColors.accent)
                                 }
                                 Text(
                                     "forge_${tool.name} · 调用 ${tool.calls} 次",
@@ -121,19 +121,19 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                             LiquidSwitch(checked = tool.enabled, onCheckedChange = { HiveForge.toggle(tool.id) })
                         }
                         if (tool.description.isNotBlank()) {
-                            Text(tool.description, color = Sub, fontSize = 12.sp, lineHeight = 17.sp)
+                            Text(tool.description, color = Sub, fontSize = 13.sp, lineHeight = 17.sp)
                         }
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF0E1015))
+                                .background(HiveColors.surface)
                                 .padding(10.dp)
                         ) {
                             Text(
                                 tool.body,
-                                color = Color(0xFFD6DAE3),
-                                fontSize = 11.5.sp,
+                                color = HiveColors.ink2,
+                                fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
@@ -142,7 +142,7 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                         if (tool.params.isNotEmpty()) {
                             Text(
                                 "参数槽位：${tool.params.joinToString("  ") { "{{$it}}" }}",
-                                color = Color(0xFF5CE1E6),
+                                color = HiveColors.ink2,
                                 fontSize = 11.sp
                             )
                         }
@@ -213,7 +213,7 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                     )
                     Toast.makeText(ctx, "已热注册 forge_${created.name}", Toast.LENGTH_SHORT).show()
                     showCreate = false
-                }) { Text("锻造并注册", color = Color(0xFFFFD166)) }
+                }) { Text("锻造并注册", color = HiveColors.accent) }
             },
             dismissButton = {
                 TextButton(onClick = { showCreate = false }) { Text("取消", color = Sub) }
@@ -236,17 +236,17 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                     if (runningTest) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BixScene(action = BixAction.Forge, compact = true)
-                            Text("正在执行 forge_${activeTest.name}…", color = Color(0xFFFFD166), fontSize = 12.sp)
+                            Text("正在执行 forge_${activeTest.name}…", color = HiveColors.accent, fontSize = 13.sp)
                         }
                     } else if (testResult.isNotBlank()) {
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF0E1015))
+                                .background(HiveColors.surface)
                                 .padding(10.dp)
                         ) {
-                            Text(testResult, color = Fg, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
+                            Text(testResult, color = Fg, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         }
                     }
                 }
@@ -262,7 +262,7 @@ fun HiveForgeScreen(store: Store, go: (Screen) -> Unit) {
                             runningTest = false
                         }
                     }
-                ) { Text(if (runningTest) "执行中…" else "立即试跑", color = Color(0xFFC8FF00)) }
+                ) { Text(if (runningTest) "执行中…" else "立即试跑", color = HiveColors.accent) }
             },
             dismissButton = {
                 TextButton(enabled = !runningTest, onClick = { testTool = null }) { Text("关闭", color = Sub) }
@@ -280,6 +280,6 @@ private fun ForgeStatTile(label: String, value: String, accent: Color, modifier:
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(label, color = Sub, fontSize = 11.sp)
-        Text(value, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }

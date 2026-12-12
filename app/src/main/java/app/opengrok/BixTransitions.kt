@@ -58,6 +58,9 @@ data class BixLanding(
 /** Semantic perch coordinate and signature Bix pose for every screen in BotHive. */
 fun bixLandingFor(screen: Screen): BixLanding = when (screen) {
     Screen.Home -> BixLanding(0.50f, 0.27f, BixAction.Idle, Color(0xFFFFD166))
+    Screen.Tasks -> BixLanding(0.84f, 0.09f, BixAction.Router, Color(0xFFFFD166))
+    Screen.Memory -> BixLanding(0.50f, 0.30f, BixAction.Constellation, Color(0xFFFFD166))
+    Screen.MyHive -> BixLanding(0.50f, 0.20f, BixAction.Idle, Color(0xFFFFD166))
     Screen.BotMode -> BixLanding(0.20f, 0.11f, BixAction.Thinking, Color(0xFFFFD166))
     Screen.BotHub -> BixLanding(0.80f, 0.14f, BixAction.DrillingSquad, Color(0xFF9DDC77))
     is Screen.Chat -> BixLanding(0.20f, 0.10f, BixAction.Thinking, Color(0xFFFFD166))

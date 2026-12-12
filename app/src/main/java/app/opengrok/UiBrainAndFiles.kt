@@ -122,8 +122,8 @@ fun SandboxFilesSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("工作目录暂时为空", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("让 Bot 在 Ubuntu 沙盒里生成脚本、图表或报告后，都会出现在这里。", color = Sub, fontSize = 12.sp)
+                    Text("工作目录暂时为空", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("让 Bot 在 Ubuntu 沙盒里生成脚本、图表或报告后，都会出现在这里。", color = Sub, fontSize = 13.sp)
                 }
             } else {
                 entries.forEach { f ->
@@ -178,7 +178,7 @@ fun SandboxFilesSheet(
                                 contentScale = ContentScale.Fit
                             )
                         } else {
-                            Text("无法解码图片文件", color = Sub, fontSize = 12.sp)
+                            Text("无法解码图片文件", color = Sub, fontSize = 13.sp)
                         }
                     } else {
                         val content = remember(file.absolutePath) {
@@ -188,7 +188,7 @@ fun SandboxFilesSheet(
                             }.getOrElse { "(二进制文件或无法读取：${it.message})" }
                         }
                         Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                            Text(content, color = Fg, fontSize = 12.sp, fontFamily = HiveFonts.Mono)
+                            Text(content, color = Fg, fontSize = 13.sp, fontFamily = HiveFonts.Mono)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,7 +215,7 @@ fun SandboxFilesSheet(
                                 }
                             }.clip(RoundedCornerShape(14.dp)).background(BeeDanger.copy(alpha = 0.16f))
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) { Text("删除", color = BeeDanger, fontSize = 12.sp) }
+                        ) { Text("删除", color = BeeDanger, fontSize = 13.sp) }
                     }
                 }
             },
@@ -271,9 +271,9 @@ fun MemoryBrainSheet(
                 ) { on -> ModelPrefs.setMemoryEnabled(ctx, botId, on); memoryOn = on }
 
                 // Shared user facts: every Bot sees these (name, time zone, preferences).
-                Text("关于你(所有 Bot 共享)", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("关于你(所有 Bot 共享)", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (facts.isEmpty()) {
-                    Text("还没有。比如「我叫小陈,时区北京时间,回复请用中文」。", color = Sub, fontSize = 12.sp)
+                    Text("还没有。比如「我叫小陈,时区北京时间,回复请用中文」。", color = Sub, fontSize = 13.sp)
                 } else {
                     facts.forEachIndexed { i, f ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -295,7 +295,7 @@ fun MemoryBrainSheet(
 
                 // Feedback → rules: thumbs on replies are distilled into suggestions you approve.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("从反馈里学习", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("从反馈里学习", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     SmallChip(if (distilling) "Bix 整理中…" else "整理反馈") {
                         if (distilling) return@SmallChip
                         distilling = true
@@ -336,7 +336,7 @@ fun MemoryBrainSheet(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("这只 Bot 的记忆", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("这只 Bot 的记忆", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Field("写入一条新记忆（偏好、规范或事实）", draft, { draft = it }, singleLine = false, minLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
@@ -358,7 +358,7 @@ fun MemoryBrainSheet(
 
                 Spacer(Modifier.height(4.dp))
                 if (items.isEmpty()) {
-                    Text("这只小蜂还没有长期记忆。对话中 AI 主动调用 remember，或你直接在上方写入，都会持久化保存在这里。", color = Sub, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text("这只小蜂还没有长期记忆。对话中 AI 主动调用 remember，或你直接在上方写入，都会持久化保存在这里。", color = Sub, fontSize = 13.sp, lineHeight = 18.sp)
                 } else {
                     items.asReversed().forEachIndexed { revIdx, entry ->
                         val origIdx = items.lastIndex - revIdx
@@ -419,7 +419,7 @@ fun ProactiveInboxSection(store: Store, go: (Screen) -> Unit) {
         }
 
         if (routines.isEmpty()) {
-            Text("暂无主动定时任务。点下方快捷胶囊，让 Bot 每天定时在后台跑完后主动向你汇报：", color = Sub, fontSize = 12.sp, lineHeight = 17.sp)
+            Text("暂无主动定时任务。点下方快捷胶囊，让 Bot 每天定时在后台跑完后主动向你汇报：", color = Sub, fontSize = 13.sp, lineHeight = 17.sp)
         } else {
             routines.take(3).forEach { r ->
                 val targetScreen = if (r.ownerId == AGENT_ID) Screen.AgentChat else Screen.Chat("bot:${r.ownerId}")
@@ -447,7 +447,7 @@ fun ProactiveInboxSection(store: Store, go: (Screen) -> Unit) {
                             modifier = Modifier.clickable { store.deleteRoutine(r.id) }.padding(horizontal = 4.dp)
                         )
                     }
-                    Text(r.task, color = Fg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(r.task, color = Fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (r.lastResult.isNotBlank()) {
                         Text("最新汇报：${r.lastResult}", color = Sub, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

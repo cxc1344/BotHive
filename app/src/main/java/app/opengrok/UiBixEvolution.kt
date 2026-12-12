@@ -89,7 +89,7 @@ fun BixEvolutionScreen(store: Store, go: (Screen) -> Unit) {
                 Text(
                     "LV.${snap.tier.level}  ${snap.tier.title}",
                     color = accent,
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -98,7 +98,7 @@ fun BixEvolutionScreen(store: Store, go: (Screen) -> Unit) {
                     else
                         "当前 ${snap.xp} XP · 已达成创世蜂王满级形态！",
                     color = Sub,
-                    fontSize = 12.sp
+                    fontSize = 13.sp
                 )
                 // Progress bar
                 Box(
@@ -106,7 +106,7 @@ fun BixEvolutionScreen(store: Store, go: (Screen) -> Unit) {
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x22FFFFFF))
+                        .background(HiveColors.hairline)
                 ) {
                     Box(
                         Modifier
@@ -171,7 +171,7 @@ fun BixEvolutionScreen(store: Store, go: (Screen) -> Unit) {
                         Text(
                             if (reached) "已达成" else "${tier.minXp} XP",
                             color = if (reached) BeeGreen else Sub,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }

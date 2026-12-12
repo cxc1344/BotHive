@@ -115,7 +115,7 @@ fun ModelCapabilitiesSection(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("多模态视觉支持（图片 / 截屏）", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("多模态视觉支持（图片 / 截屏）", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "开启后向模型发送图片附件、screen_shot 与浏览器截图；若中转节点实际不支持图像输入，会自动降级纯文本防 404 报错。",
                     color = Sub, fontSize = 11.sp, lineHeight = 16.sp
@@ -125,7 +125,7 @@ fun ModelCapabilitiesSection(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("思考程度（Reasoning Effort）", color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("思考程度（Reasoning Effort）", color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "控制推理模型的思考深度（兼容 OpenRouter reasoning.effort 与 OpenAI reasoning_effort）；「默认」表示由模型自行决定。",
                 color = Sub, fontSize = 11.sp, lineHeight = 16.sp

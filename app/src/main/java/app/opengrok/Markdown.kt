@@ -328,7 +328,7 @@ fun MarkdownText(
                 }
                 is MdBlock.Code -> Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF120E06)).border(1.dp, Line, RoundedCornerShape(10.dp))
+                        .background(HiveColors.surface).border(1.dp, Line, RoundedCornerShape(10.dp))
                         .padding(10.dp)
                 ) {
                     if (b.lang.isNotBlank()) {

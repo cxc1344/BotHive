@@ -62,10 +62,10 @@ object GlassStyle {
      * `GlassStyle.tier.value` reader recomposes when the slider crosses a tier boundary.
      * Do not write it directly: use [set] or [setIntensity].
      */
-    val tier = mutableStateOf(GlassTier.Highest)
+    val tier = mutableStateOf(GlassTier.Medium)
 
     /** The user's glass intensity: 0 = solid tint (flat), 1 = full clear lens. Persisted. */
-    val intensity = mutableFloatStateOf(1f)
+    val intensity = mutableFloatStateOf(PRESET_MEDIUM)
 
     /** System "Remove animations" (Settings.Global.ANIMATOR_DURATION_SCALE == 0). */
     val reduceMotion = mutableStateOf(false)
@@ -87,6 +87,7 @@ object GlassStyle {
     private const val PREFS = "glass_style"
     private const val KEY = "tier"
     private const val KEY_INTENSITY = "intensity"
+    private const val KEY_V09 = "v090_medium_default"
 
     @Volatile
     private var watching = false
@@ -142,7 +143,15 @@ object GlassStyle {
                 else -> PRESET_HIGHEST
             }
         }
-        intensity.floatValue = if (stored.isNaN()) PRESET_HIGHEST else stored.coerceIn(0f, 1f)
+        var v = if (stored.isNaN()) PRESET_MEDIUM else stored.coerceIn(0f, 1f)
+        // v0.9.0: the default is Medium. Fresh installs start there; users who never touched the
+        // slider (still exactly at the old Highest default) move to Medium once; anyone who chose
+        // a value keeps it.
+        if (!prefs.getBoolean(KEY_V09, false)) {
+            if (!prefs.contains(KEY_INTENSITY) || v == PRESET_HIGHEST) v = PRESET_MEDIUM
+            prefs.edit().putBoolean(KEY_V09, true).putFloat(KEY_INTENSITY, v).apply()
+        }
+        intensity.floatValue = v
         refreshSystemState(context)
         watchSystem(context.applicationContext)
         recompute()

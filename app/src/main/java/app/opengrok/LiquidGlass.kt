@@ -221,14 +221,16 @@ private fun DrawScope.drawGlassLayers(layers: GlassLayerBrushes) {
 }
 
 /**
- * Unified Liquid Glass modifier used across every floating control, card, input, drawer, and sheet.
+ * Liquid Glass for the FLOATING layer only (dock, scrolled top bar, composer, sheets, Bix island).
+ * v0.9.0: content surfaces use the matte [harmonyGlass] shim / [matte] in DesignSystem.kt instead,
+ * so glass never sits on glass.
  */
 @Composable
-fun Modifier.harmonyGlass(
+fun Modifier.floatingGlass(
     thickness: ImmersiveThickness = ImmersiveThickness.REGULAR,
     radius: Dp = 20.dp,
     tint: Color = Color.Transparent,
-    fallbackBg: Color = Card,
+    fallbackBg: Color = HiveColors.glassVeil,
     lightEffect: Boolean = true,
     glowBoost: Float = 0f,
     light: Offset = Offset(-0.55f, -0.85f)
@@ -236,14 +238,14 @@ fun Modifier.harmonyGlass(
     val tier = GlassStyle.tier.value
     val shape = RoundedCornerShape(radius)
     if (!tier.glassLayers) {
-        return this.clip(shape).background(fallbackBg)
+        return this.clip(shape).background(HiveColors.surface)
     }
     val density = LocalDensity.current
     val radiusPx = with(density) { if (radius >= 900.dp) 48.dp.toPx() else radius.toPx() }
     val resolvedTint = if (tint.alpha > 0.001f && thickness.veilAlpha < 0.42f) {
         tint.copy(alpha = tint.alpha.coerceAtMost(0.18f))
     } else {
-        Color(0xFF101216).copy(alpha = (0.05f + thickness.veilAlpha * 0.18f).coerceAtMost(0.26f))
+        HiveColors.glassVeil.copy(alpha = (0.05f + thickness.veilAlpha * 0.18f).coerceAtMost(0.26f))
     }
     val rimAlpha = (0.24f + thickness.specStrength * 0.18f + glowBoost * 0.14f).coerceAtMost(0.58f)
     var surfaceTopLeft by remember { mutableStateOf(Offset.Zero) }
@@ -267,7 +269,9 @@ fun Modifier.harmonyGlass(
     } else {
         // Continuous intensity: the lower end of the Medium range fades towards a solid tint.
         val tintUp = (1f - GlassStyle.layerAmount) * 0.34f
-        val baseAlpha = (0.26f + thickness.veilAlpha * 1.15f + tintUp).coerceIn(0.28f, 0.94f)
+        // v0.9.0: without a real backdrop blur (Medium tier) the floating layer must stay legible
+        // over scrolling content, so the veil never drops below ~80% opacity.
+        val baseAlpha = (0.72f + thickness.veilAlpha * 0.4f + tintUp).coerceIn(0.80f, 0.96f)
         base
             .background(fallbackBg.copy(alpha = baseAlpha))
             .glassSurface(

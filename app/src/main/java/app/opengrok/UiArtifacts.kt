@@ -194,7 +194,7 @@ private fun ArtifactPreviewDialog(art: LiveArtifact, onDismiss: () -> Unit) {
                     ) { Icon(Ic.Close, "关闭", tint = Fg, modifier = Modifier.size(17.dp)) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(art.title, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(art.title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${art.kind} 实时沙盒预览", color = Sub, fontSize = 11.sp)
                     }
                     SmallChip("导出 .html") {

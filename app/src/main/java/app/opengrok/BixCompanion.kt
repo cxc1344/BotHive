@@ -163,11 +163,23 @@ object BixPrefs {
     private const val PREFS = "bix_companion"
     private const val KEY_ACC = "accessory"
 
+    private const val KEY_FLIGHT = "flight_enabled"
+
     var accessory by mutableStateOf(BixAccessory.None)
 
+    /** v0.9.0: Bix flying across screens on navigation is opt-in (设置 →「Bix 动画」, default off). */
+    var flightEnabled by mutableStateOf(false)
+
     fun init(context: Context) {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ACC, null)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = p.getString(KEY_ACC, null)
         accessory = BixAccessory.entries.firstOrNull { it.name == raw } ?: BixAccessory.None
+        flightEnabled = p.getBoolean(KEY_FLIGHT, false)
+    }
+
+    fun setFlightEnabled(context: Context, on: Boolean) {
+        flightEnabled = on
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FLIGHT, on).apply()
     }
 
     fun setAccessory(context: Context, acc: BixAccessory) {
@@ -1803,7 +1815,7 @@ fun BixHomeHero(
             Text(
                 quip ?: "",
                 color = ThemeAccentPale,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1855,7 +1867,7 @@ fun InteractiveBixHero(
         Text(
             line,
             color = if (quip != null) ThemeAccentPale else Sub,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             fontWeight = if (quip != null) FontWeight.Medium else FontWeight.Normal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -1894,7 +1906,7 @@ fun BixBadgeCard() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Bix 档案工牌", color = Fg, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("ID #001 · 蜂巢首席架构师 · 点 Bix 切动作预览", color = Sub, fontSize = 12.sp)
+                Text("ID #001 · 蜂巢首席架构师 · 点 Bix 切动作预览", color = Sub, fontSize = 13.sp)
             }
             Box(
                 Modifier
@@ -1902,7 +1914,7 @@ fun BixBadgeCard() {
                     .background(ThemeAccent.copy(alpha = 0.16f))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text("8-BIT", color = ThemeAccentPale, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("8-BIT", color = ThemeAccentPale, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -1917,7 +1929,7 @@ fun BixBadgeCard() {
             BixScene(action = previewActions[previewMode], compact = false)
         }
 
-        Text("像素配件（全端同步生效）", color = Sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("像素配件（全端同步生效）", color = Sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Row(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1936,7 +1948,7 @@ fun BixBadgeCard() {
                     Text(
                         acc.label,
                         color = if (sel) Ink else Fg,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
                     )
                 }
@@ -1995,7 +2007,7 @@ fun BixEmptyState(action: BixAction, title: String, hint: String, modifier: Modi
         Spacer(Modifier.height(2.dp))
         Text(title, color = Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         if (hint.isNotBlank()) {
-            Text(hint, color = Sub, fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+            Text(hint, color = Sub, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -2030,7 +2042,7 @@ fun BixTip(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text, color = Fg, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f, fill = false))
+            Text(text, color = Fg, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f, fill = false))
             if (onDismiss != null) {
                 Spacer(Modifier.width(8.dp))
                 Box(

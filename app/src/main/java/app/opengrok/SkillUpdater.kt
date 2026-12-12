@@ -17,6 +17,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,13 +38,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * v0.8.2 Automatic Skill Update Checker for `github.com/cxc1344/taste-engine`.
+ * Skill Update Checker for `github.com/cxc1344/taste-engine`.
  *
- * Runs asynchronously on every app launch:
+ * v0.9.0: the automatic check runs at most once every 24 h ([maybeAutoCheck], last-check time
+ * persisted), network failures are silent, and a found update no longer pops a dialog: it sets
+ * [pendingUpdate] (persisted, so it survives restarts), which shows a red dot on 我的蜂巢 and a
+ * row in settings where the user taps to update ([SkillUpdateRow]).
+ *
+ * Each check:
  *  - Fetches `SKILL.md` from GitHub (`main`, falling back to `master`) and checks `releases/latest`.
  *  - Parses YAML frontmatter `version:` (e.g. `5.1.0`) and compares against the locally installed version.
- *  - Whenever a newer version is found, sets [pendingUpdate] so the root UI displays a confirmation
- *    dialog asking the user whether to update immediately.
+ *  - Whenever a newer version is found, sets [pendingUpdate].
  */
 data class SkillUpdateInfo(
     val currentVersion: String,
@@ -54,6 +63,62 @@ object SkillUpdater {
     private const val KEY_VERSION = "installed_version"
     private const val DEFAULT_VERSION = "5.1.0"
     private const val REPO = "cxc1344/taste-engine"
+    private const val KEY_LAST_CHECK = "last_check_ms"
+    private const val KEY_PENDING_VER = "pending_version"
+    private const val KEY_PENDING_NOTES = "pending_notes"
+    private const val PENDING_FILE = "taste_engine_pending.md"
+    const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
+
+    /** Pure gate for the automatic check (unit-testable): true when 24 h have passed since [lastMs]. */
+    internal fun autoCheckDue(lastMs: Long, nowMs: Long): Boolean =
+        lastMs <= 0L || nowMs < lastMs || nowMs - lastMs >= AUTO_INTERVAL_MS
+
+    /**
+     * Launch-time check: restores a pending update found earlier, then checks GitHub only when the
+     * last check is 24 h old. Silent: never surfaces network errors.
+     */
+    suspend fun maybeAutoCheck(ctx: Context) {
+        runCatching { restorePending(ctx) }
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (!autoCheckDue(prefs.getLong(KEY_LAST_CHECK, 0L), now)) return
+        // Record the attempt first so a crash or a slow network does not cause repeat checks.
+        prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
+        runCatching { checkForUpdate(ctx, manual = false) }
+    }
+
+    private fun restorePending(ctx: Context) {
+        if (pendingUpdate.value != null) return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ver = prefs.getString(KEY_PENDING_VER, null)?.trim().orEmpty()
+        if (ver.isBlank()) return
+        val local = installedVersion(ctx)
+        if (compareSemver(ver, local) <= 0) {
+            clearPending(ctx)
+            return
+        }
+        val md = java.io.File(ctx.filesDir, PENDING_FILE).takeIf { it.exists() }?.readText().orEmpty()
+        if (md.isBlank()) return
+        pendingUpdate.value = SkillUpdateInfo(local, ver, md, prefs.getString(KEY_PENDING_NOTES, "").orEmpty())
+    }
+
+    private fun persistPending(ctx: Context, info: SkillUpdateInfo) {
+        runCatching {
+            java.io.File(ctx.filesDir, PENDING_FILE).writeText(info.rawSkillMd)
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_PENDING_VER, info.latestVersion)
+                .putString(KEY_PENDING_NOTES, info.releaseNotes.take(2_000))
+                .apply()
+        }
+    }
+
+    private fun clearPending(ctx: Context) {
+        runCatching {
+            java.io.File(ctx.filesDir, PENDING_FILE).delete()
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_PENDING_VER).remove(KEY_PENDING_NOTES).apply()
+        }
+    }
 
     val pendingUpdate = mutableStateOf<SkillUpdateInfo?>(null)
     val checking = mutableStateOf(false)
@@ -105,18 +170,20 @@ object SkillUpdater {
             if (compareSemver(remoteVer, localVer) > 0) {
                 val content = rawMd?.takeIf { it.isNotBlank() }
                     ?: "Taste Engine v$remoteVer 已发布，请前往 https://github.com/$REPO 查看更新详情。\n\n$relNotes"
-                pendingUpdate.value = SkillUpdateInfo(
+                val info = SkillUpdateInfo(
                     currentVersion = localVer,
                     latestVersion = remoteVer,
                     rawSkillMd = content,
                     releaseNotes = relNotes.ifBlank { extractSummaryPreview(content) }
                 )
+                pendingUpdate.value = info
+                persistPending(ctx, info)
                 val msg = "发现 Taste Engine 新版本 v$remoteVer（当前 v$localVer）"
                 lastStatus.value = msg
                 msg
             } else {
                 val msg = "Taste Engine 已是最新版（v$localVer）"
-                lastStatus.value = msg
+                if (manual) lastStatus.value = msg
                 msg
             }
         } catch (e: Throwable) {
@@ -144,10 +211,7 @@ object SkillUpdater {
         saveInstalledVersion(ctx, info.latestVersion)
         lastStatus.value = "已更新至 Taste Engine v${info.latestVersion}"
         pendingUpdate.value = null
-    }
-
-    fun dismissUpdate() {
-        pendingUpdate.value = null
+        clearPending(ctx)
     }
 
     internal fun extractFrontmatterVersion(md: String): String {
@@ -178,7 +242,7 @@ object SkillUpdater {
             requestMethod = "GET"
             connectTimeout = 7_000
             readTimeout = 8_000
-            setRequestProperty("User-Agent", "BotHive-SkillUpdater/0.8.2")
+            setRequestProperty("User-Agent", "BotHive-SkillUpdater/0.9.0")
             setRequestProperty("Accept", "application/vnd.github+json, text/plain")
         }
         try {
@@ -191,54 +255,40 @@ object SkillUpdater {
     }.getOrNull()
 }
 
-/** Root-level Liquid Glass update confirmation dialog shown automatically when a new Taste Engine version is detected. */
+/**
+ * Settings row for the Taste Engine update. Shows only when an update is pending; tapping opens a
+ * confirmation with the release notes. Nothing here interrupts the user on its own.
+ */
 @Composable
-fun SkillUpdateDialog(store: Store) {
+fun SkillUpdateRow(store: Store) {
     val info = SkillUpdater.pendingUpdate.value ?: return
     val ctx = LocalContext.current
-    AlertDialog(
-        onDismissRequest = { SkillUpdater.dismissUpdate() },
-        containerColor = Card,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BixScene(action = BixAction.Briefing, compact = true)
-                Column {
-                    Text("发现 Taste Engine 技能更新", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("github.com/cxc1344/taste-engine", color = Sub, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                TasteEventBadge("v${info.currentVersion}  →  v${info.latestVersion}", Color(0xFFC8FF00))
-                if (info.releaseNotes.isNotBlank()) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .tasteMatteCard(radius = 12.dp)
-                            .padding(10.dp)
-                    ) {
-                        Text(info.releaseNotes, color = Color(0xFFD6DAE3), fontSize = 12.sp, lineHeight = 18.sp)
-                    }
-                }
-                Text("确认后会自动更新 BotHive 内置的 Taste Engine 审美技能，并在下一次发消息时立即生效。", color = Sub, fontSize = 11.5.sp)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                SkillUpdater.applyUpdate(ctx, store)
-                Toast.makeText(ctx, "已更新 Taste Engine 至 v${info.latestVersion}", Toast.LENGTH_SHORT).show()
-            }) {
-                Text("立即更新", color = Color(0xFFC8FF00), fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { SkillUpdater.dismissUpdate() }) {
-                Text("稍后再说", color = Sub)
-            }
-        }
+    var confirm by remember { mutableStateOf(false) }
+    HiveListRow(
+        title = "Taste Engine 有新版本",
+        subtitle = "v${info.currentVersion} → v${info.latestVersion} · 点按更新",
+        leading = { Box(Modifier.size(8.dp).clip(CircleShape).background(HiveColors.danger)) },
+        onClick = { confirm = true }
     )
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = HiveColors.surface,
+            title = { Text("更新 Taste Engine 到 v${info.latestVersion}？", style = HiveType.headline) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (info.releaseNotes.isNotBlank()) Text(info.releaseNotes, style = HiveType.caption)
+                    Text("更新会替换内置的 Taste Engine 技能，下一条消息起生效。", style = HiveType.micro)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    SkillUpdater.applyUpdate(ctx, store)
+                    Toast.makeText(ctx, "已更新至 v${info.latestVersion}", Toast.LENGTH_SHORT).show()
+                }) { Text("更新", color = HiveColors.accent, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("以后", color = HiveColors.ink2) } }
+        )
+    }
 }
