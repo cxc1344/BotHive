@@ -1,1 +1,5 @@
-<resources><color name="ic_bg">#171207</color></resources>
+<resources>
+    <color name="ic_bg">#171207</color>
+    <!-- v0.9.0: window background follows the theme (light #F6F5F2 / dark #0B0B0C) so there is no flash. -->
+    <color name="window_bg">#F6F5F2</color>
+</resources>

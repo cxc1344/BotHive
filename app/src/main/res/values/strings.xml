@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">BotHive</string>
     <string name="a11y_desc">让设备 Agent 截屏查看当前画面，并按画面上的相对位置执行点击、长按、拖动与文字输入。仅在 Agent 执行任务时使用。</string>
+    <string name="tile_compose">交给小蜂</string>
+    <string name="share_label">发给 BotHive</string>
 </resources>
