@@ -54,6 +54,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import app.opengrok.liquid.glassPress
+import app.opengrok.liquid.scrollEdgeFade
 
 /**
  * BotHive 0.9 design system「瘦身」.
@@ -133,6 +137,13 @@ object HiveSpace {
     val radiusPill = 999.dp
     /** Room the floating dock occupies above the navigation bar. */
     val dockClearance = 96.dp
+    /** v0.9.1: dock capsule height; the dock box adds 10dp above and below. */
+    val dockHeight = 64.dp
+    /** v0.9.1: how much of the page bottom fades out under the dock (dock box height). */
+    val dockFade = 88.dp
+    /** v0.9.1: floating top bar: 56dp capsule with 8dp margin above and below. */
+    val topBarHeight = 56.dp
+    val pageTop = 72.dp
 }
 
 // ------------------------------------------------------------------------------------ surfaces
@@ -141,13 +152,9 @@ object HiveSpace {
  * Matte content surface: opaque fill + 1dp hairline. This is what every card, row and chip uses.
  * (Formerly every surface was glass; 0.9 keeps glass for the floating layer only.)
  */
-fun Modifier.matte(radius: Dp = HiveSpace.radiusRow, color: Color? = null, hairline: Boolean = true): Modifier = composed {
-    val shape = RoundedCornerShape(radius)
-    val c = color ?: HiveColors.surface
-    var m = this.clip(shape).background(c)
-    if (hairline) m = m.border(BorderStroke(1.dp, HiveColors.hairline), shape)
-    m
-}
+fun Modifier.matte(radius: Dp = HiveSpace.radiusRow, color: Color? = null, hairline: Boolean = true): Modifier =
+    // v0.9.1: content cards are frosted「常规」glass over the wallpaper (opaque matte when glass is off).
+    this.contentGlass(radius, color, hairline)
 
 /**
  * Compatibility shim for the ~150 legacy call sites: same signature as the old glass modifier,
@@ -171,7 +178,10 @@ fun Modifier.harmonyGlass(
         else -> radius
     }
     val shape = RoundedCornerShape(r)
-    var m = this.clip(shape).background(fallbackBg)
+    // v0.9.1: surfaces in the default surface colours become frosted content glass; any other fill
+    // (accent buttons, status colours) stays solid so its meaning and contrast do not change.
+    val surfaceLike = fallbackBg == HiveColors.surface || fallbackBg == HiveColors.surfaceHigh || fallbackBg == PILL
+    var m = if (surfaceLike) this.contentGlass(r, fallbackBg, hairline = false) else this.clip(shape).background(fallbackBg)
     if (tint.alpha > 0.001f && tint != SheetGlassTint) m = m.background(tint.copy(alpha = tint.alpha.coerceAtMost(0.16f)))
     return m.border(BorderStroke(1.dp, HiveColors.hairline), shape)
 }
@@ -194,8 +204,10 @@ fun Modifier.hivePress(enabled: Boolean = true, onClick: () -> Unit): Modifier =
 // ------------------------------------------------------------------------------------ top bar
 
 /**
- * Top app bar. Large title in the content (see [HiveLargeTitle]); this bar shows a small title and
- * gains its glass only after the content scrolled ([scrolled] 0..1).
+ * v0.9.1 top bar: a floating glass capsule (56dp, 12dp side margins, radius matching the dock) that
+ * always sits above the page. The small title fades in as the large title ([HiveLargeTitle] with
+ * `collapsed`) fades out, so the two are never visible at once. Pages put it in their GlassBox overlay
+ * (see [HivePage]) and start their list at [HiveSpace.pageTop].
  */
 @Composable
 fun HiveTopBar(
@@ -207,42 +219,78 @@ fun HiveTopBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val f = scrolled.coerceIn(0f, 1f)
-    Box(modifier.fillMaxWidth()) {
-        if (f > 0.01f) {
-            Box(
-                Modifier.matchParentSize().graphicsLayer { alpha = f }
-                    .floatingGlass(thickness = ImmersiveThickness.THICK, radius = 0.dp)
-            )
-        }
+    Box(
+        modifier.fillMaxWidth().statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .height(HiveSpace.topBarHeight)
+            .floatingGlass(thickness = ImmersiveThickness.REGULAR, radius = HiveSpace.topBarHeight / 2)
+    ) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 4.dp),
+            Modifier.fillMaxSize().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
                 HiveIconButton(Ic.Back, "返回", onClick = onBack)
             } else {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(14.dp))
             }
             Box(Modifier.weight(1f), contentAlignment = if (onBack != null) Alignment.Center else Alignment.CenterStart) {
-                val a = if (alwaysShowTitle) 1f else f
-                Text(
-                    title, style = HiveType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer { alpha = a }
-                )
+                val a = if (alwaysShowTitle) 1f else smallTitleAlpha(f)
+                if (a > 0.01f) {
+                    Text(
+                        title, style = HiveType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer { alpha = a }
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-            if (onBack != null) Spacer(Modifier.width(4.dp))
-        }
-        if (f > 0.5f) {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(HiveColors.hairline))
+            Spacer(Modifier.width(4.dp))
         }
     }
 }
 
+/** Small title in the bar: appears only in the second half of the collapse (no overlap with the large one). */
+fun smallTitleAlpha(scrolled: Float): Float = ((scrolled.coerceIn(0f, 1f) - 0.5f) * 2f).coerceIn(0f, 1f)
+
+/** Large title: gone by the middle of the collapse. */
+fun largeTitleAlpha(scrolled: Float): Float = (1f - scrolled.coerceIn(0f, 1f) * 2f).coerceIn(0f, 1f)
+
+/**
+ * Page scaffold for 0.9.1: [content] is recorded as this page's backdrop (it fades out under the top bar
+ * and, on dock tabs, under the dock); [topBar] and [overlay] (composer, sheets, buttons) float above it
+ * and their glass samples the wallpaper and the page.
+ */
+@Composable
+fun HivePage(
+    modifier: Modifier = Modifier,
+    dockTab: Boolean = false,
+    topFade: Dp = HiveSpace.pageTop - 8.dp,
+    topBar: @Composable BoxScope.() -> Unit = {},
+    overlay: @Composable BoxScope.() -> Unit = {},
+    content: @Composable BoxScope.() -> Unit
+) {
+    app.opengrok.liquid.GlassBox(
+        modifier = modifier.fillMaxSize(),
+        content = {
+            Box(
+                Modifier.fillMaxSize().scrollEdgeFade(top = topFade, bottom = if (dockTab) HiveSpace.dockFade else 0.dp),
+                content = content
+            )
+        },
+        overlay = {
+            Box(Modifier.fillMaxWidth().align(Alignment.TopCenter)) { topBar() }
+            overlay()
+        }
+    )
+}
+
 /** The large page title shown at the top of a scrolling page (collapses into [HiveTopBar]). */
 @Composable
-fun HiveLargeTitle(text: String, subtitle: String = "", modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = HiveSpace.margin).padding(top = 4.dp, bottom = 12.dp)) {
+fun HiveLargeTitle(text: String, subtitle: String = "", modifier: Modifier = Modifier, collapsed: Float = 0f) {
+    Column(
+        modifier.fillMaxWidth().graphicsLayer { alpha = largeTitleAlpha(collapsed) }
+            .padding(horizontal = HiveSpace.margin).padding(top = 4.dp, bottom = 12.dp)
+    ) {
         Text(text, style = HiveType.display)
         if (subtitle.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -254,7 +302,7 @@ fun HiveLargeTitle(text: String, subtitle: String = "", modifier: Modifier = Mod
 /** 48dp icon button without a container (sits on glass or on the page). */
 @Composable
 fun HiveIconButton(icon: ImageVector, desc: String?, tint: Color = HiveColors.ink, badge: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.size(HiveSpace.touch).clip(CircleShape).hivePress(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(HiveSpace.touch).clip(CircleShape).glassPress(swell = 0.06f, motion = { GlassStyle.motionEnabled }).hivePress(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, tint = tint, modifier = Modifier.size(22.dp))
         if (badge) Box(Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 11.dp).size(8.dp).clip(CircleShape).background(HiveColors.danger))
     }
@@ -365,6 +413,7 @@ fun HiveButton(
         modifier.heightIn(min = if (compact) 36.dp else HiveSpace.touch)
             .clip(RoundedCornerShape(HiveSpace.radiusPill))
             .background(if (enabled) bg else HiveColors.surfaceHigh)
+            .glassPress(enabled = enabled, motion = { GlassStyle.motionEnabled })
             .hivePress(enabled = enabled, onClick = onClick)
             .padding(horizontal = if (compact) 14.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -386,6 +435,7 @@ fun HiveChipPill(text: String, selected: Boolean, modifier: Modifier = Modifier,
             .clip(RoundedCornerShape(HiveSpace.radiusPill))
             .background(if (selected) HiveColors.accentSoft else HiveColors.surface)
             .border(1.dp, if (selected) HiveColors.accent.copy(alpha = 0.55f) else HiveColors.hairline, RoundedCornerShape(HiveSpace.radiusPill))
+            .glassPress(swell = 0.05f, motion = { GlassStyle.motionEnabled })
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -406,6 +456,7 @@ fun HiveSegmented(options: List<String>, selected: Int, modifier: Modifier = Mod
                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(HiveSpace.radiusPill))
                     .background(if (sel) HiveColors.surface else Color.Transparent)
                     .then(if (sel) Modifier.border(1.dp, HiveColors.hairline, RoundedCornerShape(HiveSpace.radiusPill)) else Modifier)
+                    .glassPress(swell = 0.03f, motion = { GlassStyle.motionEnabled })
                     .clickable { onSelect(i) },
                 contentAlignment = Alignment.Center
             ) {
@@ -501,3 +552,13 @@ fun HiveEmptyState(line: String, modifier: Modifier = Modifier, action: String? 
         }
     }
 }
+
+/** v0.9.1: one slider look everywhere: accent fill, quiet track, a white bead thumb. */
+@Composable
+fun hiveSliderColors(): androidx.compose.material3.SliderColors = androidx.compose.material3.SliderDefaults.colors(
+    thumbColor = if (HiveTheme.isDark) Color(0xFFF7F4EE) else Color.White,
+    activeTrackColor = HiveColors.accent,
+    inactiveTrackColor = HiveColors.ink3.copy(alpha = 0.28f),
+    activeTickColor = HiveColors.onAccent.copy(alpha = 0.35f),
+    inactiveTickColor = HiveColors.ink3.copy(alpha = 0.45f)
+)

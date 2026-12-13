@@ -88,8 +88,8 @@ private val dockTabs = listOf(
 )
 
 /**
- * The floating glass dock. The selection is the liquid droplet from [LiquidSegmented] (stretches
- * in flight, swells on press, refracts the backdrop on the Highest tier), tinted with the accent.
+ * The floating glass dock (0.9.1: [LiquidDock]). Tap or drag; the droplet follows the finger, swells
+ * into a clear lens over the page while touched and settles into the chosen tab.
  * Badges: approvals waiting on 任务, a pending skill update on 我的蜂巢.
  */
 @Composable
@@ -101,16 +101,14 @@ fun HiveDock(store: Store, current: Screen, onSelect: (Screen) -> Unit) {
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        LiquidSegmented(
-            options = dockTabs.map { it.label },
+        LiquidDock(
+            count = dockTabs.size,
             selected = idx,
             onSelect = { i -> onSelect(dockTabs[i].screen) },
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-            height = 64.dp,
-            itemPadding = 2.dp,
-            floating = true,
-            accentDrop = true,
-            itemContent = { i, highlighted ->
+            height = HiveSpace.dockHeight,
+            labels = dockTabs.map { it.label },
+            item = { i, highlighted ->
                 val t = dockTabs[i]
                 val tint = if (highlighted) HiveColors.accentInk else HiveColors.ink2
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -151,7 +149,7 @@ fun HiveBottomSheet(visible: Boolean, title: String, onDismiss: () -> Unit, cont
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 640.dp)
                     .clip(RoundedCornerShape(topStart = HiveSpace.radiusSheet, topEnd = HiveSpace.radiusSheet))
-                    .floatingGlass(thickness = ImmersiveThickness.ULTRA_THICK, radius = HiveSpace.radiusSheet)
+                    .floatingGlass(thickness = ImmersiveThickness.ULTRA_THICK, radius = HiveSpace.radiusSheet, lens = false)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                     .navigationBarsPadding()
             ) {
@@ -396,8 +394,8 @@ fun TaskCard(t: TaskItem, now: Long, onOpen: () -> Unit, onTakeOver: (() -> Unit
 
 // ------------------------------------------------------------------------------------ helpers
 
-private fun LazyListState.scrolledFraction(): Float =
-    if (firstVisibleItemIndex > 0) 1f else ((firstVisibleItemScrollOffset - 24f) / 72f).coerceIn(0f, 1f)
+internal fun LazyListState.scrolledFraction(): Float =
+    if (firstVisibleItemIndex > 0) 1f else (firstVisibleItemScrollOffset / 96f).coerceIn(0f, 1f)
 
 @Composable
 private fun DeckPage(
@@ -407,15 +405,17 @@ private fun DeckPage(
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
 ) {
     val f by remember(state) { derivedStateOf { state.scrolledFraction() } }
-    Box(Modifier.fillMaxSize()) {
+    HivePage(
+        dockTab = true,
+        topBar = { HiveTopBar(title, scrolled = f, actions = actions) }
+    ) {
         LazyColumn(
             state = state, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 52.dp, bottom = HiveSpace.dockClearance + 24.dp)
+            contentPadding = PaddingValues(top = HiveSpace.pageTop, bottom = HiveSpace.dockClearance + 24.dp)
         ) {
-            item { HiveLargeTitle(title) }
+            item { HiveLargeTitle(title, collapsed = f) }
             content()
         }
-        HiveTopBar(title, scrolled = f, actions = actions)
     }
 }
 
@@ -436,13 +436,24 @@ fun HomeScreen(store: Store, go: (Screen) -> Unit) {
     val results = recentResults(store, tasks)
     val today = remember { SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date()) }
 
-    Box(Modifier.fillMaxSize()) {
-        val f by remember(state) { derivedStateOf { state.scrolledFraction() } }
+    val f by remember(state) { derivedStateOf { state.scrolledFraction() } }
+    HivePage(
+        dockTab = true,
+        topBar = {
+            HiveTopBar("今天", scrolled = f) {
+                HiveIconButton(Ic.Search, "搜索", onClick = { go(Screen.Search) })
+                HiveIconButton(Ic.Add, "新建", onClick = { newSheet = true })
+            }
+        },
+        overlay = {
+            HomeSheets(store, targetSheet, { targetSheet = it }, target, { target = it }, newSheet, { newSheet = it }, go)
+        }
+    ) {
         LazyColumn(
             state = state, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 52.dp, bottom = HiveSpace.dockClearance + 24.dp)
+            contentPadding = PaddingValues(top = HiveSpace.pageTop, bottom = HiveSpace.dockClearance + 24.dp)
         ) {
-            item { HiveLargeTitle("今天", subtitle = today) }
+            item { HiveLargeTitle("今天", subtitle = today, collapsed = f) }
             item {
                 HomeComposerBar(
                     value = input, onValueChange = { input = it },
@@ -536,26 +547,29 @@ fun HomeScreen(store: Store, go: (Screen) -> Unit) {
                 }
             }
         }
-        HiveTopBar("今天", scrolled = f) {
-            HiveIconButton(Ic.Search, "搜索", onClick = { go(Screen.Search) })
-            HiveIconButton(Ic.Add, "新建", onClick = { newSheet = true })
-        }
-        HiveBottomSheet(visible = targetSheet, title = "交给谁", onDismiss = { targetSheet = false }) {
+    }
+}
+
+@Composable
+private fun HomeSheets(
+    store: Store, targetSheet: Boolean, setTargetSheet: (Boolean) -> Unit, target: String?, setTarget: (String?) -> Unit,
+    newSheet: Boolean, setNewSheet: (Boolean) -> Unit, go: (Screen) -> Unit
+) {
+        HiveBottomSheet(visible = targetSheet, title = "交给谁", onDismiss = { setTargetSheet(false) }) {
             val list = shareTargets(store)
-            if (list.isEmpty()) HiveEmptyState("还没有 Bot", action = "新建 Bot", onAction = { targetSheet = false; go(Screen.EditBot(null)) })
+            if (list.isEmpty()) HiveEmptyState("还没有 Bot", action = "新建 Bot", onAction = { setTargetSheet(false); go(Screen.EditBot(null)) })
             list.forEach { (id, name, sub) ->
                 HiveListRow(
                     title = name, subtitle = sub,
                     leading = { Avatar(id, 36.dp, group = id.startsWith("group:")) },
                     trailing = { if (id == target) Icon(Ic.Check, null, tint = HiveColors.accentInk, modifier = Modifier.size(20.dp)) },
                     chevron = false,
-                    onClick = { target = id; targetSheet = false }
+                    onClick = { setTarget(id); setTargetSheet(false) }
                 )
             }
             Spacer(Modifier.height(8.dp))
         }
-        NewChatSheet(store, visible = newSheet, onDismiss = { newSheet = false }, go = go)
-    }
+    NewChatSheet(store, visible = newSheet, onDismiss = { setNewSheet(false) }, go = go)
 }
 
 private fun defaultTarget(store: Store): String? {

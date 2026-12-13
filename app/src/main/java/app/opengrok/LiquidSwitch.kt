@@ -72,7 +72,7 @@ fun LiquidSwitch(
     val pos = remember { Animatable(if (checked) 1f else 0f) }
 
     LaunchedEffect(checked) {
-        if (!tier.motion) {
+        if (!GlassStyle.motionEnabled) {
             pos.snapTo(if (checked) 1f else 0f)
         } else if (tier.shader) {
             pos.animateTo(if (checked) 1f else 0f, spring(
@@ -104,14 +104,14 @@ fun LiquidSwitch(
     var pressT by remember { mutableFloatStateOf(0f) }
     var dragStartPos by remember { mutableFloatStateOf(0f) }
     val lift = animateFloatAsState(
-        targetValue = if (dragging && tier.shader) 1f else 0f,
+        targetValue = if (dragging && GlassStyle.motionEnabled) 1f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "knob-lift"
     )
     // Press light: knob brightens from inside on touch down.
     val pressGlow = remember { Animatable(0f) }
     LaunchedEffect(dragging) {
-        if (dragging && tier.shader) pressGlow.animateTo(1f, tween(140))
+        if (dragging && tier.glassLayers) pressGlow.animateTo(1f, tween(140))
         else pressGlow.animateTo(0f, tween(200))
     }
 

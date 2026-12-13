@@ -55,7 +55,7 @@ fun ModelArenaScreen(store: Store, go: (Screen) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Bg)
+            // v0.9.1: no opaque page fill, the wallpaper shows through
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {

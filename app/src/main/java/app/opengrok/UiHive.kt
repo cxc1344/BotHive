@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -948,7 +947,8 @@ private fun ReplayPane(steps: List<ActivityItem>, index: Int, onIndex: (Int) -> 
                 value = index.toFloat(),
                 onValueChange = { onIndex(it.toInt().coerceIn(0, steps.lastIndex)) },
                 valueRange = 0f..steps.lastIndex.toFloat(),
-                steps = (steps.size - 2).coerceAtLeast(0)
+                steps = (steps.size - 2).coerceAtLeast(0),
+                colors = hiveSliderColors()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("上一步", filled = false, modifier = Modifier.weight(1f)) { onIndex((index - 1).coerceAtLeast(0)) }

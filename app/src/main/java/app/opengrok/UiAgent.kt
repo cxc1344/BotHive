@@ -174,11 +174,83 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
             }
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    HivePage(
+        topBar = {
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            HiveTopBar(
+                title = store.title(AGENT_ID), scrolled = headerBlurFraction, onBack = LocalHiveBack.current,
+                alwaysShowTitle = true
+            ) {
+                HiveIconButton(Ic.Add, "新对话", tint = if (!busy && msgs.isNotEmpty()) HiveColors.ink else HiveColors.ink3, onClick = { if (!busy && msgs.isNotEmpty()) store.newAgentSession() })
+                HiveIconButton(Ic.Tune, "Agent 设置", onClick = { go(Screen.AgentSettings) })
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    HiveIconButton(Ic.Menu, "更多", onClick = { more = true })
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = HiveColors.surface) {
+                        DropdownMenuItem(text = { Text("沙盒文件柜") }, leadingIcon = { Icon(Ic.Artifacts, null) }, onClick = { more = false; showAgentFiles = true })
+                        DropdownMenuItem(text = { Text("记忆大脑") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; showAgentMemory = true })
+                    }
+                }
+            }
+            // v0.7.0: live phone-control progress (phone_task steps / screen actions) with Bix.
+            if (AgentProgress.active.value) {
+                val stuck = AgentProgress.stuck.value
+                val step = AgentProgress.step.intValue
+                val max = AgentProgress.maxSteps.intValue
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    BixTip(
+                        (if (stuck) "好像卡住了 · " else "正在操作手机 · ") +
+                            (if (max > 0) "第 $step/$max 步" else "") +
+                            AgentProgress.label.value.let { if (it.isBlank()) "" else " · $it" },
+                        if (stuck) BixAction.Dizzy else BixAction.Coding
+                    )
+                }
+            }
+            ApprovalCards(store, AGENT_ID)
+        }
+
+        },
+        overlay = {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !atBottom && msgs.isNotEmpty(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 94.dp),
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
+        ) {
+            Box(
+                Modifier.size(40.dp)
+                    .pressBounce {
+                        atBottom = true
+                        scrollScope.launch { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.lastIndex) }
+                    }
+                    .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 999.dp, fallbackBg = Card),
+                contentAlignment = Alignment.Center
+            ) { Icon(Ic.Down, "回到底部", tint = Fg, modifier = Modifier.size(20.dp)) }
+        }
+
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            AttachChips(staged) { staged.remove(it) }
+            ChatComposer(
+                value = input, onValueChange = { input = it },
+                hint = "吩咐 Agent 做点什么…", busy = busy,
+                canSend = (input.isNotBlank() || staged.isNotEmpty()) && agent != null,
+                onPickFiles = pickFiles,
+                onSend = {
+                    store.sendAgent(input.trim(), staged.toList())
+                    input = ""
+                    staged.clear()
+                },
+                onStop = { store.stopChat(AGENT_ID) }
+            )
+        }
+        SandboxFilesSheet(store = store, botId = AGENT_ID, visible = showAgentFiles, onDismiss = { showAgentFiles = false })
+        MemoryBrainSheet(store = store, botId = AGENT_ID, botName = agent.name, visible = showAgentMemory, onDismiss = { showAgentMemory = false })
+            }
+    ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().topScrollFade(104.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 118.dp, bottom = 96.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = HiveSpace.pageTop + 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(msgs, key = { it.id }) { m ->
@@ -231,90 +303,6 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
                 }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = !atBottom && msgs.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 94.dp),
-            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
-            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
-        ) {
-            Box(
-                Modifier.size(40.dp)
-                    .pressBounce {
-                        atBottom = true
-                        scrollScope.launch { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.lastIndex) }
-                    }
-                    .harmonyGlass(thickness = ImmersiveThickness.THIN, radius = 999.dp, fallbackBg = Card),
-                contentAlignment = Alignment.Center
-            ) { Icon(Ic.Down, "回到底部", tint = Fg, modifier = Modifier.size(20.dp)) }
-        }
-
-        Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .drawWithContent {
-                    if (!AppBackdrop.isCapturing && headerBlurFraction > 0.01f) {
-                        drawRect(Bg.copy(alpha = 0.94f * headerBlurFraction))
-                    }
-                    drawContent()
-                }
-        ) {
-            AppTopBar(store, "agent", go)
-            ChatSubHeader(AGENT_ID, false, store.title(AGENT_ID), store.subtitle(AGENT_ID)) {
-                Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                    IconButton(onClick = { showAgentFiles = true }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Artifacts, "沙盒文件柜", tint = Fg, modifier = Modifier.size(17.dp)) }
-                }
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                    IconButton(onClick = { showAgentMemory = true }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Info, "记忆大脑", tint = Fg, modifier = Modifier.size(17.dp)) }
-                }
-                Spacer(Modifier.width(6.dp))
-                HeaderPill("新对话", Ic.Add, enabled = !busy && msgs.isNotEmpty()) { store.newAgentSession() }
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(36.dp).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)) {
-                    IconButton(onClick = { go(Screen.AgentSettings) }, modifier = Modifier.fillMaxSize()) { Icon(Ic.Tune, null, tint = Fg, modifier = Modifier.size(18.dp)) }
-                }
-            }
-            // v0.7.0: live phone-control progress (phone_task steps / screen actions) with Bix.
-            if (AgentProgress.active.value) {
-                val stuck = AgentProgress.stuck.value
-                val step = AgentProgress.step.intValue
-                val max = AgentProgress.maxSteps.intValue
-                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    BixTip(
-                        (if (stuck) "好像卡住了 · " else "正在操作手机 · ") +
-                            (if (max > 0) "第 $step/$max 步" else "") +
-                            AgentProgress.label.value.let { if (it.isBlank()) "" else " · $it" },
-                        if (stuck) BixAction.Dizzy else BixAction.Coding
-                    )
-                }
-            }
-            ApprovalCards(store, AGENT_ID)
-        }
-
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .drawWithContent {
-                    if (!AppBackdrop.isCapturing) {
-                        // v0.9.0: no gradient scrim; the composer is a floating glass pill.
-                    }
-                    drawContent()
-                }
-        ) {
-            AttachChips(staged) { staged.remove(it) }
-            ChatComposer(
-                value = input, onValueChange = { input = it },
-                hint = "吩咐 Agent 做点什么…", busy = busy,
-                canSend = (input.isNotBlank() || staged.isNotEmpty()) && agent != null,
-                onPickFiles = pickFiles,
-                onSend = {
-                    store.sendAgent(input.trim(), staged.toList())
-                    input = ""
-                    staged.clear()
-                },
-                onStop = { store.stopChat(AGENT_ID) }
-            )
-        }
-        SandboxFilesSheet(store = store, botId = AGENT_ID, visible = showAgentFiles, onDismiss = { showAgentFiles = false })
-        MemoryBrainSheet(store = store, botId = AGENT_ID, botName = agent.name, visible = showAgentMemory, onDismiss = { showAgentMemory = false })
     }
 }
 

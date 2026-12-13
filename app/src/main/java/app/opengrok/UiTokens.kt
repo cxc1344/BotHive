@@ -148,7 +148,8 @@ fun ClaudeSheet(
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                     .floatingGlass(
                         thickness = ImmersiveThickness.ULTRA_THICK,
-                        radius = UiTokens.RadiusSheet
+                        radius = UiTokens.RadiusSheet,
+                        lens = false
                     )
             ) {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {

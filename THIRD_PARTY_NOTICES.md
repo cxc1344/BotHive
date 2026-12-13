@@ -73,3 +73,12 @@ Modern), used for code blocks, tool output and tables.
 Coverage note: the serif face carries Chinese, Latin and math symbols in one family, so mixed
 copy shares one weight and rhythm. Latin Modern Mono has no CJK glyphs; Chinese inside code
 blocks falls back to the platform font, which is acceptable because code is mostly ASCII.
+
+
+## Kyant Backdrop (AndroidLiquidGlass)
+
+Parts of the liquid glass rendering are adapted from Kyant's AndroidLiquidGlass ("Backdrop" library), licensed under the Apache License 2.0; see `licenses/Apache-2.0-Kyant-Backdrop.txt`.
+
+- Project: https://github.com/Kyant0/AndroidLiquidGlass
+- Revision used as reference: `28df770f7a7b4e5aec58b3a27e4e242c72739625`
+- Adapted (not copied verbatim): the rounded-rectangle SDF and its gradient, the circle-map edge refraction profile and the colour-dispersion idea (`app/src/main/java/app/opengrok/liquid/LiquidShaders.kt`), and the approach of recording content into a graphics layer that glass above it samples (`liquid/LiquidBackdrop.kt`). Modifications: merged into one AGSL pass with magnification, 3-tap dispersion, vibrancy, tint, rim light and press glow; single corner radius; Android 12 and Android 8–11 fallbacks. No library code or binaries are bundled.

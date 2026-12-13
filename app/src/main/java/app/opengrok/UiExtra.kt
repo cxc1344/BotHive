@@ -110,10 +110,12 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
     val headerBlurFraction by remember(scrollState) {
         derivedStateOf { ((scrollState.value - 8f) / 48f).coerceIn(0f, 1f) }
     }
-    Box(Modifier.fillMaxSize()) {
+    HivePage(
+        topBar = { HiveTopBar("设置", scrolled = headerBlurFraction, onBack = LocalHiveBack.current, alwaysShowTitle = true) }
+    ) {
         Column(
             Modifier.fillMaxSize().verticalScroll(scrollState)
-                .padding(start = 20.dp, end = 20.dp, top = 60.dp, bottom = 28.dp),
+                .padding(start = 20.dp, end = 20.dp, top = HiveSpace.pageTop, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             store.persistenceError.value?.let {
@@ -129,6 +131,7 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
             Text("外观", style = HiveType.headline)
             GlassTierCard()
             ThemeColorCard()
+            WallpaperCard()
             run {
                 val ctx = LocalContext.current
                 Row(
@@ -260,10 +263,9 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("BotHive 0.9.0", style = HiveType.micro)
+            Text("BotHive 0.9.1「水珠」 · 玻璃：" + app.opengrok.liquid.LiquidTiers.label(LiquidGlassTier.current), style = HiveType.micro)
             Spacer(Modifier.height(16.dp))
         }
-        HiveTopBar("设置", scrolled = headerBlurFraction, onBack = LocalHiveBack.current, alwaysShowTitle = true, modifier = Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -329,11 +331,7 @@ fun GlassTierCard() {
                 onValueChangeFinished = { GlassStyle.setIntensity(context, GlassStyle.intensity.floatValue, persist = true) },
                 valueRange = 0f..1f,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = ThemeAccent,
-                    activeTrackColor = ThemeAccent,
-                    inactiveTrackColor = HiveColors.surfaceHigh
-                )
+                colors = hiveSliderColors()
             )
             Text("通透", color = Sub, fontSize = 11.sp)
         }
@@ -482,10 +480,7 @@ fun ThemeColorCard() {
                     value = customHue, onValueChange = { customHue = it },
                     valueRange = 0f..360f, steps = 360,
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        thumbColor = ThemeAccent,
-                        activeTrackColor = ThemeAccent, inactiveTrackColor = Line
-                    )
+                    colors = hiveSliderColors()
                 )
             }
             // Saturation slider (0-1)
@@ -496,10 +491,7 @@ fun ThemeColorCard() {
                     value = customSat, onValueChange = { customSat = it },
                     valueRange = 0f..1f, steps = 100,
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        thumbColor = ThemeAccent,
-                        activeTrackColor = ThemeAccent, inactiveTrackColor = Line
-                    )
+                    colors = hiveSliderColors()
                 )
             }
             // Value/Brightness slider (0-1)
@@ -510,10 +502,7 @@ fun ThemeColorCard() {
                     value = customVal, onValueChange = { customVal = it },
                     valueRange = 0f..1f, steps = 100,
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        thumbColor = ThemeAccent,
-                        activeTrackColor = ThemeAccent, inactiveTrackColor = Line
-                    )
+                    colors = hiveSliderColors()
                 )
             }
         }

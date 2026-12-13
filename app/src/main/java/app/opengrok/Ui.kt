@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import app.opengrok.liquid.liquidSource
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -221,87 +222,32 @@ fun App(store: Store) {
             LocalHiveBack provides { screen = parentOf(screen) },
             androidx.compose.material3.LocalTextStyle provides HiveType.body
         ) {
-            val glassTier = GlassStyle.tier.value
-            // v0.7.0 (F21): the GPU readback only runs while the activity is resumed.
-            val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
-            var resumed by remember { mutableStateOf(true) }
-            DisposableEffect(lifecycleOwner) {
-                val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
-                    when (ev) {
-                        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> resumed = true
-                        androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> resumed = false
-                        else -> {}
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(obs)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-            }
-            val enableLiveCapture = glassTier.shader && BackdropLens.supported() && resumed && !GlassStyle.capped
-            val captureLayer = rememberGraphicsLayer()
-
-            // Async GPU readback loop: idle when static (dirtySeq unchanged), ~20 fps otherwise.
-            LaunchedEffect(enableLiveCapture) {
-                if (!enableLiveCapture) {
-                    AppBackdrop.clearLiveFrame()
-                    return@LaunchedEffect
-                }
-                var lastSeq = -1L
-                while (isActive) {
-                    val seq = AppBackdrop.dirtySeq
-                    val rw = AppBackdrop.width
-                    val rh = AppBackdrop.height
-                    if (seq != lastSeq && rw > 0 && rh > 0) {
-                        lastSeq = seq
-                        val bmp = runCatching { captureLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
-                        if (bmp != null) AppBackdrop.publishLiveFrame(bmp, rw, rh)
-                        delay(50L)
-                    } else {
-                        delay(48L)
-                    }
-                }
-            }
-
             val onTab = screen in DOCK_TABS
-            Box(Modifier.fillMaxSize().background(Bg)) {
-                // Optical backdrop for the GPU lens (Highest tier). v0.9.0: a flat matte canvas —
-                // no softbox pools, rings or honeycomb behind the content any more.
-                Box(
-                    Modifier.fillMaxSize().drawWithContent {
-                        val rootW = size.width.toInt()
-                        val rootH = size.height.toInt()
-                        if (enableLiveCapture && rootW > 0 && rootH > 0) {
-                            val s = (AppBackdrop.CAPTURE_SCALE * 0.66f).coerceAtLeast(0.25f)
-                            val capW = (rootW * s).toInt().coerceAtLeast(1)
-                            val capH = (rootH * s).toInt().coerceAtLeast(1)
-                            AppBackdrop.isCapturing = true
-                            try {
-                                captureLayer.record(size = IntSize(capW, capH)) {
-                                    scale(scaleX = s, scaleY = s, pivot = Offset.Zero) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }
-                            } finally {
-                                AppBackdrop.isCapturing = false
+            // v0.9.1「水珠」: the wallpaper is its own backdrop; pages (ScreenHost) sample only it, and each
+            // page adds its own content for its top bar / composer. The whole app content is the root
+            // backdrop that the dock (in the overlay) samples. No frame capture, no read-back.
+            val wallBackdrop = app.opengrok.liquid.rememberLiquidBackdrop()
+            app.opengrok.liquid.GlassBox(
+                modifier = Modifier.fillMaxSize().background(Bg),
+                replaceChain = true,
+                content = {
+                    HiveWallpaperLayer(Modifier.fillMaxSize().liquidSource(wallBackdrop))
+                    CompositionLocalProvider(app.opengrok.liquid.LocalGlassBackdrops provides listOf(wallBackdrop)) {
+                        Box(
+                            Modifier.fillMaxSize().systemBarsPadding().imePadding().graphicsLayer {
+                                val p = if (GlassStyle.motionEnabled) backProgress else 0f
+                                val sc = 1f - 0.06f * p
+                                scaleX = sc
+                                scaleY = sc
+                                translationX = (if (backFromLeft) 1f else -1f) * size.width * 0.05f * p
+                                alpha = 1f - 0.12f * p
                             }
-                            AppBackdrop.markContentDirty(rootW, rootH)
+                        ) {
+                            ScreenHost(screen, store, nav)
                         }
-                        this@drawWithContent.drawContent()
                     }
-                ) {
-                    Box(Modifier.fillMaxSize().background(Bg))
                 }
-                Box(
-                    Modifier.fillMaxSize().systemBarsPadding().imePadding().graphicsLayer {
-                        val p = if (GlassStyle.motionEnabled) backProgress else 0f
-                        val sc = 1f - 0.06f * p
-                        scaleX = sc
-                        scaleY = sc
-                        translationX = (if (backFromLeft) 1f else -1f) * size.width * 0.05f * p
-                        alpha = 1f - 0.12f * p
-                    }
-                ) {
-                    ScreenHost(screen, store, nav)
-                }
+            ) {
                 // The floating glass dock: only on the four top-level tabs, hidden while typing.
                 val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
                 androidx.compose.animation.AnimatedVisibility(
@@ -489,14 +435,97 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             }
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    HivePage(
+        topBar = {
+        // v0.9.0: top bar — back, title, three actions; its glass appears only once content scrolls under it.
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            HiveTopBar(
+                title = store.title(id), scrolled = headerBlurFraction, onBack = LocalHiveBack.current,
+                alwaysShowTitle = true
+            ) {
+                if (isBot) {
+                    HiveIconButton(Ic.Tune, "切换模型", onClick = { showModelSheet = true })
+                    var more by remember { mutableStateOf(false) }
+                    Box {
+                        HiveIconButton(Ic.Menu, "更多", onClick = { more = true })
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = HiveColors.surface) {
+                            DropdownMenuItem(text = { Text("沙盒文件柜") }, leadingIcon = { Icon(Ic.Artifacts, null) }, onClick = { more = false; showFilesSheet = true })
+                            DropdownMenuItem(text = { Text("记忆大脑") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; showMemorySheet = true })
+                            DropdownMenuItem(text = { Text("编辑 Bot") }, leadingIcon = { Icon(Ic.Edit, null) }, onClick = { more = false; go(Screen.EditBot(id.removePrefix("bot:"))) })
+                        }
+                    }
+                } else if (id.startsWith("group:")) {
+                    HiveIconButton(Ic.Group, "蜂巢指挥台", onClick = { go(Screen.BotHub) })
+                }
+                ExportButton(store, id)
+            }
+            ApprovalCards(store, id)
+        }
+
+        },
+        overlay = {
+        // v0.6.4: Floating Liquid Glass scroll-to-bottom button when scrolled up in a long chat.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !atBottom && msgs.isNotEmpty(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (readOnly) 24.dp else 94.dp),
+            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
+            exit = fadeOut(tween(150))
+        ) {
+            Box(
+                Modifier.size(40.dp)
+                    .pressBounce {
+                        atBottom = true
+                        scrollScope.launch { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.lastIndex) }
+                    }
+                    .floatingGlass(thickness = ImmersiveThickness.THICK, radius = 999.dp),
+                contentAlignment = Alignment.Center
+            ) { Icon(Ic.Down, "回到底部", tint = Fg, modifier = Modifier.size(20.dp)) }
+        }
+
+        if (!readOnly) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                AttachChips(staged) { staged.remove(it) }
+                ChatComposer(
+                    value = input,
+                    onValueChange = { input = it },
+                    hint = if (isManager && projectMode) "下达任务,总经理先出分工方案…" else "发消息…",
+                    busy = busy,
+                    canSend = input.isNotBlank() || staged.isNotEmpty(),
+                    onPickFiles = pickFiles,
+                    extraChip = {
+                        if (isManager) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(UiTokens.RadiusChip))
+                                    .background(if (projectMode) ThemeAccent.copy(alpha = 0.18f) else PILL)
+                                    .clickable { projectMode = !projectMode }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    if (projectMode) "立项模式" else "普通对话",
+                                    color = if (projectMode) ThemeAccent else Sub, fontSize = 13.sp
+                                )
+                            }
+                        }
+                    },
+                    onSend = {
+                        if (isManager && projectMode && staged.isEmpty()) store.startProject(id, input.trim())
+                        else store.send(id, input.trim(), staged.toList())
+                        input = ""
+                        staged.clear()
+                    },
+                    onStop = { store.stopChat(id) }
+                )
+            }
+        }
+            }
+    ) {
         LazyColumn(
             state = listState,
             // v0.7.0 (iOS 27.3-style scroll edge): text fades out softly under the floating top bar.
-            modifier = Modifier.fillMaxSize().topScrollFade(104.dp),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = HiveSpace.margin, end = HiveSpace.margin,
-                top = 64.dp,
+                top = HiveSpace.pageTop + 4.dp,
                 bottom = if (readOnly) 24.dp else 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -548,84 +577,6 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                         }
                     }
                 }
-            }
-        }
-        // v0.6.4: Floating Liquid Glass scroll-to-bottom button when scrolled up in a long chat.
-        androidx.compose.animation.AnimatedVisibility(
-            visible = !atBottom && msgs.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (readOnly) 24.dp else 94.dp),
-            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
-            exit = fadeOut(tween(150))
-        ) {
-            Box(
-                Modifier.size(40.dp)
-                    .pressBounce {
-                        atBottom = true
-                        scrollScope.launch { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.lastIndex) }
-                    }
-                    .floatingGlass(thickness = ImmersiveThickness.THICK, radius = 999.dp),
-                contentAlignment = Alignment.Center
-            ) { Icon(Ic.Down, "回到底部", tint = Fg, modifier = Modifier.size(20.dp)) }
-        }
-
-        // v0.9.0: top bar — back, title, three actions; its glass appears only once content scrolls under it.
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-            HiveTopBar(
-                title = store.title(id), scrolled = headerBlurFraction, onBack = LocalHiveBack.current,
-                alwaysShowTitle = true
-            ) {
-                if (isBot) {
-                    HiveIconButton(Ic.Tune, "切换模型", onClick = { showModelSheet = true })
-                    var more by remember { mutableStateOf(false) }
-                    Box {
-                        HiveIconButton(Ic.Menu, "更多", onClick = { more = true })
-                        DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = HiveColors.surface) {
-                            DropdownMenuItem(text = { Text("沙盒文件柜") }, leadingIcon = { Icon(Ic.Artifacts, null) }, onClick = { more = false; showFilesSheet = true })
-                            DropdownMenuItem(text = { Text("记忆大脑") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; showMemorySheet = true })
-                            DropdownMenuItem(text = { Text("编辑 Bot") }, leadingIcon = { Icon(Ic.Edit, null) }, onClick = { more = false; go(Screen.EditBot(id.removePrefix("bot:"))) })
-                        }
-                    }
-                } else if (id.startsWith("group:")) {
-                    HiveIconButton(Ic.Group, "蜂巢指挥台", onClick = { go(Screen.BotHub) })
-                }
-                ExportButton(store, id)
-            }
-            ApprovalCards(store, id)
-        }
-
-        if (!readOnly) {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                AttachChips(staged) { staged.remove(it) }
-                ChatComposer(
-                    value = input,
-                    onValueChange = { input = it },
-                    hint = if (isManager && projectMode) "下达任务,总经理先出分工方案…" else "发消息…",
-                    busy = busy,
-                    canSend = input.isNotBlank() || staged.isNotEmpty(),
-                    onPickFiles = pickFiles,
-                    extraChip = {
-                        if (isManager) {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(UiTokens.RadiusChip))
-                                    .background(if (projectMode) ThemeAccent.copy(alpha = 0.18f) else PILL)
-                                    .clickable { projectMode = !projectMode }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    if (projectMode) "立项模式" else "普通对话",
-                                    color = if (projectMode) ThemeAccent else Sub, fontSize = 13.sp
-                                )
-                            }
-                        }
-                    },
-                    onSend = {
-                        if (isManager && projectMode && staged.isEmpty()) store.startProject(id, input.trim())
-                        else store.send(id, input.trim(), staged.toList())
-                        input = ""
-                        staged.clear()
-                    },
-                    onStop = { store.stopChat(id) }
-                )
             }
         }
     }

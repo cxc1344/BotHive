@@ -148,7 +148,7 @@ private fun DrawScope.drawLiquidDrop(
     accentDrop: Boolean = false,
     matteColor: Color? = null
 ) {
-    if (AppBackdrop.isCapturing || alpha <= 0.01f || r <= l) return
+    if (alpha <= 0.01f || r <= l) return
     val stretch = if (baseW > 1f) ((r - l) / baseW - 1f).coerceIn(0f, 0.9f) else 0f
     val squash = if (liquid) 1f - 0.12f * stretch else 1f
     val swell = press * 2.6.dp.toPx()
@@ -158,52 +158,8 @@ private fun DrawScope.drawLiquidDrop(
     val w = (r - l) + swell * 1.7f
     val cr = CornerRadius(h / 2f, h / 2f)
 
-    var drewRealLens = false
-    if (liquid && dropShader != null && dropBrush != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-        @Suppress("UNUSED_VARIABLE")
-        val tick = AppBackdrop.frameTick.intValue
-        val frame = AppBackdrop.currentFrame()
-        if (frame != null && !frame.bitmap.isRecycled) {
-            val padPx = 3.dp.toPx()
-            val dropTopLeft = trackTopLeft + Offset(padPx + x, padPx + top)
-            val ok = runCatching {
-                val radiusPx = h * 0.5f
-                val t = ImmersiveThickness.THIN
-                dropShader.setFloatUniform("uSize", w, h)
-                dropShader.setFloatUniform("uRadius", radiusPx)
-                dropShader.setFloatUniform("uBackdropSize", frame.bitmap.width.toFloat(), frame.bitmap.height.toFloat())
-                dropShader.setFloatUniform("uBackdropScale", frame.scaleX, frame.scaleY)
-                dropShader.setFloatUniform("uSurfaceTopLeft", dropTopLeft.x, dropTopLeft.y)
-                dropShader.setFloatUniform("uZoom", 1.24f + press * 0.08f)
-                dropShader.setFloatUniform("uEdgePx", t.edgePx)
-                dropShader.setFloatUniform("uRefractPx", t.edgePx * 1.15f)
-                dropShader.setFloatUniform("uDispersionPx", t.dispersionPx * (0.65f + press * 0.30f + stretch * 0.35f))
-                dropShader.setFloatUniform("uBlurRadius", 0.5f)
-                dropShader.setFloatUniform("uVeil", 0.015f)
-                dropShader.setFloatUniform("uTintR", 255f)
-                dropShader.setFloatUniform("uTintG", 255f)
-                dropShader.setFloatUniform("uTintB", 255f)
-                dropShader.setFloatUniform("uTintA", 0.03f)
-                dropShader.setFloatUniform("uLightX", -0.55f)
-                dropShader.setFloatUniform("uLightY", -0.85f)
-                dropShader.setFloatUniform("uSpec", t.specStrength * (1.05f + press * 0.65f))
-                dropShader.setFloatUniform("uGlowBoost", press)
-                dropShader.setFloatUniform("uIntensity", GlassStyle.effectiveIntensity)
-                dropShader.setFloatUniform("uTime", (System.nanoTime() / 1_000_000_000f) % 60f)
-                dropShader.setInputShader("uBackdrop", frame.shader)
-                true
-            }.onFailure { BackdropLens.logShaderFailureOnce("drop-uniforms", it) }.getOrDefault(false)
-            if (ok) {
-                val path = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, h * 0.5f, h * 0.5f)) }
-                translate(left = x, top = top) {
-                    clipPath(path) {
-                        drawRect(dropBrush, topLeft = Offset.Zero, size = Size(w, h), alpha = alpha)
-                    }
-                }
-                drewRealLens = true
-            }
-        }
-    }
+    // v0.9.1: the frame-capture lens is gone; the dock droplet lives in LiquidDock.
+    val drewRealLens = false
 
     if (!drewRealLens && matteColor != null) {
         // v0.9.0: content segmented controls get a flat, opaque thumb.
@@ -411,14 +367,8 @@ fun LiquidSegmented(
 
     val accent = ThemeAccent
     var trackTopLeft by remember { mutableStateOf(Offset.Zero) }
-    val dropShader = remember(tier.shader) {
-        if (tier.shader && BackdropLens.supported()) {
-            runCatching { BackdropLens.newShader() }
-                .onFailure { BackdropLens.logShaderFailureOnce("drop-compile", it) }
-                .getOrNull()
-        } else null
-    }
-    val dropBrush = remember(dropShader) { dropShader?.let { ShaderBrush(it) } }
+    val dropShader: android.graphics.RuntimeShader? = null
+    val dropBrush: ShaderBrush? = null
     val trackMod = modifier.height(height)
         .onGloballyPositioned { trackTopLeft = it.localToRoot(Offset.Zero) }
         .then(

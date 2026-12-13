@@ -115,12 +115,21 @@ object BixFloatingIsland {
     private fun dp(ctx: Context, v: Float): Int = (v * ctx.resources.displayMetrics.density).roundToInt()
 
     private fun glassBg(ctx: Context, radiusDp: Float, bgColor: Int = 0xE6141720.toInt(), strokeColor: Int = 0x38FFFFFF): GradientDrawable =
-        GradientDrawable().apply {
+        // v0.9.1: a touch of glass: lighter at the top (sheen), the same dark material below, thin rim.
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(lighten(bgColor, 0.10f), bgColor, bgColor)
+        ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(ctx, radiusDp).toFloat()
-            setColor(bgColor)
             setStroke(dp(ctx, 1f).coerceAtLeast(1), strokeColor)
         }
+
+    private fun lighten(c: Int, f: Float): Int {
+        val a = c ushr 24
+        fun ch(v: Int) = (v + ((255 - v) * f)).roundToInt().coerceIn(0, 255)
+        return (a shl 24) or (ch((c shr 16) and 0xFF) shl 16) or (ch((c shr 8) and 0xFF) shl 8) or ch(c and 0xFF)
+    }
 
     private fun attachWindow(ctx: Context) {
         if (root != null) return

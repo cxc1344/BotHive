@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         AgentMode.init(this)
         PhoneModel.init(this)
         GlassStyle.init(this)
+        HiveWallpaper.init(this)
         // Restore the background keep-alive service whenever the app is opened.
         if (KeepAlive.isEnabled(this)) KeepAlive.start(this)
         if (WebhookServer.isEnabled(this) && !WebhookServer.running.value) WebhookServer.start(this, store)
