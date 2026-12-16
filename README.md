@@ -44,6 +44,8 @@
 
 **v0.6.5** 是 Bot 模式的专版：以前一堆版本都在喂 Agent，这版把 Bot 这边缺的课一次补齐。侧边栏多了「蜂巢指挥台」：6 套专家模板一键招聘（总经理、架构师、审计官、文案手、研究员、魔鬼代言人），一句话广播给多只 Bot 并行干活，名单里原地换模型、克隆、导入导出都有。每个 Bot 的长期记忆第一次能看了：「记忆大脑」里逐条查看、手动添加、单条删除，再也不是黑箱；沙盒文件柜能直接翻每个 Bot 的 Ubuntu 工作目录；主动汇报收件箱内置早报、巡检、定时提醒模板。聊天里 Bot 写出的 HTML / SVG 代码块会挂上实时预览卡，点开就能跑；输入框加了系统语音输入按钮，懒得打字直接说。同版还把虚拟屏悬浮窗从黄框框重做成钛黑液态玻璃：四档缩放、折叠成小药丸、任务结束闲置 22 秒自己关门；模型 API 撞上 429 会自动换 Key、撞上网关错误退避重试最多 5 次，不再动不动整轮报废。最后是每个 Bot 独立的模型能力设置：多模态视觉开关（关了就不发图）和五档思考程度（默认 / 关 / 低 / 中 / 高，OpenRouter 与 OpenAI 两种参数格式都适配）；节点不支持图片时会自动剥图降级纯文本重试，不再死在 404 上；模型返回的思考内容也会被收进思考块里展示。
 
+**v0.9.2「CLI 舱」** 把 Codex、Claude Code、Antigravity 装进手机：每个 CLI 都可以是一只 Agent，直接聊或由主 Agent 派活；CLI 与登录始终在本机运行，可选 InstaBox 云端只负责执行命令和存文件（隔离思路参考 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage)，MIT）。
+
 **v0.9.1「水珠」** 把玻璃做成了真的：底部 Dock 的选中项是一滴水，按下会鼓起来变成透镜、跟着手指拖动、松手弹进新的一格；顶栏是一条悬浮的玻璃胶囊，大小标题不再重叠；卡片和弹窗换成磨砂玻璃，透出一张淡淡的蜂窝壁纸（也可以换成相册里的图）。Android 13 起有完整的实时折射，Android 12 是实时磨砂，Android 8–11 用预先磨砂好的壁纸，省电不卡。
 
 **v0.9.0「瘦身」** 是一次减法：功能一个没删，但第一屏的入口从 27 个减到 6 个。底部换成一条悬浮玻璃 Dock，只有四格——**对话 · 任务 · 记忆 · 我的蜂巢**。首页叫「今天」：顶上一行输入框，下面是正在跑的任务、等你批准的事、最近的对话和成果；工单、工作流、接力流水线、例行任务和总经理项目合进同一个「任务」列表，每张任务卡写清谁在做、第几步、花了多少 token、跑了多久，随时「接管」。新加三个每天会用的入口：在任何 App 里「分享 → BotHive」直接发给某只 Bot（只填草稿，不自动发送）；下拉快捷开关一键进输入框并开始语音；以及「今天」首页本身。界面重做成一套设计系统：玻璃只留给悬浮层（Dock、滚动后的顶栏、输入框、弹层），内容面一律哑光、不透明；跟随系统深浅色；只有一个强调色。另外：每轮对话只完整加载挂在这只 Bot 身上的技能，其余技能只列名字、用到时再加载；Taste Engine 每天最多检查一次更新，有新版只在「我的蜂巢」亮个红点。
@@ -52,9 +54,9 @@
 
 ## 下载
 
-到 [Releases](https://github.com/cxc1344/BotHive/releases) 下载最新版 APK（当前 **v0.9.1**）。
+到 [Releases](https://github.com/cxc1344/BotHive/releases) 下载最新版 APK（当前 **v0.9.2**）。
 
-直达当前版 APK：[BotHive-v0.9.1.apk](https://github.com/cxc1344/BotHive/releases/download/v0.9.1/BotHive-v0.9.1.apk)
+直达当前版 APK：[BotHive-v0.9.2.apk](https://github.com/cxc1344/BotHive/releases/download/v0.9.2/BotHive-v0.9.2.apk)
 
 > 注意：自 v0.4.8 起正式版使用固定项目签名，后续版本可直接覆盖安装。之前装的是调试版的话，换到正式版仍需先卸载一次（建议先用对话页的导出功能把重要对话存为 Markdown）。应用显示名已统一为 **BotHive**；包名仍为 `app.opengrok`，可与同类应用并存。
 
@@ -133,6 +135,12 @@
 
 本仓库带 GitHub Actions：推送到 `main` 自动构建，产物在 Actions 的 artifact 或 Releases 中下载。
 本地构建：先运行 `bash tools/fetch_proot_android.sh` 下载并校验 PRoot 二进制，再用 Android Studio 构建，或运行 `gradle assembleDebug`（JDK 17、AGP 8.5.2、Gradle 8.9、compileSdk 35）。
+
+## 致谢
+
+- CLI 接入思路参考 DSH Go（AGPL-3.0），BotHive 为独立重写，未复制其代码。
+- 隔离设计参考 Claude Cage（MIT），未复制其代码。
+- 液态玻璃部分改编自 Kyant 的 AndroidLiquidGlass（Apache-2.0），见 THIRD_PARTY_NOTICES.md。
 
 ## 许可
 

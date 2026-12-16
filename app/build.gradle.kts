@@ -11,8 +11,8 @@ android {
         applicationId = "app.opengrok"
         minSdk = 26
         targetSdk = 35
-        versionCode = 91
-        versionName = "0.9.1"
+        versionCode = 92
+        versionName = "0.9.2"
     }
     // Fixed signing for CI builds: when KEYSTORE_FILE points at an existing file, builds are
     // signed with the project keystore (provided through CI secrets) so a new build installs
