@@ -12,6 +12,9 @@ class OgApp : Application() {
         runCatching { UsageLedger.init(this) }
         runCatching { Vault.init(this) }
         runCatching { ModelPrefs.init(this) }
+        // Recover task ownership before an opt-in cold-start inactivity sweep, even without an Activity.
+        runCatching { SuperAgent.init(this) }
+        runCatching { HivePipeline.init(this) }
         store = Store(this)
         // Local webhook trigger for routines (localhost only unless the user enabled LAN access).
         runCatching { if (WebhookServer.isEnabled(this)) WebhookServer.start(this, store) }

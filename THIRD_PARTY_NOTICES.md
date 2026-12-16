@@ -23,15 +23,42 @@ SHA-256 pins:
 
 The PRoot source is available from the upstream repository at the pinned revision. The release/build repository includes its own GPL-3.0 license for its build scripts; see https://github.com/ahmed-alnassif/proot/blob/main/LICENSE.
 
-## Ubuntu Base root filesystem
+## Ubuntu Base, Node.js and public trust roots
 
-Ubuntu Base is downloaded at first install, not embedded in this source bundle. The downloader tries the official Ubuntu cdimage server first and falls back to a public mirror (same path layout). The downloaded archive is checked against the SHA-256 listed in the release directory's SHA256SUMS file served **by the same host**; this detects corruption and truncated transfers but is not an authenticity guarantee against a malicious mirror or network intermediary (pinning the expected digests in the app is a possible future hardening). Ubuntu and its packages retain their own license notices inside each Bot's root filesystem.
+The APK ships the original, byte-identical Ubuntu Base 24.04.3 arm64 and amd64
+tarballs, not a BotHive-branded build of Ubuntu. Ubuntu is a trademark of Canonical;
+this independent application is not affiliated with or endorsed by Canonical.
+The only changes (adding Node, the trusted CA bundle, application scripts, user
+files and local configuration) are made in the user's private directory on the
+device after extraction. No distribution archive is modified or repacked.
+Legacy armhf uses the separate, pinned online Ubuntu download.
 
-The archive is unpacked by an in-app tar reader (`TarExtract.kt`, original code in this repository, no third-party tar library).
+- Ubuntu release and hashes: https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/
+- Trademark and redistribution policy: https://canonical.com/legal/intellectual-property-policy
+- All original notices, including /usr/share/doc/*/copyright, /usr/share/common-licenses
+  and /var/lib/dpkg/status, remain inside each image. For the installed architecture
+  they are also available directly inside the extracted Ubuntu environment.
+- See the APK's assets/bix-runtime/ubuntu-sources.json for the exact package names,
+  corresponding source versions and upstream source pages (including all binaries
+  built from each source). Also see https://archive.ubuntu.com/ubuntu/pool/ and
+  https://snapshot.ubuntu.com/. Distributors must provide access to corresponding
+  source and build scripts as required by each license; an upstream link is not
+  a substitute for the distributor's own obligations.
+- Node.js v24.24.0 (with npm and npx): https://nodejs.org/dist/v24.24.0/
+  Full licenses are inside the archives, including /opt/node/LICENSE and
+  /opt/node/lib/node_modules/npm/LICENSE after extraction. Node and bundled
+  libraries retain their individual copyrights and license terms.
+  Corresponding source: https://nodejs.org/dist/v24.24.0/node-v24.24.0.tar.gz
+- Unmodified public Mozilla trust roots converted by the curl project, 2026-12-03:
+  https://curl.se/ca/cacert-2026-12-03.pem and https://curl.se/docs/caextract.html .
+  The bundle header identifies the source and converter. Mozilla Public License 2.0:
+  https://www.mozilla.org/MPL/2.0/ and /usr/share/common-licenses/MPL-2.0 in the images.
 
-- Ubuntu release: `24.04.3` (ubuntu-base tarball)
-- Official index: https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/
-- Ubuntu project: https://ubuntu.com/
+The build and APK lock files (tools/bix-runtime.lock.json, assets/bix-runtime/runtime.json)
+list exact HTTPS URLs, byte lengths and SHA-256 digests. The .bhpkg extension only
+prevents Android asset processing; the files can be read as their original
+tar.gz or PEM formats. TarExtract.kt is an in-repository reader. Proprietary
+model CLIs, user accounts, API keys and third-party Claude Cage are not shipped.
 
 ## Shizuku
 

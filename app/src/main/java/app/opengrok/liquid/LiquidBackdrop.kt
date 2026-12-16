@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,6 +114,11 @@ fun Modifier.liquidSource(backdrop: LiquidBackdrop, drawToScreen: Boolean = true
     this
         .onGloballyPositioned { if (it.isAttached) backdrop.coords = it }
         .drawWithContent {
+            if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                // View.draw(Bitmap) and software windows cannot replay a RenderNode.
+                if (drawToScreen) drawContent()
+                return@drawWithContent
+            }
             if (!LiquidCaps.renderEffect && drawToScreen) {
                 // Nothing samples a live layer below Android 12: skip the extra recording.
                 drawContent()
@@ -194,6 +200,7 @@ class GlassRenderer(val layer: GraphicsLayer) {
      * @return false when the live path is unavailable (caller draws its fallback).
      */
     fun draw(scope: DrawScope, sources: List<Pair<GraphicsLayer, Offset>>, rect: Rect, radiusPx: Float, spec: GlassSpec, alpha: Float = 1f): Boolean {
+        if (!scope.drawContext.canvas.nativeCanvas.isHardwareAccelerated) return false
         if (!LiquidCaps.renderEffect || sources.isEmpty() || rect.width < 1f || rect.height < 1f) return false
         with(scope) {
             val blurPx = spec.blur.toPx()

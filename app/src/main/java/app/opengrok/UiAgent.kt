@@ -376,7 +376,7 @@ fun EditAgentScreen(store: Store, go: (Screen) -> Unit) {
                     } else {
                         Bot(AGENT_ID, name.trim(), prompt, baseUrl.trim(), key.trim(), model.trim(), false, allowHttp, "", skillSel.toList(), shellAppr)
                     }
-                    if (store.saveAgent(b)) {
+                    if (store.saveAgent(BixIdentity.keepSettings(old, b))) {
                         ModelPrefs.setMultimodal(ctxAgent, AGENT_ID, multimodal)
                         ModelPrefs.setReasoningEffort(ctxAgent, AGENT_ID, reasoningEffort)
                         go(Screen.AgentChat)
@@ -518,7 +518,7 @@ fun AgentForm(store: Store, onSaved: () -> Unit) {
             } else {
                 Bot(AGENT_ID, name.trim(), prompt, baseUrl.trim(), key.trim(), model.trim(), false, allowHttp, "", skillSel.toList(), shellAppr)
             }
-            if (store.saveAgent(b)) {
+            if (store.saveAgent(BixIdentity.keepSettings(old, b))) {
                 ModelPrefs.setMultimodal(ctxForm, AGENT_ID, multimodal)
                 ModelPrefs.setReasoningEffort(ctxForm, AGENT_ID, reasoningEffort)
                 onSaved()

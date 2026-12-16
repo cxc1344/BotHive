@@ -23,9 +23,9 @@ internal class LinuxSetupException(
 )
 
 /**
- * Downloads and unpacks an Ubuntu Base rootfs for each Bot, then executes commands through
+ * Unpacks an Ubuntu Base rootfs for each Bot, then executes commands through
  * the Android PRoot binary packaged in nativeLibraryDir by tools/fetch_proot_android.sh.
- * The compressed archive is cached once per device ABI; unpacked rootfs trees are per-Bot.
+ * 64-bit devices use the APK, legacy armhf uses a pinned network download; unpacked trees are per-Bot.
  */
 internal object LinuxRuntime {
     private const val UBUNTU_VERSION = "24.04.3"
@@ -40,7 +40,15 @@ internal object LinuxRuntime {
         "apt-get install -y -qq --no-install-recommends python3 nodejs git curl jq zip unzip ca-certificates ffmpeg && " +
         "echo PROVISION_OK && python3 --version && node --version"
 
-    /** Ubuntu cdimage first; a public mirror of cdimage as fallback. Checksums come from the same directory's SHA256SUMS. */
+    // Official https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS
+    // for UBUNTU_VERSION 24.04.3. Neither a mirror nor a cached stamp may choose its own digest.
+    private val officialDigests = mapOf(
+        "amd64" to "6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9",
+        "arm64" to "7b2dced6dd56ad5e4a813fa25c8de307b655fdabc6ea9213175a92c48dabb048",
+        "armhf" to "747909a2f81d816fc6252f076757fcf6bd75a55f848a1c049ee79c0e88c0b9a0"
+    )
+
+    /** Ubuntu cdimage first; an identical, pinned public mirror of cdimage as fallback. */
     private val MIRRORS = listOf(
         "cdimage.ubuntu.com" to "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release",
         "mirrors.tuna.tsinghua.edu.cn" to "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release"
@@ -212,29 +220,45 @@ internal object LinuxRuntime {
                 if (!p.exists() && !p.mkdirs()) throw IOException("无法创建 ${p.path}")
                 p
             }
+            val bundled = if (abi.ubuntu in listOf("arm64", "amd64")) BixRuntime.from(context, abi.ubuntu) else null
+            // Do not wipe an existing user's work or provider HOME after a torn legacy apt run.
+            val marker = File(rootfs, ".opengrok-rootfs")
+            if (marker.isFile && marker.readText().startsWith("Ubuntu")) {
+                step(6, "复查原有 Ubuntu 环境") { verifyLayout(rootfs) }
+                val pending = File(rootfs, ".opengrok-provision-pending")
+                if (pending.exists() && !pending.delete()) throw IOException("无法清理旧安装标记")
+                workspace.mkdirs()
+                return
+            }
             val staging = File(parent, ".$botId.installing")
             step(2, "准备目录") {
                 TarExtract.deleteTree(staging)
                 if (!staging.mkdirs()) throw IOException("无法创建临时目录 ${staging.path}")
             }
             try {
-                val archive = fetchArchive()
-                val result = step(5, "解压 Ubuntu") { TarExtract.extractTarGz(archive, staging) }
+                val result = if (bundled != null) {
+                    note("source", "apk")
+                    step(5, "核验并解压内置 Ubuntu") { bundled.extractUbuntu(staging) }
+                } else {
+                    val archive = fetchArchive()
+                    step(5, "解压 Ubuntu") { TarExtract.extractTarGz(archive, staging) }
+                }
                 note("extracted", result.summary())
                 step(6, "完整性检查") { verifyLayout(staging) }
+                if (bundled != null) step(7, "准备内置 Node.js 和证书") { bundled.installTools(staging, fresh = true) }
                 step(7, "安装 rootfs") {
                     File(staging, "root").mkdirs()
                     File(staging, "tmp").mkdirs()
                     File(staging, "workspace").mkdirs()
                     writeResolver(staging)
                     File(staging, ".opengrok-rootfs").writeText("Ubuntu $UBUNTU_VERSION\n")
-                    File(staging, ".opengrok-provision-pending").writeText("pending\n")
+                    if (bundled == null) File(staging, ".opengrok-provision-pending").writeText("pending\n")
                     TarExtract.deleteTree(rootfs)
                     if (!staging.renameTo(rootfs)) {
                         throw IOException("重命名失败 ${staging.path} → ${rootfs.path}")
                     }
                 }
-                step(8, "预装常用软件") { provision() }
+                if (bundled == null) step(8, "预装常用软件") { provision() }
                 workspace.mkdirs()
             } catch (e: Exception) {
                 try { TarExtract.deleteTree(staging) } catch (_: Exception) {}
@@ -273,31 +297,19 @@ internal object LinuxRuntime {
             }
         }
 
-        private fun verifyLayout(root: File) {
-            val problems = mutableListOf<String>()
-            val bash = TarExtract.resolveInGuest(root, "bin/bash")
-            if (bash == null || !bash.isFile) problems.add("bin/bash 在 rootfs 内解析不到")
-            else if (!bash.canExecute()) problems.add("bin/bash 没有可执行权限")
-            val apt = File(root, "usr/bin/apt")
-            if (!apt.isFile || apt.length() == 0L) problems.add("usr/bin/apt 缺失或为空")
-            val rel = File(root, "etc/os-release")
-            if (!rel.isFile) problems.add("etc/os-release 缺失")
-            else if (!rel.readText().contains("Ubuntu")) problems.add("etc/os-release 不是 Ubuntu")
-            val loader = TarExtract.resolveInGuest(root, "lib/${abi.loader}")
-            if (loader == null || !loader.isFile) problems.add("lib/${abi.loader} 在 rootfs 内解析不到")
-            if (problems.isNotEmpty()) throw IOException("rootfs 内容不完整: " + problems.joinToString("; "))
-        }
+        private fun verifyLayout(root: File) = BixRuntime.checkBase(root, abi.loader)
 
         /** Returns a verified archive: previously verified local copy first, then each mirror in turn. */
         private fun fetchArchive(): File {
             val name = "ubuntu-base-$UBUNTU_VERSION-base-${abi.ubuntu}.tar.gz"
             val cache = File(context.cacheDir, name)
             val okFile = File(context.cacheDir, "$name.sha256ok")
+            val pinned = officialDigests.getValue(abi.ubuntu)
 
             val local = step(3, "检查本地缓存") {
                 if (cache.isFile && okFile.isFile) {
                     val want = okFile.readText().trim()
-                    if (want.length == 64 && sha256(cache) == want) cache else null
+                    if (want == pinned && sha256(cache) == pinned) cache else null
                 } else null
             }
             if (local != null) {
@@ -312,6 +324,7 @@ internal object LinuxRuntime {
                 val part = File(context.cacheDir, "$name.part")
                 try {
                     val expected = tag("取 SHA256 校验文件") { fetchSha256For("$base/SHA256SUMS", name) }
+                    if (expected != pinned) throw IOException("Ubuntu Base 的 SHA256 与官方发布不符")
                     part.delete()
                     val bytes = tag("下载压缩包") { download(url, part) }
                     val actual = tag("计算 SHA256") { sha256(part) }

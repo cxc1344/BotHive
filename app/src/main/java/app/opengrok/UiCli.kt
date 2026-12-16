@@ -23,6 +23,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,9 +52,8 @@ import org.json.JSONObject
  * 模型 / 权限 / 自动化 / 指令 / 记忆 / 文件). CLI 与登录始终在本机运行，云端只负责执行命令和存文件.
  */
 
-internal fun openInBrowser(ctx: Context, url: String) {
-    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
+internal fun openInBrowser(ctx: Context, url: String): Boolean =
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
 private fun clipboardText(ctx: Context): String = runCatching {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -59,7 +61,7 @@ private fun clipboardText(ctx: Context): String = runCatching {
 }.getOrDefault("")
 
 @Composable
-private fun OnResume(block: () -> Unit) {
+internal fun OnResume(block: () -> Unit) {
     val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val cb by rememberUpdatedState(block)
     DisposableEffect(owner) {
@@ -181,145 +183,90 @@ fun CliHud(store: Store, go: (Screen) -> Unit) {
  * side by side.
  */
 @Composable
-fun AgentsScreen(store: Store, go: (Screen) -> Unit) {
-    var creating by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<String?>(null) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 840.dp
-        if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(320.dp).fillMaxHeight()) { AgentList(store, { creating = true }, go) { id -> selected = id } }
-                val sel = selected?.let { store.anyBot(it) }
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (sel != null && sel.isCli) DisclaimerGate(onDecline = { selected = null }) { AgentChatScreen(store, sel.id, go, embedded = true) }
-                    else HiveEmptyState("选一个 Agent 开始对话")
-                }
-                if (sel != null) Box(Modifier.width(360.dp).fillMaxHeight()) { AgentProfileScreen(store, sel.id, go, embedded = true) }
-            }
-        } else {
-            AgentList(store, { creating = true }, go) { id ->
-                val b = store.bot(id)
-                go(if (id == AGENT_ID) Screen.AgentChat else if (b != null) Screen.Chat("bot:$id") else Screen.Chat(id))
-            }
-        }
-    }
-    if (creating) CreateAgentDialog(store, onDismiss = { creating = false }) { id -> creating = false; go(Screen.Chat("bot:$id")) }
-}
-
-@Composable
-private fun AgentList(store: Store, onCreate: () -> Unit, go: (Screen) -> Unit, open: (String) -> Unit) {
-    val state = rememberLazyListState()
-    val f by remember(state) { derivedStateOf { state.scrolledFraction() } }
-    var plus by remember { mutableStateOf(false) }
-    HivePage(dockTab = true, topBar = {
-        HiveTopBar("Agent", scrolled = f, actions = {
-            HiveIconButton(Ic.Clock, "今天", onClick = { go(Screen.Today) })
-            HiveIconButton(Ic.Terminal, "CLI 舱", onClick = { go(Screen.CliHub) })
-            Box {
-                HiveIconButton(Ic.Add, "新建", onClick = { plus = true })
-                DropdownMenu(expanded = plus, onDismissRequest = { plus = false }, containerColor = HiveColors.surface) {
-                    DropdownMenuItem(text = { Text("创建 Agent") }, leadingIcon = { Icon(Ic.Add, null) }, onClick = { plus = false; onCreate() })
-                    DropdownMenuItem(text = { Text("创建群聊") }, leadingIcon = { Icon(Ic.Group, null) }, onClick = { plus = false; go(Screen.NewGroup) })
-                }
-            }
-        })
-    }) {
-        LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = HiveSpace.pageTop, bottom = HiveSpace.dockClearance + 24.dp)) {
-            item { HiveLargeTitle("Agent", "每个 Agent 一段对话；CLI 与登录始终在本机运行", collapsed = f) }
-            item { CliHud(store, go) }
-            item { HiveSectionHeader("Agent") }
-            item {
-                HiveGroup {
-                    store.agent.value?.let { m ->
-                        val mainSub = CliAgents.working[AGENT_ID]?.let { "工作中 · $it" }
-                            ?: if (m.isCli) CliParsers.engineLabel(m.engine) + (if (m.cliModel.isNotBlank()) " · ${m.cliModel}" else "") + " · 管理其他 Agent"
-                            else "BotHive · " + m.model.ifBlank { "还没选模型，点开资料设置" }
-                        HiveListRow(m.name, "主智能体 · $mainSub", leading = { Avatar(AGENT_ID, 40.dp) },
-                            trailing = { HiveStatusBadge("主", HiveTone.Accent) }, onClick = { open(AGENT_ID) })
-                    }
-                    store.bots.forEach { b ->
-                        HiveDivider(inset = 68.dp)
-                        val step = CliAgents.working[b.id]
-                        val sub = when {
-                            step != null -> "工作中 · $step"
-                            b.isCli -> CliParsers.engineLabel(b.engine) + (if (b.cliModel.isNotBlank()) " · ${b.cliModel}" else "") + if (b.computer == "cloud") " · 云端电脑" else " · 本机"
-                            else -> "BotHive · ${b.model}"
-                        }
-                        HiveListRow(b.name, sub, leading = { Avatar("bot:${b.id}", 40.dp) }, onClick = { open(b.id) })
-                    }
-                    if (store.bots.isEmpty()) {
-                        HiveDivider(inset = 68.dp)
-                        HiveListRow("创建第一个 Agent", "选 Codex / Claude Code / Antigravity 作引擎", leading = { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Ic.Add, null, tint = HiveColors.accentInk) } }, onClick = onCreate)
-                    }
-                }
-            }
-            if (store.groups.isNotEmpty()) {
-                item { HiveSectionHeader("群聊") }
-                item {
-                    HiveGroup {
-                        store.groups.forEachIndexed { i, g ->
-                            if (i > 0) HiveDivider(inset = 68.dp)
-                            val busy = g.memberIds.count { CliAgents.working.containsKey(it) }
-                            HiveListRow(g.name, "${g.memberIds.size} 位成员" + if (busy > 0) " · $busy 位在工作" else "", leading = { Avatar("group:${g.id}", 40.dp, group = true) }, onClick = { go(Screen.Chat("group:${g.id}")) })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+fun AgentsScreen(store: Store, go: (Screen) -> Unit) = BixHome(store, go)
 
 /** Create-agent flow: a name, then engine + computer (defaults: the last choice); the agent then asks what it should help with. */
 @Composable
 fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -> Unit) {
     val ctx = LocalContext.current
-    var step by remember { mutableIntStateOf(0) }
-    var name by remember { mutableStateOf("") }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var name by rememberSaveable { mutableStateOf("") }
     val prefs = remember { ctx.getSharedPreferences("cli_prefs", Context.MODE_PRIVATE) }
-    var engine by remember { mutableStateOf(prefs.getString("create.engine", "codex") ?: "codex") }
-    var computer by remember { mutableStateOf("local") }
-    var machine by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
     val custom = CliHub.backends.value.map { it.optString("id") }.filter { it.startsWith("acp:") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (step == 0) "创建 Agent" else "「$name」用什么、在哪儿运行") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val engines = EngineSwitch.CLI_ENGINES + custom
+    var engine by rememberSaveable {
+        mutableStateOf(prefs.getString("create.engine", null)?.takeIf { it in engines }
+            ?: store.bix?.engine?.takeIf { it in engines } ?: "codex")
+    }
+    var computer by rememberSaveable { mutableStateOf("local") }
+    var machine by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(18.dp),
+            contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                .background(HiveColors.surface).verticalScroll(rememberScrollState()).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(if (step == 0) "创建子 Bot" else "「$name」的工作区",
+                    style = HiveType.title2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (step == 0) {
-                    Field("名字", name, { name = it.take(40) })
-                    Text("创建后它会先问你希望它帮什么忙。", style = HiveType.caption)
+                    Text("名字由你决定，飞来的是哪只小 Bix，就看缘分了。", style = HiveType.caption)
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(HiveColors.bg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (row in LittleBix.variants.chunked(6)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                row.forEach { LittleBixFace(it, 34.dp) }
+                            }
+                        }
+                    }
+                    BasicTextField(value = name, onValueChange = { name = it.take(40); error = "" },
+                        textStyle = HiveType.body.copy(color = HiveColors.ink),
+                        singleLine = true, cursorBrush = SolidColor(HiveColors.accent),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                            .background(HiveColors.surfaceHigh).padding(horizontal = 16.dp, vertical = 14.dp),
+                        decorationBox = { input ->
+                            Box {
+                                if (name.isEmpty()) Text("给它起个名字", style = HiveType.body, color = HiveColors.ink2)
+                                input()
+                            }
+                        })
                 } else {
                     Text("引擎", style = HiveType.caption)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf("codex", "claude", "antigravity") + custom).forEach { e -> Chip(CliParsers.engineLabel(e), engine == e) { engine = e } }
+                        engines.forEach { e -> Chip(CliParsers.engineLabel(e), engine == e) { engine = e } }
                     }
                     Text("电脑", style = HiveType.caption)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip("本机", computer == "local") { computer = "local" }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("本机隔离区", computer == "local") { computer = "local" }
                         Chip("云端 InstaBox", computer == "cloud") { computer = "cloud" }
                     }
                     if (computer == "cloud") Field("InstaBox 机器 id（m_…，在 CLI 舱 → 云端电脑里看）", machine, { machine = it.trim() })
                     Text("CLI 与登录始终在本机运行，云端只负责执行命令和存文件。", style = HiveType.caption)
                 }
                 if (error.isNotBlank()) Text(error, style = HiveType.caption.copy(color = HiveColors.danger))
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                if (step == 0) {
-                    if (name.isBlank()) error = "先起个名字" else if (store.bots.any { it.name == name.trim() }) error = "已经有同名的 Agent" else { error = ""; step = 1 }
-                } else {
-                    if (computer == "cloud" && !machine.matches(Regex("^m_[a-z0-9]{6,40}$"))) { error = "云端需要 m_ 开头的机器 id"; return@TextButton }
-                    prefs.edit().putString("create.engine", engine).apply()
-                    val id = java.util.UUID.randomUUID().toString().take(8)
-                    val b = Bot(id, name.trim(), "", "", "", "", engine = engine, cliMode = "default", computer = computer, cloudMachineId = if (computer == "cloud") machine else "")
-                    if (store.saveBot(b)) onCreated(id) else error = "保存失败"
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { if (step == 1) { step = 0; error = "" } else onDismiss() }) {
+                        Text(if (step == 1) "上一步" else "取消", color = HiveColors.ink2)
+                    }
+                    HiveButton(if (step == 0) "下一步" else "创建", compact = true) {
+                        if (step == 0) {
+                            if (name.isBlank()) error = "先起个名字" else if (name.trim().equals("Bix", true) || store.bots.any { it.name.equals(name.trim(), true) } ||
+                                store.releasedBots.any { it.bot.name.equals(name.trim(), true) }) error = "已存在同名 Bot，或在已释放列表中" else { error = ""; step = 1 }
+                        } else {
+                            if (computer == "cloud" && !machine.matches(Regex("^m_[a-z0-9]{6,40}$"))) { error = "云端需要 m_ 开头的机器 id"; return@HiveButton }
+                            if (engine !in engines) { error = "此引擎已移除，请重新选择"; return@HiveButton }
+                            prefs.edit().putString("create.engine", engine).apply()
+                            val id = java.util.UUID.randomUUID().toString().take(8)
+                            val b = Bot(id, name.trim(), "", "", "", "", engine = engine, cliMode = "default", computer = computer, cloudMachineId = if (computer == "cloud") machine else "")
+                            if (store.saveBot(b)) onCreated(id) else error = "保存失败"
+                        }
+                    }
                 }
-            }) { Text(if (step == 0) "下一步" else "创建", color = HiveColors.accentInk) }
-        },
-        dismissButton = { TextButton(onClick = { if (step == 1) step = 0 else onDismiss() }) { Text(if (step == 1) "上一步" else "取消", color = Sub) } }
-    )
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------ agent chat
@@ -327,20 +274,33 @@ fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -
 /** A CLI agent's one conversation: its session in the bridge, streamed, with inline approval cards. */
 @Composable
 fun AgentChatScreen(store: Store, botId: String, go: (Screen) -> Unit, embedded: Boolean = false) {
+    val bot = store.anyBot(botId) ?: run { HiveEmptyState("这个 Agent 已删除"); return }
+    // In-place CLI → CLI switches keep the same navigation destination but require a new
+    // poller, transcript, and model controls. Never send a draft to the previous engine.
+    key(botId, bot.engine) { CliConversation(store, bot, go, embedded) }
+}
+
+@Composable
+private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedded: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val bot = store.anyBot(botId) ?: run { HiveEmptyState("这个 Agent 已删除"); return }
+    val botId = bot.id
     val chatKey = if (botId == AGENT_ID) AGENT_ID else "bot:$botId"
     var switchEngine by remember { mutableStateOf(false) }
     if (switchEngine) EngineSwitchDialog(store, botId, go) { switchEngine = false }
-    val rows = remember(botId) { mutableStateListOf<CliRow>() }
+    var retry by remember { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    var top by remember { mutableStateOf(108.dp) }
+    var bottom by remember { mutableStateOf(84.dp) }
+    val rows = remember(botId, retry) { mutableStateListOf<CliRow>() }
     var meta by remember(botId) { mutableStateOf<JSONObject?>(null) }
     var sid by remember(botId) { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var models by remember { mutableStateOf<CliModelList?>(null) }
     val listState = rememberLazyListState()
-    LaunchedEffect(botId) {
+    LaunchedEffect(botId, retry) {
         error = ""
         sid = try { CliAgents.ensureSession(store, botId) } catch (e: Exception) { error = e.message ?: "启动失败"; "" }
         if (sid.isBlank()) return@LaunchedEffect
@@ -366,11 +326,13 @@ fun AgentChatScreen(store: Store, botId: String, go: (Screen) -> Unit, embedded:
     LaunchedEffect(rows.size) { if (rows.isNotEmpty()) listState.animateScrollToItem(rows.lastIndex) }
     val state = meta?.optString("state").orEmpty()
     val running = state == "running" || state == "starting"
-    val onboarding = rows.isEmpty() && bot.prompt.isBlank() && error.isBlank()
+    val onboarding = rows.isEmpty() && !bot.bixRoot && bot.prompt.isBlank() && error.isBlank() && meta != null
+    val connected = sid.isNotEmpty() && meta != null && bot.id !in store.changingBots
     val send: () -> Unit = {
         val text = input.trim()
-        if (text.isNotEmpty() && sid.isNotBlank()) {
+        if (text.isNotEmpty() && connected) {
             input = ""
+            store.touchBot(bot.id)
             scope.launch {
                 if (onboarding) {
                     // First answer to "what should I help with" becomes this agent's standing instructions.
@@ -379,28 +341,38 @@ fun AgentChatScreen(store: Store, botId: String, go: (Screen) -> Unit, embedded:
                     CliAgents.syncSettings(store, nb)
                 }
                 runCatching { CliHub.apost(ctx, "/v1/sessions/$sid/send", JSONObject().put("clientMsgId", "u_" + System.currentTimeMillis()).put("text", text)) }
-                    .onFailure { error = it.message ?: "发送失败" }
+                    .onFailure { if (input.isEmpty()) input = text; error = it.message ?: "发送失败" }
             }
         }
     }
     HivePage(
         topBar = {
-            Column(Modifier.fillMaxWidth()) {
-                HiveTopBar(bot.name, scrolled = 1f, onBack = if (embedded) null else LocalHiveBack.current, alwaysShowTitle = true) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { top = with(density) { it.height.toDp() } }) {
+                if (botId != AGENT_ID) BixHeader(store, bot, go, executing = running || (meta?.optJSONArray("queue")?.length() ?: 0) > 0) { close ->
+                    DropdownMenuItem(text = { Text(if (expanded) "收起会话设置" else "模型、思考与权限") }, onClick = { close(); expanded = !expanded })
+                    DropdownMenuItem(text = { Text("切换引擎") }, onClick = { close(); switchEngine = true })
+                    DropdownMenuItem(text = { Text("工作区与文件") }, onClick = { close(); go(Screen.AgentComputer(botId)) })
+                } else HiveTopBar(bot.name, scrolled = 1f, onBack = if (embedded) null else LocalHiveBack.current, alwaysShowTitle = true) {
                     Box(Modifier.clip(CircleShape).clickable { go(Screen.AgentProfile(botId)) }) { Avatar(if (botId == AGENT_ID) AGENT_ID else "bot:$botId", 30.dp) }
                     HiveIconButton(Ic.Bolt, "切换引擎", onClick = { switchEngine = true })
                     HiveIconButton(Ic.Phone, "电脑", onClick = { go(Screen.AgentComputer(botId)) })
                     HiveIconButton(Ic.Info, "资料", onClick = { go(Screen.AgentProfile(botId)) })
                 }
-                SessionHeader(store, bot, meta, models, sid)
+                if (expanded || botId == AGENT_ID) SessionHeader(store, bot, meta, models, sid)
             }
         },
         overlay = {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottom = with(density) { it.height.toDp() } }) {
                 val queue = meta?.optJSONArray("queue")
                 if (queue != null && queue.length() > 0) Text("排队 ${queue.length()} 条：${queue.optJSONObject(0)?.optString("text")?.take(40)}", style = HiveType.caption, modifier = Modifier.padding(horizontal = 20.dp))
                 SlashSuggestions(meta, input) { input = it }
-                CliComposer(input, { input = it }, if (onboarding) "告诉 ${bot.name} 你希望它帮什么忙…" else "发消息…（/ 看命令）", running, send) {
+                val hint = when {
+                    !connected && error.isNotBlank() -> "连接恢复后可发送"
+                    !connected -> "正在连接工作区"
+                    onboarding -> "告诉 ${bot.name} 你希望它帮什么忙…"
+                    else -> "给 " + bot.name + " 发消息"
+                }
+                CliComposer(input, { input = it }, hint, running, connected, send) {
                     scope.launch { runCatching { CliHub.apost(ctx, "/v1/sessions/$sid/interrupt", JSONObject().put("dropQueue", false)) } }
                 }
             }
@@ -408,10 +380,21 @@ fun AgentChatScreen(store: Store, botId: String, go: (Screen) -> Unit, embedded:
     ) {
         LazyColumn(
             state = listState, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = HiveSpace.pageTop + 56.dp, bottom = 110.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = bottom + 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (error.isNotBlank()) item { NeedsLoginCard(store, bot, error, go) }
+            if (error.isNotBlank()) item {
+                NeedsLoginCard(store, bot, error, go)
+                if (sid.isBlank()) TextButton(onClick = { retry++ }) { Text("重新连接") }
+            }
+            if (bot.bixRoot && rows.isEmpty() && error.isBlank() && meta != null) item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BixBubble("工作区准备好了。我是 " + bot.name + "，今天想一起做点什么？")
+                    HiveButton("帮我做一个网页", kind = HiveButtonKind.Secondary) {
+                        input = "在当前工作区做一个单文件 HTML，主题是雨天的城市。完成后告诉我怎么打开。"
+                    }
+                }
+            }
             if (onboarding) item {
                 Column(Modifier.fillMaxWidth().matte().padding(16.dp)) {
                     Text("你好，我是 ${bot.name}。", style = HiveType.bodyStrong)
@@ -452,7 +435,7 @@ private fun SessionHeader(store: Store, bot: Bot, meta: JSONObject?, models: Cli
     val mode = meta?.optString("mode").orEmpty().ifBlank { bot.cliMode }
     fun update(m: String? = null, e: String? = null, md: String? = null) {
         val nb = bot.copy(cliModel = m ?: bot.cliModel, cliEffort = e ?: bot.cliEffort, cliMode = md ?: bot.cliMode)
-        store.saveBot(nb)
+        if (!store.saveAnyBot(nb)) return
         scope.launch { CliAgents.syncSettings(store, nb) }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -499,7 +482,7 @@ private fun SlashSuggestions(meta: JSONObject?, input: String, pick: (String) ->
 }
 
 @Composable
-private fun CliComposer(value: String, onChange: (String) -> Unit, hint: String, busy: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
+private fun CliComposer(value: String, onChange: (String) -> Unit, hint: String, busy: Boolean, connected: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
             .floatingGlass(thickness = ImmersiveThickness.THICK, radius = 26.dp).padding(horizontal = 12.dp, vertical = 4.dp),
@@ -512,7 +495,7 @@ private fun CliComposer(value: String, onChange: (String) -> Unit, hint: String,
         )
         Spacer(Modifier.width(6.dp))
         // While a turn runs, a new message is queued and runs next; the stop button interrupts.
-        if (busy && value.isBlank()) StopButton(onStop = onStop) else SendButton(enabled = value.isNotBlank(), onClick = onSend)
+        if (busy && value.isBlank()) StopButton(onStop = onStop) else SendButton(enabled = connected && value.isNotBlank(), onClick = onSend)
     }
 }
 
@@ -525,7 +508,8 @@ private fun CliRowView(r: CliRow, sid: String) {
             if (r.title.isNotBlank()) Text("来自 ${r.title}", style = HiveType.micro.copy(color = HiveColors.accentInk))
             Box(Modifier.clip(RoundedCornerShape(16.dp)).background(HiveColors.accentSoft).padding(horizontal = 12.dp, vertical = 8.dp)) { Text(r.text, style = HiveType.body) }
         }
-        "assistant" -> Column(Modifier.fillMaxWidth()) {
+        "assistant" -> Column(Modifier.fillMaxWidth().padding(end = 18.dp).clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp))
+            .background(HiveColors.surfaceHigh).padding(horizontal = 15.dp, vertical = 12.dp)) {
             if (r.title.isNotBlank()) Text(r.title, style = HiveType.micro)
             SelectionContainer { MarkdownText(r.text, fontSize = 15.sp, lineHeight = 22.sp) }
         }
@@ -673,20 +657,10 @@ fun AgentProfileScreen(store: Store, botId: String, go: (Screen) -> Unit, embedd
         Field("名字", name, { name = it.take(40) })
         HiveButton("改名", compact = true, kind = HiveButtonKind.Secondary, enabled = name.isNotBlank() && name != bot.name) { save(bot.copy(name = name.trim())) }
         Spacer(Modifier.height(12.dp))
-        if (!isMain) HiveButton("删除这个 Agent", kind = HiveButtonKind.Danger) { confirmDelete = true }
+        if (BixRetention.eligible(bot)) HiveButton("释放这个 Bot", kind = HiveButtonKind.Danger) { confirmDelete = true }
     }
     if (editAvatar) AvatarEditorDialog(bot, onDismiss = { editAvatar = false }) { spec -> editAvatar = false; store.saveAnyBot(bot.copy(avatar = spec)) }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("删除「${bot.name}」？") },
-        text = { Text("它的对话、记忆和本机工作目录会一起删除；云端机器上的文件不受影响。") },
-        confirmButton = { TextButton(onClick = {
-            confirmDelete = false
-            if (bot.cliSessionId.isNotBlank()) scope.launch { runCatching { CliHub.apost(ctx, "/v1/sessions/${bot.cliSessionId}/close") } }
-            store.deleteBot(bot.id); go(Screen.Home)
-        }) { Text("删除", color = HiveColors.danger) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消", color = Sub) } }
-    )
+    if (confirmDelete) BixReleaseDialog(store, bot, { confirmDelete = false }) { go(Screen.BotMode) }
 }
 
 @Composable
@@ -1047,8 +1021,6 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
         if (stage == LoginStage.AWAITING_BROWSER) {
             returned = true
             stage = LoginFlow.onResume(stage, login?.optBoolean("needsCode") == true)
-            val clip = clipboardText(ctx)
-            if (code.isBlank() && LoginFlow.looksLikeAuthCode(clip)) code = clip.trim()
         }
         scope.launch { refresh(true) }
     }

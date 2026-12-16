@@ -63,10 +63,18 @@ object UiState {
     var lastBotChat: String? = null
         private set
 
+    var deviceMode by mutableStateOf(false)
+        private set
+    fun selectAgent(value: Boolean) {
+        deviceMode = value
+        prefs?.edit()?.putBoolean("device_mode", value)?.apply()
+    }
+
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.applicationContext.getSharedPreferences("ui_state", Context.MODE_PRIVATE)
         prefs = p
+        deviceMode = p.getBoolean("device_mode", false)
         lastBotChat = p.getString("last_bot_chat", null)
         try {
             val o = JSONObject(p.getString("opened", "{}") ?: "{}")
