@@ -26,6 +26,7 @@ enum class ActionClass(val label: String, val desc: String, val configurable: Bo
     WEB("网页操作", "AI 浏览器的打开、点击、输入,以及用系统浏览器打开链接。", true, PolicyLevel.AUTO),
     EXTERNAL("外部服务", "调用 MCP 服务提供的工具。", true, PolicyLevel.AUTO),
     SELF("自我管理", "写记忆、定时任务、技能、工作流,以及向其他 Bot 求助。", true, PolicyLevel.AUTO),
+    AGENTS("管理 Agent", "主智能体创建新 Agent(含它的引擎、电脑和权限模式)。默认先问你;设成自动后不再确认。", true, PolicyLevel.ASK),
     SENSITIVE_DATA("敏感数据", "参数里出现卡号、身份证号、验证码、密钥等,或要填入保险箱凭据:至少先问你。", false, PolicyLevel.ASK),
     PAYMENT("支付与账户", "支付、转账、账户安全页面或受保护的应用:一律交给你亲自操作。", false, PolicyLevel.HANDOFF)
 }
@@ -38,15 +39,17 @@ internal object PolicyRules {
     val READ_TOOLS = setOf(
         "recall", "list_tasks", "list_skills", "use_skill", "secret_list", "team_status",
         "fs_list", "fs_read", "fs_scan", "device_status", "app_usage", "list_apps", "recent_notifications",
-        "screen_shot", "screen_dump", "screen_mode", "browser_screenshot", "browser_close"
+        "screen_shot", "screen_dump", "screen_mode", "browser_screenshot", "browser_close",
+        "bot_list", "bot_status"
     )
     val SCREEN_TOOLS = setOf("tap_at", "long_press", "drag_at", "tap_text", "input_text", "press_key", "launch_app", "phone_task")
     val WEB_TOOLS = setOf("browser_open", "browser_mouse", "browser_type", "open_url")
-    val SELF_TOOLS = setOf("remember", "schedule_task", "create_skill", "run_workflow", "ask_bot", "ticket_create", "ticket_update", "board_write", "memory_pod_save", "pipeline_advance", "forge_create")
+    val SELF_TOOLS = setOf("bot_send", "bot_cancel", "remember", "schedule_task", "create_skill", "run_workflow", "ask_bot", "ticket_create", "ticket_update", "board_write", "memory_pod_save", "pipeline_advance", "forge_create")
 
     fun classify(tool: String, arg: (String) -> String): ActionClass = when {
         tool.startsWith("mcp_") -> ActionClass.EXTERNAL
         tool.startsWith("forge_") && tool != "forge_create" -> ActionClass.SANDBOX
+        tool == "bot_create" -> ActionClass.AGENTS
         tool == "shell" -> ActionClass.SANDBOX
         tool == "fs_write" -> ActionClass.FILE_WRITE
         tool == "fs_delete" -> ActionClass.DELETE
@@ -95,6 +98,8 @@ internal object PolicyRules {
         "ask_bot" -> arg("message")
         "create_skill", "run_workflow" -> arg("name")
         "phone_task" -> arg("task")
+        "bot_send" -> arg("message")
+        "bot_create" -> arg("name")
         else -> ""
     }.trim()
 

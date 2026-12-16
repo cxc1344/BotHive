@@ -12,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -186,6 +188,13 @@ class Store(private val ctx: Context) {
     /** Re-runs one Bot on an existing chat without adding a user message (approval follow-ups). */
     fun nudgeBot(chatId: String, botId: String) {
         val b = (if (botId == AGENT_ID) agent.value else bot(botId)) ?: return
+        if (b.isCli) {
+            // v0.9.2: a CLI agent (e.g. the main agent on Codex) waits in its own session: hand it the
+            // outcome of the approval (the note just added to this chat) as a message from BotHive.
+            val note = chat(chatId).lastOrNull { it.from == botId && it.role == "bot" }?.text ?: return
+            scope.launch { runCatching { CliAgents.send(this@Store, b.id, note, "BotHive", wait = false) } }
+            return
+        }
         if (chatId in busy) return
         val job = scope.launch {
             busy.add(chatId)
@@ -720,6 +729,11 @@ class Store(private val ctx: Context) {
 
     init {
         load()
+        // v0.9.2: one default main agent on first launch (the device Agent, Key mode). It answers once it
+        // has a model API, or once its 资料 page switches it to a logged-in CLI engine; nothing else is created.
+        if (agent.value == null && bots.isEmpty() && !skillsSeeded) {
+            agent.value = Bot(AGENT_ID, "主智能体", MAIN_AGENT_PROMPT, "", "", "")
+        }
         if (!skillsSeeded) {
             // First run (or first run of this version): seed the built-in skill packs once.
             skills.addAll(PRESET_SKILLS.filter { p -> skills.none { it.id == p.id } })
@@ -1017,6 +1031,11 @@ class Store(private val ctx: Context) {
     suspend fun <T> withSandboxLock(botId: String, block: suspend () -> T): T =
         sandboxLocks.computeIfAbsent(botId) { Mutex() }.withLock { block() }
     fun bot(id: String?) = bots.firstOrNull { it.id == id }
+
+    /** v0.9.2: a Bot or the main agent ([AGENT_ID]). */
+    fun anyBot(id: String?): Bot? = if (id == AGENT_ID) agent.value else bot(id)
+
+    fun saveAnyBot(b: Bot): Boolean = if (b.id == AGENT_ID) saveAgent(b) else saveBot(b)
     fun provider(id: String?) = providers.firstOrNull { it.id == id }
 
     /** Effective connection for [b]: a linked provider preset wins; the Bot's own fields are the fallback. */
@@ -1114,6 +1133,7 @@ class Store(private val ctx: Context) {
     }
 
     fun deleteBot(id: String) {
+        runCatching { AvatarSpec.deleteFor(appContext(), id) }
         bots.removeAll { it.id == id }
         for (i in groups.indices) groups[i] = groups[i].copy(memberIds = groups[i].memberIds - id)
         sandbox(id).deleteAll()
@@ -1124,7 +1144,12 @@ class Store(private val ctx: Context) {
         save()
     }
 
-    fun addGroup(g: Group) { groups.add(g); save() }
+    /** Returns null when added, else why not (v0.9.2: at most [GroupRules.MAX_MEMBERS] members). */
+    fun addGroup(g: Group): String? {
+        GroupRules.validate(g.memberIds)?.let { return it }
+        groups.add(g); save()
+        return null
+    }
 
     // ---- pinned chats (v0.5) ----
 
@@ -1176,6 +1201,7 @@ class Store(private val ctx: Context) {
     suspend fun runBotIn(chatId: String, b: Bot, depth: Int = 0): String {
         ensureChat(chatId)
         val list = chat(chatId)
+        if (b.isCli) return runCliIn(chatId, b)
         val history = list.toList()
         list.add(Msg(role = "assistant", text = "", from = b.id))
         val idx = list.lastIndex
@@ -1195,6 +1221,35 @@ class Store(private val ctx: Context) {
         return reply
     }
 
+
+    /**
+     * v0.9.2: a CLI agent's turn in a BotHive chat. In a group it speaks only when it has something
+     * (a [PASS] answer leaves no message); its working step shows in [CliAgents.working] meanwhile.
+     */
+    private suspend fun runCliIn(chatId: String, b: Bot): String {
+        val list = chat(chatId)
+        val latest = list.lastOrNull { it.role == "user" || (it.from != null && it.from != b.id && it.text.isNotBlank()) }
+        val fromName = latest?.from?.let { botName(it) } ?: "用户"
+        val text = latest?.text.orEmpty()
+        val reply = try {
+            if (chatId.startsWith("group:")) {
+                val g = groups.firstOrNull { it.id == chatId.removePrefix("group:") }
+                CliAgents.groupTurn(this, g?.name ?: "群聊", b, text, fromName)
+            } else {
+                val r = CliAgents.send(this, b.id, text, if (fromName == "用户") "" else fromName, wait = true)
+                r.text.ifBlank { if (r.error.isNotBlank()) "（出错：${r.error.take(200)}）" else "" }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "（${b.name} 没能处理：${e.message?.take(200)}）"
+        }
+        if (reply.isNotBlank()) {
+            withContext(Dispatchers.Main) { list.add(Msg(role = "assistant", text = reply, from = b.id)) }
+            save()
+        }
+        return reply
+    }
 
     /** User pressed stop: cancel whatever this chat is currently running. */
     // ---- Agent conversations: the live chat is always AGENT_ID; older ones are archived and can be swapped back in ----
@@ -1336,7 +1391,14 @@ class Store(private val ctx: Context) {
                 val list = chat(chatId)
                 list.add(Msg(role = "user", text = text + suffix, images = imgs))
                 save()
-                for (b in targets) runBotIn(chatId, b)
+                // v0.9.2: CLI agents in a group work in parallel (each in its own session); BotHive
+                // agents keep taking turns one after another as before.
+                val cli = targets.filter { it.isCli }
+                coroutineScope {
+                    val jobsCli = cli.map { b -> async { runCatching { runBotIn(chatId, b) } } }
+                    for (b in targets.filter { !it.isCli }) runBotIn(chatId, b)
+                    jobsCli.forEach { it.await() }
+                }
             } finally {
                 busy.remove(chatId)
                 jobs.remove(chatId)
@@ -1426,6 +1488,7 @@ class Store(private val ctx: Context) {
         .put("providerId", b.providerId)
         .put("skillIds", JSONArray(b.skillIds))
         .put("shellApproval", b.shellApproval)
+        .also { EngineSwitch.writeFields(it, b) }
 
     private fun botFromJson(o: JSONObject, slot: String? = null): Bot {
         val sk = o.optJSONArray("skillIds")
@@ -1436,8 +1499,8 @@ class Store(private val ctx: Context) {
             o.optBoolean("manager", false), o.optBoolean("allowInsecureHttp", false),
             o.optString("providerId"),
             if (sk == null) emptyList() else (0 until sk.length()).map { sk.getString(it) },
-            o.optBoolean("shellApproval", false)
-        )
+            o.optBoolean("shellApproval", false),
+        ).let { EngineSwitch.readFields(o, it) }
     }
 
     private fun sameMsgs(a: List<Msg>, b: List<Msg>): Boolean {
@@ -1706,7 +1769,7 @@ class Store(private val ctx: Context) {
         section("lastAppOpenMs") { lastAppOpenMs = o.optLong("lastAppOpenMs", 0L) }
         eachObj("groups", o.optJSONArray("groups")) { g ->
             val ms = g.getJSONArray("members")
-            groups.add(Group(g.getString("id"), g.getString("name"), (0 until ms.length()).map { ms.getString(it) }))
+            groups.add(Group(g.getString("id"), g.getString("name"), GroupRules.clamp((0 until ms.length()).map { ms.getString(it) })))
         }
         section("dms") { o.optJSONArray("dms")?.let { a -> for (i in 0 until a.length()) dmIds.add(a.getString(i)) } }
         section("pinned") { o.optJSONArray("pinned")?.let { a -> for (i in 0 until a.length()) pinned.add(a.getString(i)) } }

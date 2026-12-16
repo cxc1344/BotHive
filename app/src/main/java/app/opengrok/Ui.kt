@@ -133,6 +133,12 @@ sealed interface Screen {
     data object Tasks : Screen
     data object Memory : Screen
     data object MyHive : Screen
+    // v0.9.2「CLI 舱」: the 对话 tab is the agent list (Screen.Home); 今天 moved one level down.
+    data object Today : Screen
+    data object CliHub : Screen
+    data class CliEngine(val id: String) : Screen
+    data class AgentProfile(val id: String) : Screen
+    data class AgentComputer(val id: String) : Screen
 }
 
 /** The four dock destinations, in dock order. */
@@ -280,13 +286,31 @@ fun App(store: Store) {
 @Composable
 private fun ScreenContent(s: Screen, store: Store, nav: (Screen) -> Unit) {
     when (s) {
-        Screen.Home -> HomeScreen(store, nav)
+        Screen.Home -> AgentsScreen(store, nav)
+        Screen.Today -> HomeScreen(store, nav)
+        Screen.CliHub -> DisclaimerGate(onDecline = { nav(Screen.Home) }) { CliHubScreen(store, nav) }
+        is Screen.CliEngine -> DisclaimerGate(onDecline = { nav(Screen.Home) }) { CliEngineScreen(store, s.id, nav) }
+        is Screen.AgentProfile -> {
+            // v0.9.2: the main agent's 资料 page (engine switch, avatar, proxy); BotHive settings are linked from it.
+            if (s.id == AGENT_ID || store.bot(s.id)?.isCli == false) AgentProfileScreen(store, s.id, nav)
+            else if (store.bot(s.id)?.isCli == true) DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentProfileScreen(store, s.id, nav) }
+            else if (store.bot(s.id) != null) EditBotScreen(store, s.id, nav) else AgentSettingsScreen(store, nav)
+        }
+        is Screen.AgentComputer -> DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentComputerScreen(store, s.id, nav) }
         Screen.BotMode -> {}
         Screen.BotHub -> BotHubScreen(store, nav)
-        is Screen.Chat -> ChatScreen(store, s.id, nav)
+        is Screen.Chat -> {
+            val cliBot = s.id.takeIf { it.startsWith("bot:") }?.let { store.bot(it.removePrefix("bot:")) }?.takeIf { it.isCli }
+            if (cliBot != null) DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentChatScreen(store, cliBot.id, nav) }
+            else ChatScreen(store, s.id, nav)
+        }
         is Screen.EditBot -> EditBotScreen(store, s.id, nav)
         is Screen.EditProvider -> EditProviderScreen(store, s.id, nav)
-        Screen.AgentChat -> AgentChatScreen(store, nav)
+        Screen.AgentChat -> {
+            // v0.9.2: a main agent on a CLI engine talks in its CLI session (same screen as other CLI agents).
+            if (store.agent.value?.isCli == true) DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentChatScreen(store, AGENT_ID, nav) }
+            else AgentChatScreen(store, nav)
+        }
         Screen.EditAgent -> EditAgentScreen(store, nav)
         Screen.AgentSettings -> AgentSettingsScreen(store, nav)
         Screen.Workflows -> WorkflowsScreen(store, nav)
@@ -357,6 +381,10 @@ private fun ScreenHost(screen: Screen, store: Store, nav: (Screen) -> Unit) {
 
 /** Where back goes from [s]. Detail pages return to the dock tab that owns them. */
 internal fun parentOf(s: Screen): Screen = when (s) {
+    Screen.Today, Screen.CliHub -> Screen.Home
+    is Screen.CliEngine -> Screen.CliHub
+    is Screen.AgentProfile -> if (s.id == AGENT_ID) Screen.AgentChat else Screen.Chat("bot:${s.id}")
+    is Screen.AgentComputer -> Screen.Chat("bot:${s.id}")
     is Screen.EditWorkflow -> Screen.Workflows
     Screen.EditAgent, Screen.AgentSettings -> Screen.AgentChat
     // 任务
@@ -382,6 +410,12 @@ private fun screenDepth(s: Screen): Int = when (s) {
 
 @Composable
 fun Avatar(seed: String, size: Dp, group: Boolean = false) {
+    // v0.9.2: a photo or monogram the user chose for this agent replaces the generated bee everywhere.
+    val custom = if (group) null else avatarSpecFor(LocalContext.current, seed)
+    if (custom != null) {
+        AvatarFace(custom.first, custom.second, size, seed)
+        return
+    }
     Box(
         Modifier.size(size).harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card),
         contentAlignment = Alignment.Center
@@ -408,6 +442,8 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     }
     var confirm by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showEngineSwitch by remember { mutableStateOf(false) }
+    if (showEngineSwitch && isBot) EngineSwitchDialog(store, id.removePrefix("bot:"), go) { showEngineSwitch = false }
     var showFilesSheet by remember { mutableStateOf(false) }
     var showMemorySheet by remember { mutableStateOf(false) }
     var projectMode by remember { mutableStateOf(true) }
@@ -452,6 +488,8 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                             DropdownMenuItem(text = { Text("沙盒文件柜") }, leadingIcon = { Icon(Ic.Artifacts, null) }, onClick = { more = false; showFilesSheet = true })
                             DropdownMenuItem(text = { Text("记忆大脑") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; showMemorySheet = true })
                             DropdownMenuItem(text = { Text("编辑 Bot") }, leadingIcon = { Icon(Ic.Edit, null) }, onClick = { more = false; go(Screen.EditBot(id.removePrefix("bot:"))) })
+                            DropdownMenuItem(text = { Text("切换引擎（Key / CLI）") }, leadingIcon = { Icon(Ic.Bolt, null) }, onClick = { more = false; showEngineSwitch = true })
+                            DropdownMenuItem(text = { Text("资料") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; go(Screen.AgentProfile(id.removePrefix("bot:"))) })
                         }
                     }
                 } else if (id.startsWith("group:")) {
@@ -460,6 +498,9 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                 ExportButton(store, id)
             }
             ApprovalCards(store, id)
+            // v0.9.2: dispatches in flight / CLI agents working in this group, so the chat never looks frozen.
+            if (isBot) CliRunPill(id.removePrefix("bot:"))
+            store.groups.firstOrNull { "group:" + it.id == id }?.let { g -> GroupWorkingStrip(store, g.memberIds) }
         }
 
         },
@@ -1399,10 +1440,17 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
                 if (name.isNotBlank()) {
                     val id = old?.id ?: UUID.randomUUID().toString().take(8)
                     val provToSave = store.provider(providerId)
+                    // v0.9.2: keep what this screen does not edit (engine mode, CLI settings, avatar, parked
+                    // settings of the other mode) — editing the Key-mode model must not reset a CLI agent.
+                    fun keep(nb: Bot): Bot = old?.let { o ->
+                        nb.copy(engine = o.engine, cliModel = o.cliModel, cliEffort = o.cliEffort, cliMode = o.cliMode, computer = o.computer,
+                            cloudMachineId = o.cloudMachineId, cliSessionId = o.cliSessionId, allowDispatch = o.allowDispatch, avatar = o.avatar,
+                            parkedEngine = o.parkedEngine, parkedCliModel = o.parkedCliModel, parkedCliEffort = o.parkedCliEffort, handoff = o.handoff)
+                    } ?: nb
                     val saved = if (provToSave != null) {
-                        store.saveBot(Bot(id, name.trim(), prompt, provToSave.baseUrl, "", model.trim(), isManager, provToSave.allowInsecureHttp, provToSave.id, skillSel.toList(), shellAppr))
+                        store.saveBot(keep(Bot(id, name.trim(), prompt, provToSave.baseUrl, "", model.trim(), isManager, provToSave.allowInsecureHttp, provToSave.id, skillSel.toList(), shellAppr)))
                     } else {
-                        store.saveBot(Bot(id, name.trim(), prompt, baseUrl.trim(), key.trim(), model.trim(), isManager, allowInsecureHttp, "", skillSel.toList(), shellAppr))
+                        store.saveBot(keep(Bot(id, name.trim(), prompt, baseUrl.trim(), key.trim(), model.trim(), isManager, allowInsecureHttp, "", skillSel.toList(), shellAppr)))
                     }
                     if (saved) {
                         ModelPrefs.setMultimodal(ctxBot, id, multimodal)
@@ -1437,24 +1485,33 @@ fun NewGroupScreen(store: Store, go: (Screen) -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text("选择成员", color = Sub, fontSize = 13.sp)
             if (store.bots.isEmpty()) Text("还没有 Bot,先去新建几个", color = Sub, modifier = Modifier.padding(top = 12.dp))
+            // v0.9.2: at most GroupRules.MAX_MEMBERS agents per group; the 7th cannot be picked.
+            val full = !GroupRules.canAdd(picked.size)
+            Text("已选 ${picked.size} / ${GroupRules.MAX_MEMBERS}" + if (full) " · ${GroupRules.FULL_MESSAGE}，取消一个才能再选" else "",
+                color = if (full) HiveColors.danger else Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             store.bots.forEach { b ->
+                val on = b.id in picked
+                val enabled = on || !full
                 Row(
-                    Modifier.fillMaxWidth().clickable { if (b.id in picked) picked.remove(b.id) else picked.add(b.id) }
+                    Modifier.fillMaxWidth().clickable(enabled = enabled) { if (on) picked.remove(b.id) else if (GroupRules.canAdd(picked.size)) picked.add(b.id) }
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Avatar("bot:${b.id}", 40.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text(b.name, color = Fg, modifier = Modifier.weight(1f))
-                    Checkbox(checked = b.id in picked, onCheckedChange = { if (it) picked.add(b.id) else picked.remove(b.id) })
+                    Text(b.name, color = if (enabled) Fg else Sub, modifier = Modifier.weight(1f))
+                    Checkbox(checked = on, enabled = enabled, onCheckedChange = { if (!it) picked.remove(b.id) else if (GroupRules.canAdd(picked.size)) picked.add(b.id) })
                 }
             }
         }
+        var groupError by remember { mutableStateOf("") }
+        if (groupError.isNotBlank()) Text(groupError, color = HiveColors.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
         PillButton("创建", modifier = Modifier.fillMaxWidth().padding(20.dp)) {
-            if (name.isNotBlank() && picked.size >= 2) {
+            if (name.isNotBlank()) {
                 val g = Group(UUID.randomUUID().toString().take(8), name.trim(), picked.toList())
-                store.addGroup(g); go(Screen.Chat("group:${g.id}"))
-            }
+                val err = store.addGroup(g)
+                if (err == null) go(Screen.Chat("group:${g.id}")) else groupError = err
+            } else groupError = "先给群起个名字"
         }
     }
 }

@@ -109,6 +109,59 @@ internal object LinuxRuntime {
     }
 
     /**
+     * v0.9.2: starts a long-lived guest process (the CLI bridge) and hands it to the caller, which owns
+     * and stops it. Installs the rootfs first when needed. It does not take one of the two short-command
+     * slots, because it never ends on its own. [extraEnv] is added to the guest environment.
+     */
+    fun spawnLong(
+        context: Context,
+        botId: String,
+        rootfs: File,
+        workspace: File,
+        command: String,
+        extraBinds: List<Pair<String, String>> = emptyList(),
+        extraEnv: Map<String, String> = emptyMap()
+    ): Process {
+        val abi = supported.firstOrNull { it.android in Build.SUPPORTED_ABIS }
+            ?: throw LinuxSetupException("步骤 1/$TOTAL_STEPS 检查设备", "当前设备 ABI 不在 PRoot 支持列表中", diag = "supportedAbis=${Build.SUPPORTED_ABIS.joinToString()}")
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        val proot = File(nativeDir, "libproot.so")
+        val loader = File(nativeDir, "libloader.so")
+        if (!proot.isFile || !loader.isFile) {
+            throw LinuxSetupException("步骤 1/$TOTAL_STEPS 检查设备", "APK 缺少 PRoot 运行文件。请先运行 bash tools/fetch_proot_android.sh，再重新构建 APK")
+        }
+        val lock = botLocks.getOrPut(botId) { Any() }
+        synchronized(lock) {
+            if (!isInstalled(rootfs)) Installer(context, botId, abi, rootfs, workspace).install()
+        }
+        workspace.mkdirs()
+        val temp = File(context.cacheDir, "proot-tmp/$botId").apply { mkdirs() }
+        for ((host, _) in extraBinds) runCatching { File(host).mkdirs() }
+        val args = ProotArgs.build(proot.absolutePath, rootfs.absolutePath, workspace.canonicalPath, command, extraBinds)
+        val pb = ProcessBuilder(args).directory(workspace).redirectErrorStream(true)
+        pb.environment().apply {
+            clear()
+            put("PROOT_LOADER", loader.absolutePath)
+            put("PROOT_TMP_DIR", temp.absolutePath)
+            put("LD_LIBRARY_PATH", proot.parentFile?.absolutePath.orEmpty())
+            if (seccompDisabled) put("PROOT_NO_SECCOMP", "1")
+            put("HOME", "/root")
+            put("USER", "root")
+            put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+            put("TMPDIR", "/tmp")
+            put("LANG", "C.UTF-8")
+            putAll(extraEnv)
+        }
+        return pb.start()
+    }
+
+    /** v0.9.2: true once the rootfs for [rootfs] is unpacked and provisioned. */
+    fun isReady(rootfs: File): Boolean = isInstalled(rootfs)
+
+    /** v0.9.2: PRoot reported a seccomp failure for a long-lived process; retry later ones without it. */
+    fun disableSeccomp() { seccompDisabled = true }
+
+    /**
      * Ubuntu's bin/sh is a relative symlink (→ dash). Links are still resolved inside the rootfs,
      * never against the host. The marker records the distro so a stale Alpine tree from <= 0.3.x
      * is detected and replaced instead of being reused.

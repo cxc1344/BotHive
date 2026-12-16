@@ -120,6 +120,8 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
     var input by remember { mutableStateOf("") }
     var showAgentFiles by remember { mutableStateOf(false) }
     var showAgentMemory by remember { mutableStateOf(false) }
+    var switchEngine by remember { mutableStateOf(false) }
+    if (switchEngine) EngineSwitchDialog(store, AGENT_ID, go) { switchEngine = false }
     val staged = remember { mutableStateListOf<AttachItem>() }
     val pickFiles = AttachPickerLauncher { staged.addAll(it) }
     // v0.9.0: content shared to the Agent from another app arrives as a draft (not sent).
@@ -182,6 +184,8 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
                 alwaysShowTitle = true
             ) {
                 HiveIconButton(Ic.Add, "新对话", tint = if (!busy && msgs.isNotEmpty()) HiveColors.ink else HiveColors.ink3, onClick = { if (!busy && msgs.isNotEmpty()) store.newAgentSession() })
+                HiveIconButton(Ic.Bolt, "切换引擎", onClick = { switchEngine = true })
+                HiveIconButton(Ic.Info, "资料", onClick = { go(Screen.AgentProfile(AGENT_ID)) })
                 HiveIconButton(Ic.Tune, "Agent 设置", onClick = { go(Screen.AgentSettings) })
                 var more by remember { mutableStateOf(false) }
                 Box {
@@ -206,6 +210,7 @@ fun AgentChatScreen(store: Store, go: (Screen) -> Unit) {
                     )
                 }
             }
+            CliRunPill(AGENT_ID)
             ApprovalCards(store, AGENT_ID)
         }
 
