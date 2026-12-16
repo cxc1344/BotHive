@@ -51,7 +51,9 @@ object Agent {
     private val AGENT_ONLY = setOf(
         "fs_list", "fs_read", "fs_write", "fs_delete", "fs_scan", "device_status", "app_usage", "list_apps",
         "launch_app", "open_url", "recent_notifications", "shizuku_shell", "phone_task", "screen_mode",
-        "screen_shot", "screen_dump", "tap_at", "long_press", "drag_at", "tap_text", "input_text", "press_key"
+        "screen_shot", "screen_dump", "tap_at", "long_press", "drag_at", "tap_text", "input_text", "press_key",
+        // v0.9.2: the main agent manages and dispatches the other agents.
+        "bot_list", "bot_create", "bot_send", "bot_status", "bot_cancel"
     )
     /** Classes whose string arguments are scanned by the leak guard before they leave the device. */
     private val LEAK_SCAN = setOf(
@@ -211,6 +213,21 @@ object Agent {
             "name", "body"))
         HiveForge.buildAgentToolSchemas().forEach { put(it) }
         if (isAgent) {
+            // v0.9.2: agents (CLI engines or BotHive bots) the main agent can create and hand work to.
+            put(fn("bot_list", "列出所有 Agent:名字、id、引擎(Codex/Claude Code/Antigravity/自定义 ACP/BotHive)、模型、电脑(本机/云端)、权限模式,以及谁正在工作、在做哪一步。", JSONObject()))
+            put(fn("bot_create", "创建一个新 Agent(会先请用户确认)。engine: codex / claude / antigravity / bothive / 已注册的自定义 ACP id;mode: default / accept_edits / plan / read_only / auto / bypass(后两个不再逐项确认,用户批准时会特别提示);computer: local(默认,手机本机)或 cloud(需 machine_id,只在云端执行命令和存文件,CLI 本身始终在本机)。",
+                JSONObject().put("name", str("Agent 名字")).put("engine", str("codex / claude / antigravity / bothive / 自定义 ACP id,默认 codex"))
+                    .put("model", str("可选,模型 id(CLI 自己列出的)")).put("effort", str("可选,思考强度")).put("mode", str("可选,权限模式,默认 default"))
+                    .put("computer", str("可选,local 或 cloud")).put("machine_id", str("cloud 时的 InstaBox 机器 id"))
+                    .put("instructions", str("可选,这个 Agent 的长期指令(写入它工作目录的 AGENTS.md/CLAUDE.md/GEMINI.md)")), "name"))
+            put(fn("bot_send", "把一段话原样作为用户消息发给某个 Agent(它的对话里会显示来自你)。wait=true(默认)等它这一轮做完并返回它的回复和改动的文件;wait=false 只投递不等。",
+                JSONObject().put("bot", str("Agent 的 id 或名字")).put("message", str("要转达/派给它的话,写清目标与验收标准"))
+                    .put("wait", JSONObject().put("type", "boolean").put("description", "是否等待结果,默认 true"))
+                    .put("timeout_sec", JSONObject().put("type", "integer").put("description", "最长等待秒数,默认 900")), "bot", "message"))
+            put(fn("bot_status", "查看某个 Agent 现在的状态:是否在工作、在做哪一步、排队的消息、上下文用量、模型与权限模式。",
+                JSONObject().put("bot", str("Agent 的 id 或名字")), "bot"))
+            put(fn("bot_cancel", "中断某个 Agent 正在进行的这一轮,并清掉它排队的消息。",
+                JSONObject().put("bot", str("Agent 的 id 或名字")), "bot"))
             put(fn("fs_list", "列出任意目录的内容(绝对路径,如 /sdcard/Download)。channel 通道:auto(默认,普通优先、自动回退 Shizuku)/ standard(普通文件权限,需用户给了所有文件访问)/ shizuku(shell 身份,能到 /data/local/tmp 等)/ root(root 身份,能进其他应用的 /data 私有目录,需 Shizuku 以 root 运行或有 su)。",
                 JSONObject().put("path", str("绝对路径")).put("channel", str("通道,可选,默认 auto")), "path"))
             put(fn("fs_read", "读取任意文本文件(绝对路径)。channel 含义同 fs_list。",
@@ -451,6 +468,19 @@ object Agent {
         return executeTool(store, bot, name, a, args, depth, chatId)
     }
 
+    /** v0.9.2: tools a CLI-engine main agent reaches through the bothive-hive MCP server. */
+    val HIVE_TOOLS = setOf("bot_list", "bot_create", "bot_send", "bot_status", "bot_cancel")
+
+    /**
+     * v0.9.2: runs one bot_* call made by a CLI-engine agent (bothive-hive MCP → bridge → here) with
+     * exactly the rules of BotHive's own engine: the policy gate (bot_create asks the user through the
+     * 管理 Agent policy unless it is set to auto; the card lands in [chatId]) and the dispatch rules.
+     */
+    suspend fun runHiveTool(store: Store, bot: Bot, name: String, argsJson: String, chatId: String): String {
+        if (name !in HIVE_TOOLS) return "未知工具 $name"
+        return Vault.redact(runTool(store, store.resolved(bot), name, argsJson, 0, chatId))
+    }
+
     /**
      * v0.7.0: replays a tool call the user approved. Skips the approval gate once, but the
      * payment floor (HANDOFF) and the Guard checks inside each tool still apply.
@@ -489,6 +519,10 @@ object Agent {
             "create_skill" -> "创建技能「${s("name")}」"
             "run_workflow" -> "启动工作流「${s("name")}」"
             "ask_bot" -> "给「${s("bot_name")}」发消息:${s("message")}"
+            "bot_create" -> "创建 Agent「${s("name")}」· ${s("engine").ifBlank { "codex" }} · 权限 ${CliParsers.modeLabel(s("mode").ifBlank { "default" })}" +
+                (if (s("mode") == "bypass" || s("mode") == "auto") "(不再逐项确认)" else "") + if (s("computer") == "cloud") " · 云端 ${s("machine_id")}" else ""
+            "bot_send" -> "派给「${s("bot")}」:${s("message")}"
+            "bot_cancel" -> "中断「${s("bot")}」"
             else -> if (name.startsWith("mcp_")) "调用外部工具 $name" else "$name ${a.toString().take(80)}"
         }
         return LeakGuard.mask(Vault.redact(text)).take(160)
@@ -645,12 +679,61 @@ object Agent {
                     runInterruptible(Dispatchers.IO) { sb.exec(cmd) }
                 }
             }
+            "bot_list" -> {
+                val others = withContext(Dispatchers.Main) { store.bots.toList() }
+                BotTools.listText(others, CliAgents.working.toMap())
+            }
+            "bot_create" -> {
+                val names = withContext(Dispatchers.Main) { store.bots.map { it.name }.toSet() + listOfNotNull(store.agent.value?.name) }
+                val custom = CliHub.backends.value.mapNotNull { b -> b.optString("id").takeIf { it.startsWith("acp:") }?.removePrefix("acp:") }.toSet()
+                val (spec, err) = BotTools.parseCreate({ k -> a.optString(k, "") }, names, custom)
+                if (spec == null) return "没有创建:$err"
+                val nb = BotTools.newBot(spec, java.util.UUID.randomUUID().toString().take(8), store.resolved(bot))
+                val ok = withContext(Dispatchers.Main) { store.saveBot(nb) }
+                if (!ok) return "保存失败,没有创建。"
+                "已创建 Agent「${nb.name}」(id ${nb.id})。" + if (nb.isCli) "它的引擎需要在手机上登录过才能工作;用 bot_send 给它派活。" else ""
+            }
+            "bot_send", "bot_status", "bot_cancel" -> {
+                val target = withContext(Dispatchers.Main) { BotTools.resolve(store.bots.toList(), a.optString("bot")) }
+                    ?: return "找不到 Agent「${a.optString("bot")}」。先用 bot_list 看看有哪些。"
+                when (name) {
+                    "bot_status" -> {
+                        if (!target.isCli) return "「${target.name}」是 BotHive Agent(${target.model})," + if (store.busy.contains("bot:${target.id}")) "正在回复。" else "空闲。"
+                        val m = CliAgents.status(store, target.id)
+                        "「${target.name}」状态:${m.optString("state")}" +
+                            (CliAgents.working[target.id]?.let { ",$it" } ?: "") +
+                            ",排队 ${m.optJSONArray("queue")?.length() ?: 0} 条" +
+                            CliParsers.contextLabel(m).let { if (it.isBlank()) "" else ",$it" } +
+                            ",模型 ${m.optString("model").ifBlank { "默认" }},权限 ${CliParsers.modeLabel(m.optString("mode"))}"
+                    }
+                    "bot_cancel" -> {
+                        if (target.isCli) CliAgents.cancel(store, target.id) else withContext(Dispatchers.Main) { store.stopChat("bot:${target.id}") }
+                        "已中断「${target.name}」。"
+                    }
+                    else -> {
+                        if (!target.allowDispatch) return "「${target.name}」设置为不接受派活。"
+                        if (depth >= 1) return "为避免循环,被派活的一方不能再派活。"
+                        val msg = a.optString("message")
+                        if (target.isCli) {
+                            val r = CliAgents.send(store, target.id, msg, bot.name, a.optBoolean("wait", true), a.optInt("timeout_sec", 900).coerceIn(30, 3600))
+                            BotTools.resultText(target.name, r)
+                        } else {
+                            executeTool(store, bot, "ask_bot", JSONObject().put("bot_name", target.name).put("message", msg), args, depth, chatId)
+                        }
+                    }
+                }
+            }
             "ask_bot" -> {
                 if (depth >= 1) return "为避免循环,被求助的一方不能再求助其他 Bot。"
                 val targetName = a.optString("bot_name")
                 val target: Bot? = store.bots.firstOrNull { it.name == targetName && it.id != bot.id }
                     ?: store.agent.value?.takeIf { it.name == targetName && bot.id != AGENT_ID }
                 if (target == null) return "找不到名为「$targetName」的 Bot 或 Agent。"
+                if (target.isCli) {
+                    // v0.9.2: a CLI agent gets the message in its own conversation, marked as from this Bot.
+                    val r = CliAgents.send(store, target.id, a.optString("message"), bot.name, wait = true)
+                    return BotTools.resultText(target.name, r)
+                }
                 val dm = store.dmId(bot.id, target.id)
                 withContext(Dispatchers.Main) {
                     store.addDm(dm, Msg(role = "assistant", text = a.optString("message"), from = bot.id))

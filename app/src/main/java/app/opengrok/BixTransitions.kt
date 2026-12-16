@@ -90,6 +90,9 @@ fun bixLandingFor(screen: Screen): BixLanding = when (screen) {
     is Screen.EditWorkflow,
     is Screen.EditMcp,
     is Screen.EditSkill -> BixLanding(0.84f, 0.10f, BixAction.Coding, Color(0xFFC8FF00))
+    Screen.Today -> BixLanding(0.50f, 0.27f, BixAction.Idle, Color(0xFFFFD166))
+    Screen.CliHub, is Screen.CliEngine, is Screen.AgentComputer -> BixLanding(0.82f, 0.10f, BixAction.Coding, Color(0xFFC8FF00))
+    is Screen.AgentProfile -> BixLanding(0.84f, 0.10f, BixAction.Thinking, Color(0xFFFFD166))
 }
 
 private data class BixFlightJob(

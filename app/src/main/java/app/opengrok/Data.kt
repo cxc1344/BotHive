@@ -40,8 +40,33 @@ data class Bot(
     /** Attached skill packs whose content joins the system prompt. */
     val skillIds: List<String> = emptyList(),
     /** When true, shell commands pause for the user's in-chat approval before running. */
-    val shellApproval: Boolean = false
-)
+    val shellApproval: Boolean = false,
+    // v0.9.2「CLI 舱」: what runs this agent and where. engine "" = BotHive's own loop on a model API
+    // (the fields above); "codex" / "claude" / "antigravity" / "acp:<id>" = that CLI, always on the phone.
+    val engine: String = "",
+    val cliModel: String = "",
+    val cliEffort: String = "",
+    /** default · accept_edits · plan · read_only · auto · bypass */
+    val cliMode: String = "default",
+    /** "local" (the phone's PRoot) or "cloud" (InstaBox machine [cloudMachineId]: commands and files only). */
+    val computer: String = "local",
+    val cloudMachineId: String = "",
+    /** The bridge session that is this agent's one conversation. */
+    val cliSessionId: String = "",
+    /** The main agent may hand work to this agent (bot_send). */
+    val allowDispatch: Boolean = true,
+    /** v0.9.2 avatar: "" = generated bee · "img:<file>:circle|square" (copy in files/avatars) · "mono:<color>" (monogram). */
+    val avatar: String = "",
+    // v0.9.2 engine switch (Key 模式 ⇄ CLI 引擎模式): the CLI choice kept while the agent is in Key mode
+    // (the Key-mode model/provider stay in the fields above while it is in CLI mode), and a one-time
+    // handoff (instructions + recent context) for the next CLI session.
+    val parkedEngine: String = "",
+    val parkedCliModel: String = "",
+    val parkedCliEffort: String = "",
+    val handoff: String = ""
+) {
+    val isCli: Boolean get() = engine.isNotBlank()
+}
 
 /** A reusable API connection preset (Operit-style model config): one base URL + key, many Bots can share it. */
 data class Provider(
@@ -54,6 +79,9 @@ data class Provider(
 
 /** Reserved Bot id of the on-device Agent (Agent mode). It is stored separately from the cloud Bot list. */
 const val AGENT_ID = "agent"
+
+/** v0.9.2: standing instructions of the default main agent. */
+const val MAIN_AGENT_PROMPT = "你是用户的主智能体。能自己做的事就直接做；需要别的 Agent 时用 bot_list 看有哪些、用 bot_send 把任务原话转给它（对方会在自己的对话里看到这条消息来自你），需要新 Agent 时用 bot_create（会先请用户确认）。转达时写清目标、约束和验收标准，拿到结果后用一句话向用户汇报。"
 
 /** Built-in skill packs seeded once on first run (deletable; never re-seeded after the flag is set). */
 val PRESET_SKILLS: List<Skill> = listOf(
@@ -211,6 +239,27 @@ const val AGENT_DEFAULT_PROMPT =
     "动手前先想清楚步骤;涉及写/删文件先确认路径在授权目录内。完成任务后简洁汇报做了什么、结果如何。"
 
 data class Group(val id: String, val name: String, val memberIds: List<String>)
+
+/** v0.9.2: group chat limits (UI, model and storage all check these; unit-tested in V092ExtrasTest). */
+object GroupRules {
+    const val MAX_MEMBERS = 6
+    const val MIN_MEMBERS = 2
+    const val FULL_MESSAGE = "群聊最多 $MAX_MEMBERS 个 Agent"
+
+    /** Null when [memberIds] is a valid member list, else the reason. */
+    fun validate(memberIds: List<String>): String? = when {
+        memberIds.distinct().size != memberIds.size -> "成员重复"
+        memberIds.size > MAX_MEMBERS -> FULL_MESSAGE + "，当前选了 ${memberIds.size} 个"
+        memberIds.size < MIN_MEMBERS -> "至少选 $MIN_MEMBERS 个 Agent"
+        else -> null
+    }
+
+    /** Whether one more member can be picked. */
+    fun canAdd(current: Int): Boolean = current < MAX_MEMBERS
+
+    /** Loading older data: keeps the first [MAX_MEMBERS] distinct members. */
+    fun clamp(memberIds: List<String>): List<String> = memberIds.distinct().take(MAX_MEMBERS)
+}
 
 data class GuardEntry(val time: Long, val botId: String, val cmd: String, val reason: String)
 
