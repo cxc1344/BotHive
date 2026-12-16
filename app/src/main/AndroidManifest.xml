@@ -9,6 +9,8 @@
     <!-- Background keep-alive ("后台保活"): foreground service, boot restart, battery-exemption prompts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- v0.9.2: 保持唤醒 for InstaBox cloud computers (renews an activity lease every 25 minutes). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -151,5 +153,13 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+        <!-- v0.9.2: keeps InstaBox cloud computers awake while 保持唤醒 is on; exact alarms restart it under Doze. -->
+        <service
+            android:name=".InstaBoxKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <receiver
+            android:name=".InstaBoxKeepAliveReceiver"
+            android:exported="false" />
     </application>
 </manifest>
