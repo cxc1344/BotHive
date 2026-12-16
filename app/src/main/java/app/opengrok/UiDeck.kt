@@ -947,6 +947,8 @@ fun MyHiveScreen(store: Store, go: (Screen) -> Unit) {
                 HiveDivider(inset = 64.dp)
                 HiveListRow("添加 MCP 服务", "远程工具会出现在所有 Bot 的工具列表里", leading = { DeckIcon(Ic.Link) }, onClick = { go(Screen.EditMcp(null)) })
                 HiveDivider(inset = 64.dp)
+                HiveListRow("CLI 舱", "Codex · Claude Code · Antigravity：安装、登录、模型、云端电脑与网络", leading = { DeckIcon(Ic.Terminal) }, onClick = { go(Screen.CliHub) })
+                HiveDivider(inset = 64.dp)
                 HiveListRow("工具工坊 · Forge", "让 Bot 自己造小工具", leading = { DeckIcon(Ic.Tune) }, onClick = { go(Screen.HiveForge) })
             }
         }
@@ -996,7 +998,7 @@ fun MyHiveScreen(store: Store, go: (Screen) -> Unit) {
         }
         item {
             Text(
-                "BotHive 0.9.0", style = HiveType.micro,
+                "BotHive 0.9.2", style = HiveType.micro,
                 modifier = Modifier.fillMaxWidth().padding(top = HiveSpace.l), textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }

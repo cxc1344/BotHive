@@ -262,8 +262,23 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
                     Text(e.cmd, color = Fg, fontSize = 13.sp, fontFamily = HiveFonts.Mono, modifier = Modifier.padding(top = 4.dp))
                 }
             }
+            SettingsDivider()
+            Text("关于", style = HiveType.headline)
+            run {
+                var showDisclaimer by remember { mutableStateOf(false) }
+                val ctx = LocalContext.current
+                SettingsRow(onClick = { showDisclaimer = !showDisclaimer }) {
+                    Column(Modifier.weight(1f)) {
+                        Text("CLI 舱免责声明", style = HiveType.body)
+                        val v = Disclaimer.acceptedVersion(ctx)
+                        Text(if (v > 0) "已于 ${fmt.format(Date(Disclaimer.acceptedAt(ctx)))} 同意第 $v 版" else "尚未同意（首次使用 CLI 舱时会显示）", color = Sub, fontSize = 13.sp)
+                    }
+                }
+                if (showDisclaimer) Text(Disclaimer.TEXT, style = HiveType.caption)
+                Text("隔离设计参考了 Claude Cage（MIT），未使用其代码。", color = Sub, fontSize = 12.sp)
+            }
             Spacer(Modifier.height(8.dp))
-            Text("BotHive 0.9.1「水珠」 · 玻璃：" + app.opengrok.liquid.LiquidTiers.label(LiquidGlassTier.current), style = HiveType.micro)
+            Text("BotHive 0.9.2「CLI 舱」 · 玻璃：" + app.opengrok.liquid.LiquidTiers.label(LiquidGlassTier.current), style = HiveType.micro)
             Spacer(Modifier.height(16.dp))
         }
     }

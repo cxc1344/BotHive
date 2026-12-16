@@ -1,0 +1,7 @@
+Browser sign-in isn't available here (no graphical display available); switching to manual code entry.
+
+Open this URL in a browser to sign in with Google:
+
+  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com&code_challenge=5gR1nEOLs8NN8o4t7zzdK22Z8BpPvtYPswEparsA7A4&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fflexible-api&state=5TOpJNVOCLsCIMk136WOAg
+
+Paste the authorization code (or full callback URL) and press Enter:
