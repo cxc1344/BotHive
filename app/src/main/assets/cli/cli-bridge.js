@@ -946,12 +946,23 @@ function spawnLogin(l, bin, args) {
   l.timer.unref();
 }
 /** Official native device-code mode needs no browser callback to 127.0.0.1. */
-function spawnCodexDevice(l, bin) {
+async function spawnCodexDevice(l, bin) {
+  // Device auth may discard the current login. Require an explicit logout to switch.
+  const status = await runCapture(bin, ['login', 'status'], { engine: 'codex', cwd: HOME, timeoutMs: 6000 });
+  if (l.state !== 'starting') return;
+  if (status.code === 0) {
+    codexControl.close('核对已有登录');
+    const current = await codexControl.request('account/read', { refreshToken: false }, 15000);
+    return finishLogin(l, !!current?.account, '请刷新已有账号状态。', 'status_failed');
+  }
+  if (status.code !== 1 || !/not logged in/i.test(status.out))
+    return finishLogin(l, false, '无法确认已有账号。', 'status_failed');
+  let endpoint = '', challenge = '';
   const proc = spawn(bin, ['login', '--device-auth'], { env: agentEnv('codex'), cwd: HOME, stdio: ['ignore', 'pipe', 'pipe'] });
   l.proc = proc;
   let last = '';
   function read(stream) {
-    let tail = '';
+    let tail = '', expectCode = false;
     stream.setEncoding('utf8');
     function line(raw) {
       if (!['starting', 'waiting'].includes(l.state)) return;
@@ -961,14 +972,30 @@ function spawnCodexDevice(l, bin) {
       for (const match of text.match(URL_RE) || []) {
         try {
           const u = new URL(match.replace(/[),.;]+$/, ''));
-          if (u.hostname === 'auth.openai.com' && (u.port === '' || u.port === '443') &&
-              u.pathname === '/codex/device' && !u.search && !u.hash && !u.username && !u.password) l.url = u.href;
+          if (u.protocol === 'https:' && u.hostname === 'auth.openai.com' && (u.port === '' || u.port === '443') &&
+              u.pathname === '/codex/device' && !u.search && !u.hash && !u.username && !u.password) endpoint = u.href;
         } catch (_) {}
       }
-      const code = text.match(/\b[A-Z0-9]{4,6}-[A-Z0-9]{4,6}\b/) || text.trim().match(/^[A-Z0-9]{6,12}$/);
-      if (code && (l.url || /code|代码/i.test(text))) l.userCode = code[0];
+      const value = text.trim();
+      if (/^(?:\d+[.)]\s*)?(?:Enter (?:this )?(?:one-time )?code|Code)\b/i.test(value)) {
+        expectCode = true;
+      } else if (expectCode && value) {
+        if (/^[A-Za-z0-9-]{4,32}$/.test(value)) challenge = value;
+        expectCode = false;
+      }
+      const inline = value.match(/^(?:Enter (?:this )?(?:one-time )?)?code[:：]\s*([a-z0-9-]{4,32})$/i);
+      if (inline) challenge = inline[1];
+      if (/^[A-Z0-9]{4,6}-[A-Z0-9]{4,6}$/.test(value)) challenge = value;
       if (/token.exchange|auth\.openai\.com\/oauth\/token/i.test(text)) last = 'oauth_exchange';
-      if (l.url && l.userCode) l.state = 'waiting';
+      if (endpoint && challenge && l.state === 'starting') {
+        clearTimeout(l.timer);
+        l.url = endpoint; l.userCode = challenge; l.state = 'waiting';
+        l.timer = setTimeout(() => {
+          if (l.proc) { try { l.proc.kill('SIGTERM'); } catch (_) {} }
+          finishLogin(l, false, '设备码登录超时，请重新获取。', 'callback_timeout');
+        }, Math.max(1, 15 * 60_000 - (now() - l.startedAt)));
+        l.timer.unref();
+      }
     }
     stream.on('data', chunk => {
       const lines = (tail + chunk).split(/\r?\n/);
@@ -997,8 +1024,8 @@ function spawnCodexDevice(l, bin) {
   });
   l.timer = setTimeout(() => {
     if (l.proc) { try { l.proc.kill('SIGTERM'); } catch (_) {} }
-    finishLogin(l, false, '设备码登录超时，请重新获取。', 'callback_timeout');
-  }, 10 * 60_000);
+    finishLogin(l, false, '获取设备码超时，请检查网络。', 'device_network');
+  }, 20_000);
   l.timer.unref();
 }
 async function startLogin(engine, method, opts) {
@@ -1008,7 +1035,7 @@ async function startLogin(engine, method, opts) {
   if ([...logins.values()].some(l => l.engine === engine && ['starting', 'waiting'].includes(l.state))) {
     throw new Error('已经有一个登录流程，请先完成或取消它');
   }
-  const l = newLogin(engine, method || 'browser');
+  const l = newLogin(engine, method || (engine === 'codex' ? 'device' : 'browser'));
   try { return await beginLogin(l, def, opts); }
   catch (e) {
     finishLogin(l, false, '登录服务启动失败');
@@ -1019,7 +1046,10 @@ async function startLogin(engine, method, opts) {
 async function beginLogin(l, def, opts) {
   const engine = l.engine;
   if (engine === 'codex') {
-    if (l.method === 'device') { spawnCodexDevice(l, def.bin()); return l; }
+    if (l.method === 'device') {
+      spawnCodexDevice(l, def.bin()).catch(() => finishLogin(l, false, '无法核对登录状态。', 'status_failed'));
+      return l;
+    }
     const rpc = await codexControl.get();
     if (l.state !== 'starting') return l; // Cancelled by a reattached screen while the RPC initialised.
     l.rpc = rpc;

@@ -1250,7 +1250,7 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
                 check(id.matches(Regex("login_[a-f0-9]{12}"))) { "登录返回无效，请重试" }
                 login = r
                 stage = LoginStage.AWAITING_BROWSER
-                launchWhenReady = true
+                launchWhenReady = engine != "codex" || method != "device"
                 loginId = id
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { msg = e.message.orEmpty() }
@@ -1273,13 +1273,13 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
         }
         if (st?.optBoolean("installed") == true) {
             SectionTitle("登录")
-            Text(if (engine == "codex") "浏览器登录依赖本机回调；如果回不来，可以改用设备码。"
+            Text(if (engine == "codex") "推荐设备码登录，无需本机回调。请先在 ChatGPT 安全设置中开启设备码登录。切换账号请先退出。"
                 else "点登录会打开系统浏览器；只有工具明确要求时才需要粘贴授权码。", style = HiveType.caption)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (engine) {
                     "codex" -> {
-                        HiveButton("ChatGPT 登录", compact = true, enabled = !opening && loginId.isBlank()) { startLogin("browser") }
-                        HiveButton("设备码", compact = true, kind = HiveButtonKind.Secondary, enabled = !opening && loginId.isBlank()) { startLogin("device") }
+                        HiveButton("ChatGPT 设备码登录", compact = true, enabled = !opening && loginId.isBlank()) { startLogin("device") }
+                        HiveButton("浏览器登录", compact = true, kind = HiveButtonKind.Secondary, enabled = !opening && loginId.isBlank()) { startLogin("browser") }
                     }
                     "claude" -> { HiveButton("Claude 订阅登录", compact = true) { startLogin("claudeai") }; HiveButton("Console 登录", compact = true, kind = HiveButtonKind.Secondary) { startLogin("console") } }
                     "antigravity" -> HiveButton("Google 登录", compact = true) { startLogin("browser") }
@@ -1292,12 +1292,12 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
                     Text(LoginFlow.label(stage), style = HiveType.bodyStrong)
                     val url = l.optString("url")
                     if (url.isNotBlank()) {
-                        HiveButton("再次打开浏览器", compact = true, kind = HiveButtonKind.Secondary, enabled = trustedLink(url)) {
+                        HiveButton(if (opened) "再次打开浏览器" else "打开登录页", compact = true, kind = HiveButtonKind.Secondary, enabled = trustedLink(url)) {
                             opened = trustedLink(url) && openInBrowser(ctx, url)
                         }
                     }
                     if (l.optString("userCode").isNotBlank()) {
-                        Text("一次性代码：" + l.optString("userCode"), style = HiveType.title2)
+                        SelectionContainer { Text("一次性代码：" + l.optString("userCode"), style = HiveType.title2) }
                         Text("在打开的页面输入这个代码。Codex 设备码需要先在 ChatGPT 的安全设置里开启设备码登录。", style = HiveType.caption)
                     }
                     if (engine != "codex" && l.optBoolean("needsCode") &&
@@ -1316,7 +1316,8 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
                     }
                     if (stage == LoginStage.FAILED) {
                         Text(l.optString("error").take(300), style = HiveType.caption.copy(color = HiveColors.danger))
-                        if (engine == "codex") HiveButton("改用设备码", compact = true, enabled = loginId.isBlank()) { startLogin("device") }
+                        if (engine == "codex" && l.optString("method") == "device") HiveButton("改用浏览器", compact = true, enabled = loginId.isBlank()) { startLogin("browser") }
+                        else if (engine == "codex") HiveButton("改用设备码", compact = true, enabled = loginId.isBlank()) { startLogin("device") }
                         else HiveButton("重试", compact = true) { cancelCurrent() }
                     } else if (loginId.isNotBlank()) {
                         HiveButton("取消登录", compact = true, kind = HiveButtonKind.Secondary) { cancelCurrent() }

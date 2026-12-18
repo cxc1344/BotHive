@@ -58,13 +58,15 @@ internal object BixAuth {
         "oauth_exchange" -> CODEX_EXCHANGE_MESSAGE
         "callback_timeout" -> if (reply.optString("method") == "device") "设备码已过期，请重新获取。"
             else CODEX_WAIT_MESSAGE
+        "device_network" -> "未能获取设备码。请检查 VPN 是否覆盖 BotHive 和 CLI 舱代理设置。"
+        "status_failed" -> "无法确认已有账号。请刷新登录状态后重试。"
         "device_failed" -> "设备码登录没完成。请确认 ChatGPT 安全设置允许设备码，或改用浏览器。"
         "interrupted" -> "${CliParsers.engineLabel(reply.optString("engine"))} 登录进程已退出或网络设置已改变，请重试。"
         else -> "未完成登录，请重试。"
     }
 
     fun methods(engine: String) = when (engine) {
-        "codex" -> listOf("browser" to "ChatGPT", "device" to "设备码")
+        "codex" -> listOf("device" to "设备码", "browser" to "ChatGPT")
         "claude" -> listOf("claudeai" to "Claude 订阅", "console" to "Console")
         "antigravity" -> listOf("browser" to "Google")
         else -> emptyList()
@@ -417,7 +419,7 @@ internal class BixSetup(
                     check(url.isBlank() || BixAuth.trusted(engine, url))
                     login = BixSignIn(flowId, url, reply.optString("userCode"), engine != "codex" && reply.optBoolean("needsCode"))
                     stage = if (url.isEmpty()) BixStage.Opening else BixStage.Waiting
-                    if (returned) {
+                    if (returned && !(engine == "codex" && method == "device")) {
                         returned = false
                         val refreshed = backend.check(engine)
                         update(refreshed)

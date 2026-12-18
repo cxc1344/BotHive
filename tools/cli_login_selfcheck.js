@@ -30,7 +30,9 @@ const fake = [
 'const finish=(id,success,error)=>write({method:"account/login/completed",params:{loginId:id,success,error}});',
 'fs.appendFileSync(file("spawn"),JSON.stringify([process.argv.slice(2),process.env.HTTPS_PROXY||"",process.env.NO_PROXY||""])+"\\n");',
 'if (process.argv[2]==="--version") { console.log("codex 0.160.0");process.exit(0); }',
+'if (process.argv[2]==="login" && process.argv[3]==="status") { if(saved())process.exit(0); console.error("Not logged in");process.exit(1); }',
 'if (process.argv[2]==="login" && process.argv[3]==="--device-auth") {',
+'  if(mode()==="stall"){setInterval(()=>{},1000);return;}',
 '  process.stdout.write("Open https://auth.openai.com/code");',
 '  setTimeout(()=>process.stdout.write("x/device\\nEnter code:\\nABCD-EFGH\\n"),20);',
 '  if (mode()==="device-ok") setTimeout(()=>{fs.writeFileSync(file("auth"),"new");process.exit(0)},350);',
@@ -128,7 +130,7 @@ async function main() {
     report('duplicate starts refused; replacement proxy and control-process exit both settle old attempts');
 
     setMode('device-ok');
-    const device = await login('device');
+    const device = await login(); assert.equal(device.method, 'device');
     const challenge = await state(device, 'waiting');
     assert.equal(challenge.url, 'https://auth.openai.com/codex/device');
     assert.equal(challenge.userCode, 'ABCD-EFGH');
@@ -139,7 +141,17 @@ async function main() {
     assert.ok((await api('/v1/bix/check?engine=codex')).tools[0].loggedIn);
     report('official device login parses fragmented URL, never pastes a code, reopens and checks local account');
 
-    mode('device-fail'); // Leave the older account file: failure cannot be satisfied by an older login.
+    const count = () => fs.readFileSync(path.join(fixture, 'spawn'), 'utf8').split('--device-auth').length;
+    const before = count();
+    await state(await login('device'), 'success');
+    assert.equal(count(), before);
+    report('existing account verified without launching device auth');
+    setMode('stall');
+    const stalled = await login('device');
+    await sleep(20200);
+    assert.equal((await state(stalled, 'failed')).errorKind, 'device_network');
+    report('unresponsive device challenge stops at 20 seconds');
+    setMode('device-fail');
     const no = await state(await login('device'), 'failed');
     assert.equal(no.errorKind, 'device_failed');
     const changed = await login('device');
@@ -151,7 +163,7 @@ async function main() {
     await api('/v1/login/' + cancel.id + '/cancel', {});
     const gone = await state(cancel, 'cancelled');
     assert.equal(gone.userCode, ''); assert.equal(gone.url, '');
-    report('older credentials cannot complete a failed new device sign-in; cancellation clears the challenge');
+    report('failed device sign-in stays failed; cancellation clears the challenge');
 
     setMode('cancel-init');
     await api('/v1/net', { global: { url: proxy, noProxy: 'fresh-control.invalid' } });

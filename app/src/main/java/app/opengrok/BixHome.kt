@@ -116,7 +116,7 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
     val engine = CliParsers.engineLabel(setup.engine)
     OnResume { setup.onReturn() }
     LaunchedEffect(pending?.url) {
-        if (!pending?.url.isNullOrEmpty() && !setup.opened) setup.open()
+        if (!pending?.url.isNullOrEmpty() && pending?.deviceCode.isNullOrBlank() && !setup.opened) setup.open()
     }
     LaunchedEffect(stage) { list.scrollTo(0) }
     BackHandler(enabled = useKey || stage == BixStage.Method) { if (useKey) useKey = false else setup.back() }
@@ -196,7 +196,7 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
                     })
                     if (pending != null && stage == BixStage.Waiting) {
                         if (pending.deviceCode.isNotBlank()) SelectionContainer { Text("设备码  " + pending.deviceCode, style = HiveType.title2) }
-                        HiveButton("再次打开登录页") { setup.open() }
+                        HiveButton(if (setup.opened) "再次打开登录页" else "打开登录页") { setup.open() }
                         if (pending.acceptsCode) {
                             Field("仅粘贴官方授权码", code, { code = it.take(4096) },
                                 visual = androidx.compose.ui.text.input.PasswordVisualTransformation())

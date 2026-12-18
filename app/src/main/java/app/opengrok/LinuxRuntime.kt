@@ -437,6 +437,30 @@ internal object LinuxRuntime {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    // A long-lived guest can outlive the Wi-Fi or VPN used at installation.
+    @Synchronized
+    fun refreshCliDns(ctx: Context, rootfs: File) {
+        runCatching {
+            val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val network = cm.activeNetwork ?: return
+            val servers = cm.getLinkProperties(network)?.dnsServers.orEmpty()
+                .filterNot { it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isMulticastAddress }
+                .mapNotNull { it.hostAddress }.filter { it.matches(Regex("[0-9a-fA-F:.]+")) }
+                .distinct().take(3)
+            if (servers.isEmpty()) return
+            val etc = File(rootfs, "etc")
+            if (!etc.isDirectory || etc.canonicalFile != etc.absoluteFile) return
+            val tmp = java.nio.file.Files.createTempFile(etc.toPath(), ".resolver-", ".tmp")
+            try {
+                tmp.toFile().writeText(servers.joinToString("\n") { "nameserver $it" } + "\noptions timeout:2 attempts:2\n")
+                java.nio.file.Files.move(tmp, File(etc, "resolv.conf").toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                java.nio.file.Files.deleteIfExists(tmp)
+            }
+        }
+    }
+
     private fun writeResolver(rootfs: File) {
         val etc = File(rootfs, "etc")
         etc.mkdirs()

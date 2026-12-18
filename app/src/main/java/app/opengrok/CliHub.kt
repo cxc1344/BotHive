@@ -154,6 +154,7 @@ internal object CliHub {
         }
         val tok = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val binds = listOf(botsDir(ctx).absolutePath to "/bots")
+        LinuxRuntime.refreshCliDns(ctx, rootfs)
         val proc = LinuxRuntime.spawnLong(
             ctx, BOT_ID, rootfs, ws,
             CliNet.bridgeCommand(nodeRel),
@@ -485,7 +486,10 @@ internal object CliHub {
 
     suspend fun apost(ctx: Context, path: String, body: JSONObject = JSONObject(), timeoutSec: Long = 0): JSONObject {
         if (!ensure(ctx)) throw IOException(phaseText.value.ifBlank { "CLI 运行环境没有启动" })
-        return withContext(Dispatchers.IO) { post(path, body, timeoutSec) }
+        return withContext(Dispatchers.IO) {
+            if (path == "/v1/login") LinuxRuntime.refreshCliDns(ctx, rootfs(ctx))
+            post(path, body, timeoutSec)
+        }
     }
 
     suspend fun refreshBackends(ctx: Context, force: Boolean = false): List<JSONObject> {
