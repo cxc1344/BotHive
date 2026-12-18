@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>浮游志 · Pelagia</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--phosphor:#8cf1ff;--sea:#020e1c}
+body{margin:0;color:#e8fcff;background:var(--sea);font:400 16px/1.7 "Inter","Noto Sans SC",sans-serif}
+main{min-height:max(100svh,650px);position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-rows:auto 1fr auto;padding:4vh 6vw 6vh;background:radial-gradient(ellipse at 78% 0%,#06456a,transparent 63%),linear-gradient(125deg,#030e1c,#032642 64%,#020c1d)}
+header,footer,.track{display:flex;justify-content:space-between;align-items:center}
+header{padding-bottom:22px;border-bottom:1px solid #b9eaff44}
+header b{font:400 26px "Instrument Serif",serif;letter-spacing:.05em}
+small,label,output,footer{font:400 13px/1.55 "DM Mono","Noto Sans SC",monospace;letter-spacing:.1em}
+header small,footer,.track{color:#abd2e1}
+article{align-self:center;padding:50px 0;max-width:39vw}
+h1{font:italic 400 clamp(90px,12.5vw,220px)/.96 "Instrument Serif",serif;letter-spacing:-.04em;margin:.12em 0 .22em}
+article small{color:var(--phosphor)}
+article p{max-width:19em;color:#c2dfec;font-weight:400;letter-spacing:.05em}
+fieldset{border:0;padding:0;margin:34px 0 0;max-width:19em}
+output{color:var(--phosphor)}
+input{width:100%;margin:0;accent-color:var(--phosphor);height:44px;cursor:ew-resize}
+input:focus-visible{outline:2px solid var(--phosphor)}
+figure{margin:0;position:absolute;inset:0 0 0 31%;z-index:-1;pointer-events:none}
+canvas{width:100%;height:100%;display:block;mask-image:linear-gradient(transparent,#000 12%,#000 82%,transparent);animation:drift 12s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate3d(-1.5%,2%,0) rotate(1.5deg)}}
+footer{padding-top:18px;border-top:1px solid #b9eaff44}
+footer i{width:40%;height:8px;background:repeating-linear-gradient(90deg,#bcf3ff80 0 1px,transparent 1px 12px)}
+@media(max-width:860px){
+ main{padding:22px 6vw 30px;grid-template-rows:auto minmax(310px,46svh) auto auto}
+ figure{position:relative;inset:auto;margin:0 -6vw;grid-row:2}canvas{position:absolute;inset:0}
+ article{max-width:none;padding:0 0 20px}h1{font-size:min(24vw,120px)}article p{font-size:14px;max-width:28em}
+ fieldset{max-width:none;margin-top:20px}footer i{width:14%}small,footer,header small{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){canvas{animation:none}}
+</style></head>
+<body>
+<main>
+<header><b>Pelagia</b><small>浮游志　/　光的图谱</small></header>
+<figure><canvas role="img" aria-label="青色发光的水母群与细长的触丝"></canvas></figure>
+<article>
+<small>水母习作　/　夜航</small>
+<h1>Adrift</h1>
+<p>海面最后一束光沉下去以后<br>有些生命才点亮自己</p>
+<fieldset><div class="track"><label for="bloom">荧光强度</label><output for="bloom">78%</output></div>
+<input id="bloom" type="range" min="10" max="100" value="78"></fieldset>
+</article>
+<footer><span>PLANKTON STUDIES</span><i></i><span>01 / MEDUSA</span></footer>
+</main>
+<script>
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const slider = document.querySelector('#bloom');
+let seed;
+function random(){
+  seed = (1664525 * seed + 1013904223) >>> 0;
+  return seed / 4294967296;
+}
+function filament(points,alpha,width){
+  ctx.beginPath();
+  for(const [x,y] of points)ctx.lineTo(x,y);
+  ctx.strokeStyle='rgba(106,229,255,'+alpha+')';
+  ctx.lineWidth=width;
+  ctx.stroke();
+}
+function jelly(cx,cy,radius,tilt,intensity){
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(tilt);
+  ctx.scale(radius/200,radius/200);
+  ctx.globalAlpha=intensity;
+  const halo=ctx.createRadialGradient(0,-60,0,0,-60,352);
+  halo.addColorStop(0,'#1179ab65');
+  halo.addColorStop(1,'#003d7300');
+  ctx.fillStyle=halo;
+  ctx.fillRect(-370,-430,740,740);
+  // Thin trailing tentacles and four pleated oral arms.
+  for(let j=0;j<104;j++){
+    const offset=random()*342-171;
+    const reach=150+random()*492;
+    const phase=random()*6.28;
+    const points=[];
+    for(let i=0;i<=110;i++){
+      const u=i/110;
+      const x=offset*(1-.4*u)+24*Math.sin(u*8+phase)+u*70*Math.sin(u*5);
+      points.push([x,reach*u]);
+    }
+    filament(points,.12+random()*.45,.24+random()*.95);
+  }
+  for(let arm=0;arm<4;arm++){
+    for(let j=0;j<78;j++){
+      const angle=j/78*6.28;
+      const points=[];
+      for(let i=0;i<170;i++){
+        const u=i/170;
+        const x=(arm-1.5)*42+38*Math.sin(u*9+arm)+46*Math.sin(u*4);
+        const r=(14+8*Math.cos(u*74+arm))*(1-u*.75);
+        points.push([x+r*Math.cos(angle+u*38),u*(362+arm*53)+r*Math.sin(angle+u*26)]);
+      }
+      filament(points,.14,.51);
+    }
+  }
+  const bell=ctx.createRadialGradient(-56,-118,12,0,-40,210);
+  bell.addColorStop(0,'#7dffff94');
+  bell.addColorStop(.67,'#107ec046');
+  bell.addColorStop(1,'#98eafa50');
+  ctx.fillStyle=bell;
+  ctx.beginPath();ctx.ellipse(0,0,200,172,0,Math.PI,2*Math.PI);
+  ctx.ellipse(0,0,200,44,0,0,Math.PI);ctx.fill();
+  // Latitudes follow a scalloped dome. Extra samples collect near the folded rim.
+  for(let j=0;j<=152;j++){
+    const a=Math.sin(j/152*Math.PI/2)*Math.PI/2;
+    const points=[];
+    for(let k=0;k<=256;k++){
+      const t=k/256*Math.PI*2;
+      const radial=200*Math.sin(a)*(1+.025*Math.cos(t*16)*Math.sin(a)**6);
+      const x=radial*Math.cos(t);
+      const y=-172*Math.cos(a)+radial*.21*Math.sin(t)+8*Math.sin(t*16)*Math.sin(a)**5;
+      points.push([x,y]);
+      if(random()<.036){
+        ctx.fillStyle='rgba(215,255,255,'+random()*.85+')';
+        ctx.beginPath();ctx.arc(x,y,random()*1.5,0,Math.PI*2);ctx.fill();
+      }
+    }
+    filament(points,j>138?.33:.078,.72);
+  }
+  for(let k=0;k<96;k++){
+    const points=[];
+    const t=k/96*Math.PI*2;
+    for(let i=0;i<=60;i++){
+      const a=i/60*Math.PI/2;
+      const r=200*Math.sin(a);
+      const theta=t+.035*Math.sin(a*9);
+      points.push([r*Math.cos(theta),-172*Math.cos(a)+r*.21*Math.sin(theta)]);
+    }
+    filament(points,k%6===0?.61:.15,k%6===0?1.42:.58);
+  }
+  ctx.restore();
+}
+function paint(){
+  seed=203;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  const scale=Math.min(devicePixelRatio,1.65);
+  canvas.width=w*scale;canvas.height=h*scale;ctx.scale(scale,scale);
+  ctx.globalCompositeOperation='lighter';
+  for(let i=0;i<1450;i++){
+    ctx.fillStyle='rgba(107,222,255,'+random()*.45+')';
+    ctx.beginPath();ctx.arc(random()*w,random()*h,random()**4*1.65+.14,0,6.29);ctx.fill();
+  }
+  const r=Math.min(w*.239,h*.266);
+  jelly(w*.15,h*.45,r*.29,.32,.42);
+  jelly(w*.88,h*.63,r*.43,-.31,.48);
+  jelly(w*.55,h*.36,r,-.34,1);
+}
+function glow(){
+  canvas.style.filter='brightness('+(slider.value/78)**1.6+')';
+  document.querySelector('output').value=slider.value+'%';
+}
+slider.addEventListener('input',glow);
+new ResizeObserver(paint).observe(canvas);
+new IntersectionObserver(([entry])=>canvas.style.animationPlayState=entry.isIntersecting?'running':'paused').observe(canvas);
+glow();
+</script>
+</body></html>

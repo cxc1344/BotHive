@@ -88,7 +88,7 @@ class BixArchiveTest {
                 if (apk != null) {
                     File(root, "workspace").mkdirs()
                     val bridge = File(root, "root/.bothive-cli").apply { mkdirs() }
-                    listOf("cli-bridge.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js").forEach { name ->
+                    listOf("cli-bridge.js", "bothive-http.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js").forEach { name ->
                         apk.getInputStream(apk.getEntry("assets/cli/$name")).use { src ->
                             File(bridge, name).outputStream().use { src.copyTo(it) }
                         }

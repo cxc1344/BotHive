@@ -11,6 +11,11 @@ object BixIdentity {
 
     fun preset(engine: String, names: Collection<String>): Bot {
         require(engine in EngineSwitch.CLI_ENGINES)
+        return makeRoot(engine, names)
+    }
+
+    fun keyPreset(names: Collection<String>) = makeRoot("", names)
+    private fun makeRoot(engine: String, names: Collection<String>): Bot {
         val name = generateSequence(0) { it + 1 }.map {
             when (it) { 0 -> "Bix"; 1 -> "Bix · 主 Bot"; else -> "Bix · 主 Bot $it" }
         }.first { n -> names.none { it.equals(n, true) } }

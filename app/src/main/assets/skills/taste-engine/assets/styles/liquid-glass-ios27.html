@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumen 天气 — 液态玻璃样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: liquid-glass — REAL refraction, not blur-on-a-gradient. The world behind the glass is crisp (a posterised, flat-colour dusk with hairline isobars and labels) so the lens has something to bend. Glass = displacement-map lens (edges bend what is under them) + specular rim + a touch of saturation. Zero CSS gradients, zero blurred colour blobs. One tactile set piece: a draggable loupe and a time-of-day dial that recolours the flat bands. */
+:root{--ink:#fff;--soft:rgb(255 255 255 / .78);--f:"Inter","Noto Sans SC",-apple-system,system-ui,sans-serif;--sp:cubic-bezier(.2,1.25,.4,1)}
+[data-t="dusk"]{--b1:#2b2a5e;--b2:#4b3a7a;--b3:#8a4b86;--b4:#d0597a;--b5:#f08a62;--b6:#f7b774;--b7:#fbd9a0;--sun:#fff1c9;--m1:#3a2a55;--m2:#2a1f45;--m3:#1b1432;--star:0}
+[data-t="dawn"]{--b1:#5d86c4;--b2:#7ba3d6;--b3:#a9c4e2;--b4:#d6d9e6;--b5:#f2cfc4;--b6:#f7d4a5;--b7:#fdeac4;--sun:#fffbe8;--m1:#6f86a8;--m2:#566f93;--m3:#3d5276;--star:0}
+[data-t="night"]{--b1:#05060f;--b2:#080b1c;--b3:#0c1230;--b4:#121a43;--b5:#1a2459;--b6:#233068;--b7:#2d3c78;--sun:#e9efff;--m1:#101735;--m2:#0b1129;--m3:#070b1c;--star:1}
+*{box-sizing:border-box;margin:0}
+html{background:#1b1432;color:var(--ink)}
+body{font:400 16px/1.5 var(--f);min-height:100svh;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:20px}
+a{color:inherit;text-decoration:none}
+.scene{position:fixed;inset:0;z-index:-1;width:100%;height:100%}
+.scene .band{transition:fill 1100ms cubic-bezier(.4,0,.2,1)}
+.scene .sun{transition:fill 1100ms,transform 1100ms cubic-bezier(.4,0,.2,1)}
+.scene .mt{transition:fill 1100ms}
+.scene .stars{opacity:var(--star);transition:opacity 1100ms}
+.scene .iso{fill:none;stroke:#fff;stroke-opacity:.38;stroke-width:1}
+.scene text{font:500 11px var(--f);letter-spacing:.14em;fill:#fff;fill-opacity:.7}
+.glass{position:relative;background:rgb(24 16 60 / .2);backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4);border-radius:34px;
+  box-shadow:inset 1.5px 1.5px 0 rgb(255 255 255 / .75),inset -1px -1px 0 rgb(255 255 255 / .3),inset 0 0 0 1px rgb(255 255 255 / .16),0 18px 40px -16px rgb(8 6 30 / .6);isolation:isolate}
+.dock{position:fixed;left:50%;top:16px;translate:-50% 0;z-index:10;display:flex;gap:2px;padding:6px;border-radius:999px}
+.dock a{padding:10px 22px;border-radius:999px;font-weight:500;font-size:15px;color:var(--soft);transition:background-color 300ms,color 300ms,scale 420ms var(--sp)}
+.dock a:hover,.dock a[aria-current]{background:rgb(255 255 255 / .22);color:#fff}.dock a:active{scale:.94}
+.hero{min-height:100svh;padding:110px clamp(20px,5vw,72px) clamp(28px,5vh,60px);display:grid;grid-template-columns:1fr auto;align-items:end;gap:20px;position:relative}
+.big small{display:block;font-size:17px;color:var(--soft);letter-spacing:.04em;margin-bottom:26px}
+.big h1{font:200 clamp(150px,24vw,360px)/.8 var(--f);letter-spacing:-.07em;margin-left:-.05em;text-shadow:0 2px 40px rgb(10 6 40 / .25)}
+.big h1 sup{font-size:.3em;vertical-align:top;font-weight:200;letter-spacing:0}
+.big p{font-size:clamp(18px,1.8vw,24px);font-weight:500;margin-top:18px;max-width:22ch}
+.big em{display:block;font-style:normal;color:var(--soft);font-size:15px;margin-top:6px}
+.dial{display:flex;padding:5px;border-radius:999px;gap:2px;align-self:end;margin-bottom:6px}
+.dial button{font:500 15px var(--f);color:var(--soft);background:transparent;border:0;padding:10px 20px;border-radius:999px;cursor:pointer;transition:background-color 300ms,color 300ms,scale 420ms var(--sp)}
+.dial button:active{scale:.94}.dial button[aria-pressed=true]{background:rgb(255 255 255 / .9);color:#2b2a5e}
+.loupe{position:absolute;right:clamp(30px,12vw,220px);top:24vh;width:210px;aspect-ratio:1;border-radius:50%;cursor:grab;touch-action:none;z-index:6;display:grid;place-items:center;text-align:center;user-select:none}
+.loupe:active{cursor:grabbing}
+.loupe b{font:300 38px/1 var(--f);letter-spacing:-.03em;text-shadow:0 1px 10px rgb(0 0 0 / .35)}.loupe span{display:block;font:500 11px var(--f);letter-spacing:.2em;text-transform:uppercase;color:var(--soft);margin-top:6px}
+.loupe::after{content:"拖动";position:absolute;bottom:-26px;left:0;right:0;font:500 12px var(--f);letter-spacing:.3em;color:var(--soft)}
+main{max-width:1160px;margin:0 auto;padding:0 20px 60px;display:grid;grid-template-columns:repeat(12,1fr);gap:18px}
+.hrs{grid-column:1/13;padding:20px 26px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;border-radius:999px}
+.hrs div{flex:1 0 96px;text-align:center;display:grid;gap:4px;padding:6px 0}.hrs b{font-weight:500;font-size:14px;color:var(--soft)}.hrs i{font-style:normal;font-size:26px}.hrs span{font-size:21px;font-weight:600}
+.week{grid-column:1/8;padding:24px 28px}.aq{grid-column:8/13;padding:24px 28px;display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+h2{font:500 13px var(--f);letter-spacing:.14em;text-transform:uppercase;color:var(--soft);margin-bottom:10px}
+.row{display:grid;grid-template-columns:54px 34px 38px 1fr 38px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid rgb(255 255 255 / .2);font-size:17px}
+.row i{font-style:normal}.row small{color:var(--soft);font-size:16px;text-align:right}
+.bar{height:8px;border-radius:99px;background:rgb(255 255 255 / .25);position:relative}.bar::after{content:"";position:absolute;left:var(--a);right:var(--b);top:0;bottom:0;background:#fff;border-radius:99px}
+.aq b{font:200 76px/1 var(--f);letter-spacing:-.05em}.aq b small{font-size:17px;font-weight:500;letter-spacing:0;color:var(--soft);margin-left:6px}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}.seg i{height:12px;border-radius:99px;background:rgb(255 255 255 / .28)}.seg i:nth-child(-n+2){background:#fff}
+.aq p{color:var(--soft)}
+footer{text-align:center;padding:10px 20px 60px;color:var(--soft);font-size:13px}
+@media (max-width:860px){
+  .dock{top:10px;width:calc(100% - 24px)}.dock a{flex:1;text-align:center;padding:10px 4px;font-size:14px}.dock a:nth-child(4){display:none}
+  .hero{grid-template-columns:1fr;align-items:end;padding:92px 18px 28px}.dial{justify-self:start;margin-top:8px}.dial button{padding:10px 16px}
+  .loupe{width:150px;right:18px;top:19vh}.big h1{font-size:clamp(150px,50vw,230px)}
+  main{grid-template-columns:1fr;padding:0 14px 40px;gap:14px}.hrs,.week,.aq{grid-column:auto}.hrs{border-radius:34px}.week,.aq{padding:20px}.row{grid-template-columns:44px 28px 34px 1fr 34px;gap:8px;font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.big small,.big p,.big em,.loupe::after{text-shadow:0 1px 5px #151330,0 2px 12px #151330;color:white}
+.loupe{background-color:#15173244;box-shadow:inset 2px 3px 3px #ffffff90,inset -3px -3px 5px #eadfff74,0 16px 36px #15133048;transition:scale 320ms var(--sp)}
+.loupe:active{scale:1.065}.dial,.dock{background-color:#16133678}.dial button{min-height:44px}
+@media(max-width:860px){.hero{grid-template-rows:1fr auto;gap:32px}.big h1{font-size:min(47vw,26svh);line-height:.94}.loupe{width:clamp(110px,32vw,158px);top:14svh;right:8vw}.big p{margin-block-start:22px}}
+@media(prefers-reduced-motion:reduce){.loupe{transition:none}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass{background:#251f43;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .loupe{border:2px solid white}
+}
+</style>
+</head>
+<body data-t="dusk">
+<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect class="band" x="0" y="0" width="1600" height="140" fill="var(--b1)"/><rect class="band" x="0" y="140" width="1600" height="110" fill="var(--b2)"/><rect class="band" x="0" y="250" width="1600" height="100" fill="var(--b3)"/><rect class="band" x="0" y="350" width="1600" height="90" fill="var(--b4)"/><rect class="band" x="0" y="440" width="1600" height="80" fill="var(--b5)"/><rect class="band" x="0" y="520" width="1600" height="70" fill="var(--b6)"/><rect class="band" x="0" y="590" width="1600" height="310" fill="var(--b7)"/>
+  <g class="stars" fill="#fff"><circle cx="180" cy="90" r="1.6"/><circle cx="420" cy="170" r="1.2"/><circle cx="760" cy="60" r="1.8"/><circle cx="1010" cy="210" r="1.2"/><circle cx="1290" cy="110" r="1.6"/><circle cx="1480" cy="260" r="1.2"/><circle cx="560" cy="300" r="1"/><circle cx="1180" cy="330" r="1.2"/><circle cx="90" cy="280" r="1.2"/></g>
+  <circle class="sun" cx="1010" cy="540" r="96" fill="var(--sun)"/>
+  <path class="mt" d="M0 640L180 560 330 610 520 520 700 600 880 540 1060 620 1240 530 1420 600 1600 560V900H0Z" fill="var(--m1)"/>
+  <path class="mt" d="M0 720L140 670 300 720 480 650 680 730 900 660 1100 740 1320 670 1600 730V900H0Z" fill="var(--m2)"/>
+  <path class="mt" d="M0 800L220 770 420 810 640 760 880 820 1120 770 1380 820 1600 780V900H0Z" fill="var(--m3)"/>
+  <g class="iso"><path d="M0 200C300 160 520 260 820 220S1300 120 1600 190"/><path d="M0 300C260 270 560 370 840 330S1320 240 1600 300"/><path d="M0 400C240 380 600 470 860 440S1340 360 1600 410"/><path d="M0 480C300 470 600 540 880 520S1340 470 1600 500"/><path d="M0 130C340 100 600 170 900 140S1340 60 1600 120"/></g>
+  <g><text x="120" y="188">1008</text><text x="1180" y="168">1008</text><text x="260" y="285">1010</text><text x="1220" y="276">1010</text><text x="140" y="388">1012</text><text x="1260" y="372">1012</text><text x="330" y="470">1014</text><text x="1180" y="490">1014</text><text x="700" y="118">1006</text></g>
+</svg>
+<nav class="dock glass" data-lens="26,30" aria-label="主导航"><a href="#now" aria-current="page">今天</a><a href="#hrs">每小时</a><a href="#wk">本周</a><a href="#aq">空气</a></nav>
+<header class="hero" id="now">
+  <div class="big"><small>杭州 · 西湖区</small><h1>24<sup>°</sup></h1><p>晴转多云，黄昏有一阵很温柔的风。</p><em>体感 22° · 最高 27° · 最低 17°</em></div>
+  <div class="dial glass" role="group" aria-label="一天中的时刻" data-lens="26,30"><button type="button" data-set="dawn" aria-pressed="false">清晨</button><button type="button" data-set="dusk" aria-pressed="true">黄昏</button><button type="button" data-set="night" aria-pressed="false">深夜</button></div>
+  <div class="loupe glass" id="loupe" data-lens="70,64" role="group" tabindex="0" aria-label="玻璃透镜，拖动或用方向键移动，按 Home 复位"><div><b>1012</b><span>hPa · 气压</span></div></div>
+</header>
+<main>
+  <section class="hrs glass" id="hrs" data-lens="30,26" aria-label="每小时预报"><div><b>现在</b><i>☀</i><span>24°</span></div><div><b>15 时</b><i>🌤</i><span>26°</span></div><div><b>16 时</b><i>🌤</i><span>26°</span></div><div><b>17 时</b><i>⛅</i><span>25°</span></div><div><b>18 时</b><i>⛅</i><span>23°</span></div><div><b>19 时</b><i>☁</i><span>21°</span></div><div><b>20 时</b><i>☁</i><span>20°</span></div><div><b>21 时</b><i>☁</i><span>19°</span></div></section>
+  <section class="week glass" id="wk" data-lens="34,28"><h2>未来五天</h2>
+    <div class="row"><b>周六</b><i>☀</i><small>17°</small><div class="bar" style="--a:12%;--b:6%"></div><span>27°</span></div>
+    <div class="row"><b>周日</b><i>⛅</i><small>16°</small><div class="bar" style="--a:8%;--b:20%"></div><span>25°</span></div>
+    <div class="row"><b>周一</b><i>🌧</i><small>15°</small><div class="bar" style="--a:4%;--b:44%"></div><span>21°</span></div>
+    <div class="row"><b>周二</b><i>☁</i><small>14°</small><div class="bar" style="--a:0%;--b:38%"></div><span>22°</span></div>
+    <div class="row"><b>周三</b><i>☀</i><small>15°</small><div class="bar" style="--a:4%;--b:14%"></div><span>26°</span></div></section>
+  <section class="aq glass" id="aq" data-lens="34,28"><div><h2>空气质量</h2><b>38<small>优</small></b></div><div class="seg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><p>适合开窗通风，傍晚去湖边跑一圈。</p></section>
+</main>
+<footer>Lumen 天气 · 玻璃折射的是真实的画面，不是一团渐变</footer>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+<script>
+(()=>{
+ const NS='http://www.w3.org/2000/svg',defs=document.getElementById('defs'),RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ /* time-of-day dial recolours the flat bands */
+ const body=document.body;document.querySelectorAll('.dial button').forEach(b=>b.addEventListener('click',()=>{body.dataset.t=b.dataset.set;document.querySelectorAll('.dial button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+   document.querySelector('.scene .sun').style.transform=b.dataset.set==='dawn'?'translate(-380px,0)':b.dataset.set==='night'?'translate(280px,-340px)':'none';}));
+ /* lens: bezel-only displacement map, X and Y passes, sRGB */
+ const strip=(w,h,b,ch,d)=>{const a=ch==='x'?[`<linearGradient id='a'><stop offset='0' stop-color='rgb(${128+d},128,128)'/><stop offset='1' stop-color='rgb(128,128,128)'/></linearGradient><linearGradient id='c'><stop offset='0' stop-color='rgb(128,128,128)'/><stop offset='1' stop-color='rgb(${128-d},128,128)'/></linearGradient>`,`<rect width='${b}' height='${h}' fill='url(#a)'/><rect x='${w-b}' width='${b}' height='${h}' fill='url(#c)'/>`]:[`<linearGradient id='a' x2='0' y2='1'><stop offset='0' stop-color='rgb(128,${128+d},128)'/><stop offset='1' stop-color='rgb(128,128,128)'/></linearGradient><linearGradient id='c' x2='0' y2='1'><stop offset='0' stop-color='rgb(128,128,128)'/><stop offset='1' stop-color='rgb(128,${128-d},128)'/></linearGradient>`,`<rect width='${w}' height='${b}' fill='url(#a)'/><rect y='${h-b}' width='${w}' height='${b}' fill='url(#c)'/>`];
+   return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns='${NS}' width='${w}' height='${h}'><defs>${a[0]}</defs><rect width='${w}' height='${h}' fill='rgb(128,128,128)'/>${a[1]}</svg>`);};
+ let n=0;
+ function lens(el){const [bz,sc]=el.dataset.lens.split(',').map(Number),w=Math.round(el.offsetWidth),h=Math.round(el.offsetHeight);if(!w||!h)return;
+   const id=el._lid||(el._lid='lens'+n++);let f=document.getElementById(id);if(f)f.remove();f=document.createElementNS(NS,'filter');f.id=id;
+   f.setAttribute('filterUnits','userSpaceOnUse');f.setAttribute('primitiveUnits','userSpaceOnUse');f.setAttribute('color-interpolation-filters','sRGB');['x','y'].forEach(k=>f.setAttribute(k,0));f.setAttribute('width',w);f.setAttribute('height',h);
+   const b=Math.min(bz,w/2-1,h/2-1);
+   f.innerHTML=`<feImage href="${strip(w,h,b,'x',100)}" x="0" y="0" width="${w}" height="${h}" result="mx"/><feDisplacementMap in="SourceGraphic" in2="mx" scale="${sc}" xChannelSelector="R" yChannelSelector="B" result="p1"/><feImage href="${strip(w,h,b,'y',100)}" x="0" y="0" width="${w}" height="${h}" result="my"/><feDisplacementMap in="p1" in2="my" scale="${sc}" xChannelSelector="B" yChannelSelector="G"/>`;
+   defs.appendChild(f);el.style.backdropFilter=`url(#${id}) blur(.6px) saturate(1.25) brightness(1.04)`;
+   if(!/url/.test(getComputedStyle(el).backdropFilter||''))el.style.backdropFilter='blur(14px) saturate(1.5)';}
+ const els=[...document.querySelectorAll('[data-lens]')];const ro=new ResizeObserver(es=>es.forEach(e=>lens(e.target)));els.forEach(e=>{lens(e);ro.observe(e);});
+ /* draggable loupe with spring follow */
+ const L=document.getElementById('loupe');let tx=0,ty=0,x=0,y=0,drag=null,raf=0;
+ function step(){x+=(tx-x)*(RM?1:.22);y+=(ty-y)*(RM?1:.22);L.style.translate=x+'px '+y+'px';raf=(Math.abs(tx-x)+Math.abs(ty-y)>.1)?requestAnimationFrame(step):0;}
+ L.addEventListener('pointerdown',e=>{drag={px:e.clientX-tx,py:e.clientY-ty};L.setPointerCapture(e.pointerId);});
+ function move(px,py){
+   tx=Math.max(12-L.offsetLeft, Math.min(px,L.parentElement.clientWidth-L.offsetLeft-L.offsetWidth-12));
+   ty=Math.max(74-L.offsetTop, Math.min(py,L.parentElement.clientHeight-L.offsetTop-L.offsetHeight-50));
+   if(!raf)raf=requestAnimationFrame(step);
+ }
+ L.addEventListener('pointermove',e=>{if(drag)move(e.clientX-drag.px,e.clientY-drag.py)});
+ L.addEventListener('lostpointercapture',()=>{drag=null});
+ L.addEventListener('keydown',e=>{
+   const delta={ArrowLeft:[-18,0],ArrowRight:[18,0],ArrowUp:[0,-18],ArrowDown:[0,18]}[e.key];
+   if(e.key==='Home')move(0,0);
+   else if(delta)move(tx+delta[0],ty+delta[1]);
+   else return;
+   e.preventDefault();
+ });
+ window.addEventListener('resize',()=>move(tx,ty));
+ L.addEventListener('pointerup',()=>{drag=null;});
+})();
+</script>
+</body>
+</html>

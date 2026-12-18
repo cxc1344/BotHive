@@ -130,7 +130,20 @@ internal fun BixHeader(
     options: @Composable ColumnScope.(close: () -> Unit) -> Unit = {}
 ) {
     var drawer by rememberSaveable { mutableStateOf(false) }
+    var rosterAfterCreation by rememberSaveable { mutableStateOf(false) }
+    val motion = GlassStyle.motionEnabled
+    LaunchedEffect(rosterAfterCreation, motion) {
+        if (rosterAfterCreation) {
+            // The drawer is a separate Android window; let the existing root-window bee enter first.
+            if (motion) delay(920)
+            val ownerId = bot?.id ?: store.bix?.id.orEmpty()
+            if (store.bixRelay.drafts[ownerId] == null && store.bixRelay.followups[ownerId] == null &&
+                store.bixRelay.results[ownerId] == null && store.bixRelay.busy[ownerId] != true) drawer = true
+            rosterAfterCreation = false
+        }
+    }
     var tasks by rememberSaveable { mutableStateOf(false) }
+    var delegationDesk by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     DisposableEffect(bot?.id) {
         val id = bot?.id
@@ -138,6 +151,7 @@ internal fun BixHeader(
         if (id != null) store.touchBot(id)
         onDispose { if (store.visibleBot.value == id) store.visibleBot.value = null }
     }
+    LaunchedEffect(bot?.id) { bot?.id?.let(store.bixHandoff::resume) }
     val title = bot?.name ?: "Bix"
     val openBot: (String?) -> Unit = { id ->
         drawer = false
@@ -176,6 +190,9 @@ internal fun BixHeader(
                     onClick = { menu = false; UiState.selectAgent(true); go(Screen.Home) })
                 HorizontalDivider(color = HiveColors.hairline)
                 if (bot != null) {
+                    if (bot.bixRoot && store.bixDelegation.receipts.any { it.ownerId == bot.id }) {
+                        DropdownMenuItem(text = { Text("历史派活回执") }, onClick = { menu = false; delegationDesk = true })
+                    }
                     DropdownMenuItem(text = { Text("资料与头像") }, onClick = { menu = false; go(Screen.AgentProfile(bot.id)) })
                     options { menu = false }
                 }
@@ -185,7 +202,44 @@ internal fun BixHeader(
         }
     }
     if (tasks) BixActivity(store, bot) { tasks = false }
+    if (delegationDesk && bot?.bixRoot == true) BixDelegationDesk(store, bot.id) { delegationDesk = false }
     if (drawer) BixDrawer(store, bot, { drawer = false }, openBot, { drawer = false; go(it) })
+    if (!drawer && !tasks && !delegationDesk) {
+        val ownerId = bot?.id ?: store.bix?.id.orEmpty()
+        val broker = store.bixDelegation
+        val pending = broker.profileEditors[ownerId]?.let { broker.profileDrafts[it] }
+            ?: broker.profileDrafts.values.firstOrNull { it.ownerId == ownerId && !it.modelProposed }
+        val draft = store.bixRelay.drafts[ownerId]?.takeIf { it.ownerId == ownerId }
+        val followup = store.bixRelay.followups[ownerId]
+        val result = store.bixRelay.results[ownerId]
+        when {
+            pending != null -> BixProfileReview(store, pending, onSaved = { rosterAfterCreation = true }, onDismiss = {
+                broker.profileEditors.remove(ownerId)
+                drawer = !pending.modelProposed
+            })
+            draft != null -> BixRelayReview(draft.id, draft.recipientName, draft.originName, draft.text,
+                sending = store.bixRelay.busy[ownerId] == true,
+                onConfirm = { store.bixRelay.confirm(ownerId, draft.id) },
+                onDismiss = { store.bixRelay.dismiss(ownerId, draft.id) })
+            followup != null -> BixRelayFollowupReview(followup,
+                onContinue = { target, words -> store.bixRelay.chooseFollowup(ownerId, followup.id, target, words) },
+                onDismiss = { store.bixRelay.dismissFollowup(ownerId, followup.id) })
+            result != null -> {
+                val child = store.bot(result.recipientId)?.takeIf { !it.bixRoot && it.id !in store.changingBots }
+                val view: (() -> Unit)? = child?.let { b ->
+                    {
+                        if (store.bot(b.id)?.let { !it.bixRoot && it.id !in store.changingBots } == true) {
+                            store.bixRelay.closeResult(ownerId)
+                            openBot(b.id)
+                        }
+                    }
+                }
+                BixRelayReceiptDialog(result.recipientName, result.phase, result.detail, view,
+                    dismiss = { store.bixRelay.closeResult(ownerId) })
+            }
+            else -> Unit
+        }
+    }
 }
 
 @Composable
@@ -219,25 +273,29 @@ internal fun BixDrawer(
     open: (String?) -> Unit, go: (Screen) -> Unit
 ) {
     var archived by rememberSaveable { mutableStateOf(false) }
-    var creating by rememberSaveable { mutableStateOf(false) }
+    var delegationDesk by rememberSaveable { mutableStateOf(false) }
     var release by remember { mutableStateOf<Bot?>(null) }
     var error by remember { mutableStateOf("") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var status by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val children = store.bots.filterNot { it.bixRoot }.sortedByDescending { it.bixTouchedAt }
+    val children = store.bots.filterNot { it.bixRoot || store.bixDelegation.isBusy(it.id) }.sortedByDescending { it.bixTouchedAt }
     val root = store.bix
     LaunchedEffect(children.map { it.id }, archived) {
         while (isActive) {
             now = System.currentTimeMillis()
             if (!archived && CliHub.isReady && children.any { it.isCli }) {
-                status = runCatching { BixTasks.cli(store, children).filter { it.active }.associate { it.owner to it.statusLabel } }
-                    .getOrDefault(emptyMap())
+                status = runCatching {
+                    BixTasks.cli(store, children).filter { it.active }.groupBy { it.owner }
+                        .mapValues { (_, turns) ->
+                            (turns.filter { it.status == "approval" }.maxByOrNull { it.at } ?: turns.maxBy { it.at }).statusLabel
+                        }
+                }.getOrDefault(emptyMap())
             }
             delay(if (archived) 30_000 else 3_500)
         }
     }
     val back = { if (archived) { archived = false; error = "" } else close() }
-    if (!creating && release == null) Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    if (!delegationDesk && release == null) Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).widthIn(max = 390.dp).fillMaxHeight()
                 .clip(RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)).background(HiveColors.bg)
@@ -271,21 +329,46 @@ internal fun BixDrawer(
                             Spacer(Modifier.height(18.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("子 Bot  ·  " + children.size, style = HiveType.caption, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { creating = true }) {
+                                TextButton(onClick = {
+                                    if (store.bixDelegation.openProfileDraft(selected?.id ?: root?.id.orEmpty()) != null) close()
+                                }) {
                                     Icon(Ic.Add, null, tint = HiveColors.accentInk, modifier = Modifier.size(18.dp))
                                     Text("新建", color = HiveColors.accentInk)
                                 }
                             }
-                            if (children.isEmpty()) Text("还没有子 Bot。给它起个名字，就能单独聊天和查看进度。", style = HiveType.caption,
+                            val proposalOwner = selected?.id ?: root?.id.orEmpty()
+                            store.bixDelegation.inlineDraft(proposalOwner)?.let { review ->
+                                HiveListRow("核对待创建的子 Bot", "先核对名字和系统提示词",
+                                    leading = { Icon(Ic.Info, null, tint = HiveColors.accentInk) }, onClick = {
+                                        store.bixDelegation.modelEditor(proposalOwner, review.id)
+                                        close()
+                                    })
+                            }
+                            store.bixRelay.drafts[proposalOwner]?.let {
+                                HiveListRow("核对子 Bot 转交", it.recipientName,
+                                    leading = { Icon(Ic.Send, null, tint = HiveColors.accentInk) }, onClick = close)
+                            }
+                            val historyCount = store.bixDelegation.receipts.count { it.ownerId == root?.id }
+                            if (historyCount > 0) {
+                                HiveListRow("历史派活回执", "$historyCount 条记录",
+                                    leading = { Icon(Ic.History, null, tint = HiveColors.ink2) },
+                                    onClick = { delegationDesk = true })
+                            }
+                            if (children.isEmpty()) Text("还没有子 Bot。填好名字和系统提示词，就可以单独跟它聊天。", style = HiveType.caption,
                                 modifier = Modifier.padding(vertical = 12.dp))
                         }
                         items(children, key = { it.id }) { b ->
+                            val receipt = store.bixDelegation.receipts.firstOrNull { it.ownerId == root?.id && it.childId == b.id }
+                            val creation = store.bixDelegation.profileReceipts.firstOrNull { it.childId == b.id && it.byModel }
                             val detail = when {
                                 b.id in store.changingBots -> "正在核对状态"
-                                "bot:" + b.id in store.busy -> "处理中"
                                 store.pendingApprovals.any { it.botId == b.id } -> "等你确认"
+                                "bot:" + b.id in store.busy || BixDialogue.workKey(b.id) in store.busy -> "处理中"
                                 b.id in status -> status[b.id].orEmpty()
                                 b.id in CliAgents.working -> CliAgents.working[b.id].orEmpty()
+                                receipt?.phase in setOf("accepted", "queued") -> "有派活回执"
+                                receipt != null -> BixReceiptUi.label(receipt.phase)
+                                creation != null -> "资料已创建 · 独立对话"
                                 b.isCli -> CliParsers.engineLabel(b.engine)
                                 else -> b.model.ifBlank { "Key 模式" }
                             }
@@ -325,7 +408,7 @@ internal fun BixDrawer(
             Box(Modifier.width(42.dp).fillMaxHeight().clickable { close() })
         }
     }
-    if (creating) CreateAgentDialog(store, { creating = false }) { id -> creating = false; open(id) }
+    if (delegationDesk && root != null) BixDelegationDesk(store, root.id) { delegationDesk = false }
     release?.let { b ->
         BixReleaseDialog(store, b, { release = null }) {
             release = null

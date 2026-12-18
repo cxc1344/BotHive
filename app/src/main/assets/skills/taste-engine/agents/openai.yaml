@@ -1,0 +1,4 @@
+interface:
+  display_name: "Taste Engine"
+  short_description: "从 29 套视觉风格选定方向 设计有独立构图和交互的页面并完成多尺寸验收"
+  default_prompt: "使用 $taste-engine 根据真实内容选择视觉风格 实现页面并检查手机 平板和桌面效果"

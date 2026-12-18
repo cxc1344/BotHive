@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TONEBOX PK-1 — 硬件合成器样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: hardware-synth — the page IS a device: injection-moulded plastic faceplate, silkscreen labels, knobs that really turn (with detents), rubber step buttons, an LCD with a live oscilloscope, and a sequencer that actually plays (WebAudio) on a click. Orange + warm grey. */
+:root{--plastic:#d8d5cc;--plastic-2:#c9c6bc;--dark:#1d1c1a;--orange:#ff5a1f;--cream:#f1eee4;--lcd:#b7c79a;--lcdink:#1f2a17;--f:"Archivo","Space Grotesk",system-ui,sans-serif;--fb:"Archivo Black","Archivo",sans-serif;--fm:"Space Mono",ui-monospace,monospace}
+*{box-sizing:border-box;margin:0}
+html{background:#a9a69d;color:var(--dark)}
+body{font:500 15px/1.5 var(--f);min-height:100svh;overflow-x:hidden;background:#a9a69d;padding:clamp(10px,2.4vw,34px) clamp(10px,2.4vw,34px) 60px}
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+.unit{max-width:1280px;margin:0 auto;background:var(--plastic);border-radius:18px;box-shadow:inset 0 2px 0 rgb(255 255 255 / .7),inset 0 -6px 0 rgb(0 0 0 / .13),0 30px 50px -20px rgb(0 0 0 / .45);padding:clamp(16px,2.6vw,38px);position:relative}
+.screw{position:absolute;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f4f2ea,#8d8a80);box-shadow:inset 0 0 0 1px rgb(0 0 0 / .25)}
+.screw::after{content:"";position:absolute;left:2px;right:2px;top:6px;height:2px;background:#4d4b45;rotate:35deg}
+.s1{left:14px;top:14px}.s2{right:14px;top:14px}.s3{left:14px;bottom:14px}.s4{right:14px;bottom:14px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding:6px 10px 22px;border-bottom:3px solid var(--dark)}
+.brand{font:400 clamp(60px,11vw,170px)/.82 var(--fb);letter-spacing:-.05em}
+.brand small{display:block;font:700 clamp(10px,1.1vw,14px)/1.4 var(--f);letter-spacing:.22em;text-transform:uppercase;margin-top:14px}
+.tag{font:700 12px/1.5 var(--fm);text-transform:uppercase;letter-spacing:.08em;text-align:right;max-width:26ch}
+.tag b{display:inline-block;background:var(--dark);color:var(--cream);padding:2px 8px;margin-bottom:6px}
+.deck{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(14px,2.4vw,34px);padding:26px 6px 10px}
+.knobs{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(8px,1.6vw,22px)}
+.kb{display:grid;justify-items:center;align-content:start;gap:8px;text-align:center}
+.knob{--a:-135deg;position:relative;width:clamp(62px,8vw,104px);aspect-ratio:1;border-radius:50%;background:conic-gradient(from 0deg,#2b2a27,#3a3935,#25241f,#3d3c37,#2b2a27,#3a3935,#25241f,#3d3c37,#2b2a27);box-shadow:0 0 0 5px var(--plastic-2),0 0 0 7px rgb(0 0 0 / .35),0 10px 14px -4px rgb(0 0 0 / .5);cursor:ns-resize;touch-action:none;user-select:none}
+.knob::before{content:"";position:absolute;inset:11%;border-radius:50%;background:radial-gradient(circle at 35% 28%,#6a6860,#2c2b27 70%);box-shadow:inset 0 2px 3px rgb(255 255 255 / .22)}
+.knob i{position:absolute;left:50%;top:7%;width:5px;height:30%;margin-left:-2.5px;background:var(--orange);border-radius:3px;transform-origin:50% 140%;rotate:var(--a);transition:rotate .12s cubic-bezier(.3,1.6,.5,1)}
+.knob.hot{box-shadow:0 0 0 5px var(--plastic-2),0 0 0 7px var(--orange),0 10px 14px -4px rgb(0 0 0 / .5)}
+.lab{font:700 11px/1.2 var(--f);letter-spacing:.16em;text-transform:uppercase}
+.val{font:700 12px var(--fm);background:var(--dark);color:var(--orange);padding:1px 7px;min-width:5ch}
+.scale{position:relative}
+.lcd{background:var(--lcd);border-radius:6px;padding:14px;box-shadow:inset 0 3px 8px rgb(0 0 0 / .45),0 0 0 6px var(--plastic-2),0 0 0 8px rgb(0 0 0 / .35);color:var(--lcdink);font:700 13px/1.4 var(--fm);display:grid;gap:8px;text-transform:uppercase;position:relative}
+.lcd canvas{width:100%;height:clamp(110px,15vw,180px);display:block;background:repeating-linear-gradient(0deg,rgb(31 42 23 / .09) 0 1px,transparent 1px 4px)}
+.lcd .row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.seq{padding:22px 6px 6px}
+.seq h2{font:700 12px var(--f);letter-spacing:.2em;text-transform:uppercase;margin-bottom:12px;display:flex;align-items:center;gap:12px}
+.seq h2::after{content:"";flex:1;height:3px;background:var(--dark)}
+.steps{display:grid;grid-template-columns:repeat(16,1fr);gap:clamp(4px,.8vw,10px)}
+.step{position:relative;aspect-ratio:.8;border:0;border-radius:6px;background:#e9e6dc;box-shadow:inset 0 -5px 0 rgb(0 0 0 / .14),0 4px 0 #8f8c82,0 6px 6px rgb(0 0 0 / .3);cursor:pointer;transition:translate .08s,box-shadow .08s;font:700 10px var(--fm);color:#6d6a61;padding-top:4px}
+.step:nth-child(4n+1){background:#f2d9c9}
+.step:active,.step[aria-pressed=true]{translate:0 3px;box-shadow:inset 0 -2px 0 rgb(0 0 0 / .14),0 1px 0 #8f8c82}
+.step::after{content:"";position:absolute;left:50%;top:-12px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#6b3a22}
+.step[aria-pressed=true]::after{background:var(--orange);box-shadow:0 0 6px var(--orange)}
+.step.now::after{background:#fff;box-shadow:0 0 8px #fff}
+.ctl{display:flex;gap:12px;align-items:center;margin-top:30px;flex-wrap:wrap}
+.btn{font:400 18px var(--fb);letter-spacing:.06em;border:0;border-radius:8px;background:var(--orange);color:var(--dark);padding:14px 30px;box-shadow:inset 0 -5px 0 rgb(0 0 0 / .22),0 5px 0 #8f3a15,0 8px 8px rgb(0 0 0 / .3);cursor:pointer;transition:translate .08s,box-shadow .08s}
+.btn:active{translate:0 4px;box-shadow:inset 0 -2px 0 rgb(0 0 0 / .22),0 1px 0 #8f3a15}
+.btn.g{background:#e9e6dc}.btn.g{box-shadow:inset 0 -5px 0 rgb(0 0 0 / .14),0 5px 0 #8f8c82,0 8px 8px rgb(0 0 0 / .3)}
+.ctl p{font:700 11px/1.5 var(--fm);letter-spacing:.06em;text-transform:uppercase;max-width:44ch;margin-left:auto}
+.spec{margin-top:34px;border-top:3px solid var(--dark);padding:20px 6px 6px;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(10px,2vw,28px)}
+.spec div{border-left:3px solid var(--dark);padding-left:12px}
+.spec b{display:block;font:400 clamp(30px,4vw,56px)/1 var(--fb);letter-spacing:-.03em}
+.spec span{font:700 11px/1.4 var(--fm);text-transform:uppercase;letter-spacing:.08em}
+@media (max-width:860px){
+  .top{flex-direction:column}.tag{text-align:left}
+  .deck{grid-template-columns:1fr}.lcd{order:-1}
+  .knobs{grid-template-columns:repeat(2,1fr);row-gap:22px}.knob{width:min(34vw,120px)}
+  .steps{grid-template-columns:repeat(8,1fr);row-gap:22px;padding-top:12px}
+  .spec{grid-template-columns:1fr 1fr}.ctl p{margin-left:0}.btn{flex:1}
+}
+@media (prefers-reduced-motion:reduce){.knob i,.step{transition:none}}
+.lcd{background-image:linear-gradient(#44532e1c 1px,transparent 1px),linear-gradient(90deg,#44532e1c 1px,transparent 1px);background-size:16px 16px}
+.knob{outline-offset:10px}.knob::after{content:"";position:absolute;inset:4%;border-radius:50%;background:repeating-conic-gradient(#ffffff32 0deg 1deg,transparent 1deg 5deg);mask-image:radial-gradient(transparent 65%,#000 66%);pointer-events:none}
+.step{font-size:12px;color:#464338}.step:nth-child(4n+1){border-top:3px solid #b1441a}.step[aria-pressed=true]{color:#241e1c}
+@media(max-width:480px){.knob{width:24vw}.steps{row-gap:18px}.step{min-height:44px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<main class="unit">
+  <i class="screw s1"></i><i class="screw s2"></i><i class="screw s3"></i><i class="screw s4"></i>
+  <header class="top"><h1 class="brand">PK-1<small>Tonebox · 16-step pocket synthesizer</small></h1><p class="tag"><b>NEW · 2027</b><br>一台能放进外套口袋的合成器。拧一拧，按一按，它就开始唱歌。</p></header>
+  <section class="deck">
+    <div class="knobs" role="group" aria-label="旋钮">
+      <div class="kb"><div class="knob" role="slider" tabindex="0" data-k="cut" data-n="面板" aria-label="Cutoff" aria-valuemin="0" aria-valuemax="11" aria-valuenow="7"><i></i></div><span class="lab">Cutoff</span><span class="val" data-v="cut">7</span></div>
+      <div class="kb"><div class="knob" role="slider" tabindex="0" data-k="res" aria-label="Resonance" aria-valuemin="0" aria-valuemax="11" aria-valuenow="3"><i></i></div><span class="lab">Reso</span><span class="val" data-v="res">3</span></div>
+      <div class="kb"><div class="knob" role="slider" tabindex="0" data-k="bpm" aria-label="Tempo" aria-valuemin="0" aria-valuemax="11" aria-valuenow="6"><i></i></div><span class="lab">Tempo</span><span class="val" data-v="bpm">120</span></div>
+      <div class="kb"><div class="knob" role="slider" tabindex="0" data-k="wav" aria-label="Wave" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"><i></i></div><span class="lab">Wave</span><span class="val" data-v="wav">SAW</span></div>
+    </div>
+    <div class="lcd" aria-label="示波器"><div class="row"><span id="lcdA">PK-1 · READY</span><span id="lcdB">120 BPM</span></div><canvas id="scope" width="640" height="180"></canvas><div class="row"><span>STEP <b id="lcdS">--</b>/16</span><span id="lcdW">SAW</span></div></div>
+  </section>
+  <section class="seq"><h2>Sequencer</h2><div class="steps" id="steps"></div>
+    <div class="ctl"><button class="btn" id="play" type="button">▶ PLAY</button><button class="btn g" id="clr" type="button">CLEAR</button><button class="btn g" id="rnd" type="button">RANDOM</button><p>点击方块点亮音符 · 拖动旋钮上下调整 · 需点击 PLAY 后才会发声</p></div></section>
+  <section class="spec"><div><b>16</b><span>Steps · 每步可独立点亮</span></div><div><b>4</b><span>Voices · 锯齿 / 方波 / 三角 / 正弦</span></div><div><b>9h</b><span>Battery · 锂电池续航</span></div><div><b>$149</b><span>Pre-order · 2027 春季发货</span></div></section>
+</main>
+<script>
+(()=>{'use strict';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const S={cut:7,res:3,bpm:6,wav:1};const WAVES=['SIN','SAW','SQR','TRI'],TYPE=['sine','sawtooth','square','triangle'];
+const bpmOf=v=>60+v*12,cutOf=v=>180+Math.pow(v/11,2.2)*7000;
+/* knobs: vertical drag, wheel, arrows; value snaps to a detent each step */
+document.querySelectorAll('.knob').forEach(k=>{const key=k.dataset.k,max=+k.getAttribute('aria-valuemax');let y0=0,v0=0;
+  const set=v=>{v=Math.max(0,Math.min(max,Math.round(v)));if(v!==S[key]&&navigator.vibrate)navigator.vibrate(3);S[key]=v;k.setAttribute('aria-valuenow',v);k.style.setProperty('--a',(-135+270*v/max)+'deg');
+    const o=document.querySelector('[data-v="'+key+'"]');o.textContent=key==='bpm'?bpmOf(v):key==='wav'?WAVES[v]:v;lcd()};
+  k.addEventListener('pointerdown',e=>{y0=e.clientY;v0=S[key];k.setPointerCapture(e.pointerId);k.classList.add('hot')});
+  k.addEventListener('pointermove',e=>{if(!k.hasPointerCapture(e.pointerId))return;set(v0+(y0-e.clientY)/(max>5?10:22))});
+  k.addEventListener('lostpointercapture',()=>k.classList.remove('hot'));
+  k.addEventListener('wheel',e=>{e.preventDefault();set(S[key]+(e.deltaY<0?1:-1))},{passive:false});
+  k.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowRight'){set(S[key]+1);e.preventDefault()}if(e.key==='ArrowDown'||e.key==='ArrowLeft'){set(S[key]-1);e.preventDefault()}});
+  set(S[key])});
+/* 16 rubber step buttons */
+const box=document.getElementById('steps'),on=Array(16).fill(false);[0,3,6,8,10,12,14].forEach(i=>on[i]=true);
+for(let i=0;i<16;i++){const b=document.createElement('button');b.className='step';b.type='button';b.textContent=i+1;b.setAttribute('aria-pressed',on[i]);b.setAttribute('aria-label','Step '+(i+1));b.onclick=()=>{on[i]=!on[i];b.setAttribute('aria-pressed',on[i])};box.appendChild(b)}
+const stepEls=[...box.children];
+/* audio: look-ahead scheduler → filter → analyser (the LCD is a real oscilloscope) */
+let ac,an,flt,gain,timer,cur=-1,next=0,playing=false;const NOTES=[0,3,5,7,10,12,15,12,10,7,5,3,0,-2,3,7];
+function boot(){ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=1024;flt=ac.createBiquadFilter();flt.type='lowpass';gain=ac.createGain();gain.gain.value=.4;flt.connect(gain);gain.connect(an);an.connect(ac.destination)}
+function note(i,t){const o=ac.createOscillator(),g=ac.createGain();o.type=TYPE[S.wav];o.frequency.value=110*Math.pow(2,NOTES[i%16]/12);flt.frequency.setValueAtTime(cutOf(S.cut),t);flt.Q.value=1+S.res*2.2;
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.9,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+60/bpmOf(S.bpm)/2);o.connect(g);g.connect(flt);o.start(t);o.stop(t+.5)}
+function tick(){while(next<ac.currentTime+.12){const i=cur+1;const t=next;cur=i%16;if(on[cur])note(cur,t);const c=cur;setTimeout(()=>{stepEls.forEach((e,j)=>e.classList.toggle('now',j===c));document.getElementById('lcdS').textContent=String(c+1).padStart(2,'0')},Math.max(0,(t-ac.currentTime)*1000));next+=60/bpmOf(S.bpm)/4}}
+const pb=document.getElementById('play');
+pb.onclick=async()=>{if(!ac)boot();await ac.resume();playing=!playing;pb.textContent=playing?'■ STOP':'▶ PLAY';document.getElementById('lcdA').textContent=playing?'PK-1 · PLAYING':'PK-1 · READY';
+  if(playing){cur=-1;next=ac.currentTime+.05;timer=setInterval(tick,25)}else{clearInterval(timer);stepEls.forEach(e=>e.classList.remove('now'))}};
+document.getElementById('clr').onclick=()=>{on.fill(false);stepEls.forEach(e=>e.setAttribute('aria-pressed',false))};
+document.getElementById('rnd').onclick=()=>{stepEls.forEach((e,i)=>{on[i]=Math.random()<.45;e.setAttribute('aria-pressed',on[i])})};
+function lcd(){document.getElementById('lcdB').textContent=bpmOf(S.bpm)+' BPM';document.getElementById('lcdW').textContent=WAVES[S.wav]}
+/* oscilloscope */
+const cv=document.getElementById('scope'),cx=cv.getContext('2d');let vis=true,t0=0;
+new IntersectionObserver(e=>{vis=e[0].isIntersecting;if(vis)loop()}).observe(cv);
+function loop(now=0){if(!vis)return;cx.clearRect(0,0,cv.width,cv.height);cx.strokeStyle='#1f2a17';cx.lineWidth=3;cx.beginPath();const W=cv.width,H=cv.height;
+  if(playing&&an){const d=new Uint8Array(an.fftSize);an.getByteTimeDomainData(d);for(let x=0;x<W;x++){const v=d[Math.floor(x/W*512)]/128-1;x?cx.lineTo(x,H/2+v*H*.42):cx.moveTo(x,H/2)}}
+  else{const f=2+S.cut*.5,a=.12+S.res*.045,ph=RM?0:now/700;for(let x=0;x<W;x++){const p=x/W*f*6.28+ph;let v=[Math.sin(p),Math.sin(p)-Math.sin(p*2)/2,Math.sign(Math.sin(p)),Math.asin(Math.sin(p))*.64][S.wav];x?cx.lineTo(x,H/2-v*H*a*1.6):cx.moveTo(x,H/2)}}
+  cx.stroke();if(!RM||playing)requestAnimationFrame(loop)}
+loop();
+})();
+</script>
+</body>
+</html>

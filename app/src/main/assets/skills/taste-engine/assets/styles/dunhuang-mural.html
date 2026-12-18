@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>千年色 — 敦煌壁画样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* STYLE: dunhuang-mural — a Mogao cave wall, not a "Chinese theme". Warm aged plaster that has PEELED in places (turbulence mask),
+   mineral pigments ground from stone (石青 azurite, 石绿 malachite, 赭石 ochre, 土红 iron red, 铅白 lead white that has darkened),
+   content sits in cave niches (arched alcoves), and flying apsaras are present only as their RIBBONS: long verlet-chain silk bands that drift
+   and follow the pointer. Iron-red line drawing (铁线描) for rules. No ink-wash, no handscroll, no gold dragons, no cards. */
+:root{--plaster:#e8d9bd;--plaster2:#dcc8a5;--earth:#3b2a20;--tuhong:#9e3b2b;--shiqing:#2c6a8c;--shilv:#3e8e7a;--zheshi:#b0703a;--qianbai:#efe6d4;--heibai:#5b4a3c;
+  --f:"Noto Serif SC","Songti SC",serif;--f2:"Cormorant Garamond",Georgia,serif;--drift:cubic-bezier(.3,.7,.1,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--plaster);color:var(--earth)}
+body{font:400 16px/1.95 var(--f);overflow-x:hidden}
+:focus-visible{outline:2px solid var(--tuhong);outline-offset:5px}
+a{color:inherit;text-decoration:none}
+h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}
+/* plaster: grain + peeled patches. One fixed SVG layer, never animated */
+.wall{position:fixed;inset:0;z-index:-1;pointer-events:none}
+.wall svg{width:100%;height:100%}
+/* top: a painted border band (边饰) — repeating lotus-scroll stamped in iron-red line */
+.band{height:28px;background:
+  radial-gradient(circle at 14px 14px,transparent 7px,var(--tuhong) 7.5px 8.5px,transparent 9px) 0 0/28px 28px repeat-x,
+  linear-gradient(var(--shiqing),var(--shiqing)) 0 100%/100% 3px no-repeat;opacity:.85}
+.top{display:flex;justify-content:space-between;align-items:baseline;padding:20px clamp(18px,5vw,72px) 0;font-size:13px;letter-spacing:.42em}
+.top b{font-weight:700;letter-spacing:.2em;font-size:15px}
+.top nav{display:flex;gap:clamp(14px,3vw,38px)}
+.top nav a{border-bottom:1px solid transparent;transition:border-color .6s var(--drift)}
+.top nav a:hover{border-color:var(--tuhong)}
+/* hero: the cave ceiling. Ribbons canvas behind the title */
+.cave{position:relative;min-height:max(92svh,620px);display:grid;place-items:center;isolation:isolate;overflow:hidden}
+#silk{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+.cave .t{position:relative;z-index:1;text-align:center;padding:0 20px}
+.cave .k{font:400 13px var(--f);letter-spacing:.6em;color:var(--heibai)}
+.cave h1{font:700 clamp(72px,13vw,210px)/1 var(--f);letter-spacing:.08em;margin:.15em 0 .1em;color:var(--earth)}
+.cave h1 span{display:inline-block;translate:0 .25em;opacity:0;transition:translate 1.6s var(--drift),opacity 1.6s var(--drift)}
+.cave.on h1 span{translate:0 0;opacity:1}
+.cave h1 span:nth-child(2){transition-delay:.18s}.cave h1 span:nth-child(3){transition-delay:.36s}
+.cave .sub{font:italic 400 clamp(18px,1.8vw,26px)/1.4 var(--f2);color:var(--heibai);letter-spacing:.04em}
+.cave .date{margin-top:28px;display:inline-flex;gap:18px;font-size:14px;letter-spacing:.3em}
+.cave .date i{font-style:normal;width:1px;background:var(--tuhong)}
+/* niches: arched alcoves cut into the wall. Each holds one pigment */
+.niches{padding:clamp(60px,9vw,140px) clamp(18px,5vw,72px);display:grid;grid-template-columns:1.1fr 2.4fr;gap:clamp(24px,5vw,90px);align-items:start}
+.niches .lede h2{font:700 clamp(34px,4.2vw,64px)/1.2 var(--f)}
+.niches .lede p{margin-top:20px;max-width:24em;color:var(--heibai)}
+.row{display:grid;grid-template-columns:repeat(5,1fr);gap:clamp(10px,1.6vw,22px)}
+.niche{position:relative;aspect-ratio:3/5;border-radius:50% 50% 0 0/28% 28% 0 0;background:var(--plaster2);
+  box-shadow:inset 0 14px 24px -10px rgba(59,42,32,.55),inset 0 -2px 0 rgba(59,42,32,.25);overflow:hidden;cursor:pointer;outline-offset:6px}
+.niche .pig{position:absolute;inset:18% 14% 30%;border-radius:50% 50% 0 0/30% 30% 0 0;background:var(--c);filter:url(#grain);translate:0 8%;scale:.92;transition:translate 1.1s var(--drift),scale 1.1s var(--drift)}
+.niche:hover .pig,.niche:focus-visible .pig{translate:0 0;scale:1}
+.niche figcaption{position:absolute;left:0;right:0;bottom:0;padding:10px 8px 12px;text-align:center}
+.niche figcaption b{display:block;font:700 clamp(15px,1.4vw,20px)/1.2 var(--f);letter-spacing:.2em}
+.niche figcaption small{font:italic 400 13px/1.3 var(--f2);color:var(--heibai)}
+.niche:nth-child(even){margin-top:42px}
+/* a single long reading: the restorer's note, in iron-line frame */
+.note{margin:0 clamp(18px,5vw,72px);padding:clamp(40px,6vw,90px) 0;border-top:1.5px solid var(--tuhong);border-bottom:1.5px solid var(--tuhong);display:grid;grid-template-columns:auto 1fr;gap:clamp(20px,5vw,80px)}
+.note .cave-no{font:400 clamp(90px,14vw,220px)/.8 var(--f2);color:var(--shiqing)}
+.note .cave-no small{display:block;font:400 13px var(--f);letter-spacing:.4em;color:var(--earth);margin-top:16px}
+.note blockquote{font:400 clamp(20px,2vw,28px)/1.9 var(--f);max-width:26em}
+.note cite{display:block;margin-top:24px;font:normal 14px var(--f);letter-spacing:.3em;color:var(--heibai)}
+/* pigment readout appears when a niche is chosen */
+.readout{padding:clamp(50px,8vw,120px) clamp(18px,5vw,72px);display:grid;grid-template-columns:repeat(4,1fr);gap:28px;border-bottom:1px solid rgba(59,42,32,.25)}
+.readout div{border-left:2px solid var(--c,var(--tuhong));padding-left:16px;transition:border-color .8s var(--drift)}
+.readout dt{font-size:12px;letter-spacing:.4em;color:var(--heibai)}
+.readout dd{font:400 clamp(26px,2.6vw,40px)/1.3 var(--f2);font-variant-numeric:oldstyle-nums}
+.go{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:40px clamp(18px,5vw,72px) 60px}
+.go a{font:700 18px var(--f);letter-spacing:.4em;padding:16px 34px;background:var(--tuhong);color:var(--qianbai);clip-path:polygon(4% 0,100% 0,96% 100%,0 100%);transition:translate .6s var(--drift)}
+.go a:hover{translate:0 -3px}
+.go small{font-size:13px;letter-spacing:.3em;color:var(--heibai)}
+.js .rv{opacity:0;translate:0 30px;transition:opacity 1.2s var(--drift),translate 1.2s var(--drift)}.js .rv.on{opacity:1;translate:0 0}
+@media (max-width:860px){
+  .top nav a:not(:last-child){display:none}
+  .cave{min-height:84svh}.cave h1{font-size:clamp(64px,22vw,120px)}
+  .niches{grid-template-columns:1fr}
+  .row{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:58%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px;margin:0 calc(-1*clamp(18px,5vw,72px));padding-inline:clamp(18px,5vw,72px)}
+  .niche{scroll-snap-align:center}.niche:nth-child(even){margin-top:0}
+  .note{grid-template-columns:1fr}.readout{grid-template-columns:1fr 1fr}
+  .go{flex-direction:column;align-items:flex-start}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.rv,.cave h1 span{opacity:1!important;translate:0 0!important}}
+.snd{position:fixed;right:18px;bottom:18px;z-index:40;display:flex;gap:.6em;align-items:center;padding:.5em .9em;background:var(--qianbai);color:var(--earth);border:1px solid var(--tuhong);font:600 14px/1 var(--f);letter-spacing:.3em;cursor:pointer}.snd b{color:var(--tuhong);font-weight:600}.snd[aria-pressed=true]{background:var(--tuhong);color:var(--qianbai)}.snd[aria-pressed=true] b{color:var(--qianbai)}.snd:focus-visible{outline:1px solid var(--tuhong);outline-offset:3px}
+.cave::before{content:"";position:absolute;inset:6% 11%;border:1px solid #99623b77;border-radius:50% 50% 0 0 / 72% 72% 0 0;outline:5px double #aa754035;outline-offset:9px;pointer-events:none}
+.cave .t{background:radial-gradient(ellipse,#e8d9bd 5%,#e8d9bdc9 43%,transparent 72%);padding:6vw 9vw}
+.cave h1{line-height:1.14}.cave .k{color:#873322;font-weight:700}
+@media(max-width:860px){.cave::before{inset:5% 7%}.cave .t{padding:9vw 5vw}.cave h1{font-size:20vw}.cave .k,.cave .date{letter-spacing:.18em}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="wall" aria-hidden="true"><svg>
+  <filter id="plaster"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" seed="4"/><feColorMatrix values="0 0 0 0 .23 0 0 0 0 .16 0 0 0 0 .12 0 0 0 .09 0"/></filter>
+  <filter id="peel"><feTurbulence type="fractalNoise" baseFrequency=".006 .011" numOctaves="4" seed="11"/><feComponentTransfer><feFuncA type="discrete" tableValues="0 0 0 0 0 0 .55 0"/></feComponentTransfer><feColorMatrix values="0 0 0 0 .86 0 0 0 0 .78 0 0 0 0 .64 0 0 0 1 0"/></filter>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="2" result="n"/><feColorMatrix in="n" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .35 0" result="g"/><feComposite in="g" in2="SourceGraphic" operator="in" result="m"/><feBlend in="SourceGraphic" in2="m" mode="multiply"/></filter>
+  <rect width="100%" height="100%" filter="url(#peel)"/><rect width="100%" height="100%" filter="url(#plaster)"/>
+</svg></div>
+<div class="band" aria-hidden="true"></div>
+<header class="top"><b>莫高 · 千年色</b><nav><a href="#pig">颜料</a><a href="#note">修复手记</a><a href="#visit">观展</a></nav></header>
+
+<section class="cave" id="cave">
+  <canvas id="silk" aria-hidden="true"></canvas>
+  <div class="t">
+    <p class="k">矿物颜料特展 · 第三窟</p>
+    <h1 aria-label="千年色"><span>千</span><span>年</span><span>色</span></h1>
+    <p class="sub">Pigments ground from stone, laid on clay, lit by a single lamp.</p>
+    <p class="date">二〇二七 · 四月<i></i>敦煌 · 九层楼下</p>
+  </div>
+</section>
+
+<section class="niches" id="pig">
+  <div class="lede rv"><h2>五种石头，<br>撑起了一面墙。</h2><p>壁画的颜色不是"调"出来的，是把青金石、孔雀石、赭土一块块研磨、漂洗、分出深浅。点开一个龛，看它的来历。</p></div>
+  <div class="row" role="list">
+    <figure class="niche rv" role="listitem" tabindex="0" style="--c:var(--shiqing)" data-n="石青" data-src="青金石 · 阿富汗巴达赫尚" data-mesh="四遍水飞" data-cave="第 220 窟 · 初唐"><div class="pig"></div><figcaption><b>石青</b><small>azurite</small></figcaption></figure>
+    <figure class="niche rv" role="listitem" tabindex="0" style="--c:var(--shilv)" data-n="石绿" data-src="孔雀石 · 祁连山" data-mesh="三遍水飞" data-cave="第 217 窟 · 盛唐"><div class="pig"></div><figcaption><b>石绿</b><small>malachite</small></figcaption></figure>
+    <figure class="niche rv" role="listitem" tabindex="0" style="--c:var(--zheshi)" data-n="赭石" data-src="赤铁矿土 · 三危山" data-mesh="两遍水飞" data-cave="第 257 窟 · 北魏"><div class="pig"></div><figcaption><b>赭石</b><small>ochre</small></figcaption></figure>
+    <figure class="niche rv" role="listitem" tabindex="0" style="--c:var(--tuhong)" data-n="土红" data-src="氧化铁 · 本地红土" data-mesh="不水飞，直接研" data-cave="第 249 窟 · 西魏"><div class="pig"></div><figcaption><b>土红</b><small>iron red</small></figcaption></figure>
+    <figure class="niche rv" role="listitem" tabindex="0" style="--c:var(--heibai)" data-n="变色铅白" data-src="铅白 · 千年氧化成褐" data-mesh="原为白" data-cave="第 323 窟 · 初唐"><div class="pig"></div><figcaption><b>铅白</b><small>darkened lead white</small></figcaption></figure>
+  </div>
+</section>
+
+<dl class="readout rv" id="readout" aria-live="polite">
+  <div><dt>颜料</dt><dd data-k="n">石青</dd></div><div><dt>来源</dt><dd data-k="src">青金石 · 阿富汗巴达赫尚</dd></div><div><dt>研磨</dt><dd data-k="mesh">四遍水飞</dd></div><div><dt>见于</dt><dd data-k="cave">第 220 窟 · 初唐</dd></div>
+</dl>
+
+<section class="note" id="note">
+  <p class="cave-no rv">220<small>窟号</small></p>
+  <div class="rv"><blockquote>飞天身上本来没有翅膀。她能飞，全靠那几条飘带：画工一笔拉过去，带子在风里转三个弯，人就离了地。</blockquote><cite>— 修复手记，第十二册</cite></div>
+</section>
+
+<footer class="go" id="visit"><a href="#cave">预约入窟</a><small>每窟限八人 · 洞内禁闪光</small></footer>
+
+<script>
+(()=>{
+const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const cave=document.getElementById('cave');requestAnimationFrame(()=>cave.classList.add('on'));
+// reveal
+const rv=document.querySelectorAll('.rv');
+if(rm||!('IntersectionObserver' in window))rv.forEach(e=>e.classList.add('on'));else{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.2});rv.forEach((e,i)=>{e.style.transitionDelay=(i%5)*90+'ms';io.observe(e)})}
+// niche -> readout
+const out=document.getElementById('readout');
+document.querySelectorAll('.niche').forEach(n=>{const pick=()=>{out.style.setProperty('--c',getComputedStyle(n).getPropertyValue('--c'));out.querySelectorAll('dd').forEach(d=>d.textContent=n.dataset[d.dataset.k]);};n.addEventListener('click',pick);n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}})});
+// SET PIECE: apsara ribbons — verlet chains of silk, anchored to slow drifting points, bent by the pointer
+const cv=document.getElementById('silk'),cx=cv.getContext('2d');let W,H,dpr;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const EARTH=css('--earth');const COLS=[css('--shiqing'),css('--shilv'),css('--tuhong'),css('--zheshi')];
+const N=34,ribbons=[];const narrow=()=>innerWidth<=860;let ptr={x:-1e4,y:-1e4};
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
+function make(i){const pts=[];const ax=W*(.08+.84*Math.random()),ay=H*(narrow()?.04+.12*Math.random():.15+.25*Math.random());for(let k=0;k<N;k++)pts.push({x:ax,y:ay+k*9,px:ax,py:ay+k*9});return{pts,c:COLS[i%COLS.length],w:(narrow()?5:8)+Math.random()*(narrow()?6:10),ph:Math.random()*6.28,sp:.00018+Math.random()*.0002,ax,ay,seg:(narrow()?.008:.011)*H+Math.random()*4}}
+size();for(let i=0,n=narrow()?4:6;i<n;i++)ribbons.push(make(i));
+addEventListener('resize',()=>{size()});
+cave.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();ptr={x:e.clientX-r.left,y:e.clientY-r.top}});
+cave.addEventListener('pointerleave',()=>ptr={x:-1e4,y:-1e4});
+function step(t){
+  for(const r of ribbons){
+    const a=r.pts[0];a.x=r.ax+Math.sin(t*r.sp+r.ph)*W*.08;a.y=r.ay+Math.cos(t*r.sp*1.3+r.ph)*H*.05;
+    for(let k=1;k<N;k++){const p=r.pts[k];const vx=(p.x-p.px)*.97,vy=(p.y-p.py)*.97;p.px=p.x;p.py=p.y;
+      const wind=Math.sin(t*.0007+k*.35+r.ph)*.55;p.x+=vx+wind;p.y+=vy+.06;
+      const dx=p.x-ptr.x,dy=p.y-ptr.y,d2=dx*dx+dy*dy;if(d2<16000){const f=(16000-d2)/16000*2.2;p.x+=dx/Math.sqrt(d2+1)*f;p.y+=dy/Math.sqrt(d2+1)*f}}
+    for(let it=0;it<3;it++)for(let k=1;k<N;k++){const p=r.pts[k],q=r.pts[k-1];const dx=p.x-q.x,dy=p.y-q.y,d=Math.hypot(dx,dy)||1,df=(d-r.seg)/d;p.x-=dx*df*.5;p.y-=dy*df*.5;if(k>1){q.x+=dx*df*.5;q.y+=dy*df*.5}}
+  }
+}
+function draw(){
+  cx.clearRect(0,0,W,H);
+  for(const r of ribbons){const P=r.pts;const L=[],R=[];
+    for(let k=0;k<N;k++){const p=P[k],q=P[Math.min(N-1,k+1)],o=P[Math.max(0,k-1)];let nx=-(q.y-o.y),ny=q.x-o.x;const l=Math.hypot(nx,ny)||1;nx/=l;ny/=l;
+      const w=r.w*Math.sin(Math.PI*(k/(N-1))*.92+.12)*(0.55+0.45*Math.sin(k*.5+r.ph));L.push([p.x+nx*w,p.y+ny*w]);R.push([p.x-nx*w,p.y-ny*w])}
+    cx.beginPath();cx.moveTo(L[0][0],L[0][1]);for(const q of L)cx.lineTo(q[0],q[1]);for(let k=R.length-1;k>=0;k--)cx.lineTo(R[k][0],R[k][1]);cx.closePath();
+    cx.globalAlpha=.82;cx.fillStyle=r.c;cx.fill();cx.globalAlpha=.9;cx.lineWidth=1;cx.strokeStyle=EARTH;cx.stroke();}
+  cx.globalAlpha=1;
+}
+let vis=true,raf=0;
+if('IntersectionObserver' in window)new IntersectionObserver(([e])=>{vis=e.isIntersecting;if(vis&&!rm&&!raf)raf=requestAnimationFrame(loop)}).observe(cave);
+function loop(t){raf=0;if(!vis)return;step(t);draw();raf=requestAnimationFrame(loop)}
+if(rm){for(let i=0;i<400;i++)step(i*16);draw();}else raf=requestAnimationFrame(loop);
+})();
+</script>
+<button class="snd" id="snd" type="button" aria-pressed="false" aria-label="声（默认关闭）"><span>声</span><b>闭</b></button>
+<script>
+(()=>{
+// zero-asset procedural foley (references/18 §6): muted by default, opt-in toggle, unlocked by that tap
+const A={c:null,o:null,nb:null};
+const ac=()=>{if(!A.c){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;A.c=new C();A.o=A.c.createGain();A.o.gain.value=.9;A.o.connect(A.c.destination);
+  const b=A.c.createBuffer(1,A.c.sampleRate*2,A.c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;A.nb=b}
+  if(A.c.state==='suspended')A.c.resume();return A.c};
+const tone=(t0,dur,type,f0,f1,peak,dest=A.o)=>{const c=A.c,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(Math.max(20,f0),t0);
+  if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t0+dur);g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(peak,t0+Math.min(.006,dur*.2));
+  g.gain.exponentialRampToValueAtTime(.0001,t0+dur);o.connect(g);g.connect(dest);o.start(t0);o.stop(t0+dur+.02)};
+const burst=(t0,dur,ft,f,q,peak,dest=A.o)=>{const c=A.c,s=c.createBufferSource(),bq=c.createBiquadFilter(),g=c.createGain();s.buffer=A.nb;bq.type=ft;bq.frequency.value=f;bq.Q.value=q;
+  g.gain.setValueAtTime(peak,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(bq);bq.connect(g);g.connect(dest);s.start(t0,Math.random());s.stop(t0+dur+.02)};
+const bed=(chain)=>{const c=A.c,s=c.createBufferSource();s.buffer=A.nb;s.loop=true;let n=s;for(const [t,f,q] of chain){const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q||.7;n.connect(b);n=b}
+  const g=c.createGain();g.gain.value=0;n.connect(g);g.connect(A.o);s.start();return g};
+const ramp=(g,v,s=.25)=>{if(!g)return;const t=A.c.currentTime;g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(v,t,s/3)};
+// FOLEY: silk — a breathy band of air whose loudness and brightness follow how fast you stir the ribbons;
+// each pigment niche is struck like a small bronze bell (inharmonic partials), tuned to the pentatonic 宫商角徵羽
+const sb=document.getElementById('snd'),cave=document.getElementById('cave');let on=false,silk=null,bp=null,sp=0,lx=0,ly=0,lt=0,raf=0;
+const PENT=[523.25,587.33,659.25,783.99,880];
+function bell(f,peak){const t=A.c.currentTime;[[1,1,2.6],[2.76,.45,1.4],[5.4,.22,.8],[8.93,.1,.4]].forEach(([r,a,d])=>tone(t,d,'sine',f*r,f*r*.999,peak*a));burst(t,.02,'bandpass',f*3,2,.03)}
+function build(){const c=A.c,s=c.createBufferSource();s.buffer=A.nb;s.loop=true;bp=c.createBiquadFilter();bp.type='bandpass';bp.frequency.value=900;bp.Q.value=.9;
+  const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3800;silk=c.createGain();silk.gain.value=0;s.connect(bp);bp.connect(lp);lp.connect(silk);silk.connect(A.o);s.start()}
+function tick(){raf=0;sp*=.9;const t=A.c.currentTime;silk.gain.setTargetAtTime(Math.min(.08,sp*.00006),t,.06);bp.frequency.setTargetAtTime(700+Math.min(2600,sp*1.6),t,.08);if(sp>1&&on)raf=requestAnimationFrame(tick)}
+cave.addEventListener('pointermove',e=>{if(!on)return;const now=performance.now(),dt=Math.max(8,now-lt);const v=Math.hypot(e.clientX-lx,e.clientY-ly)/dt*1000;lx=e.clientX;ly=e.clientY;lt=now;
+  sp=Math.max(sp,Math.min(v,2400));if(!raf)raf=requestAnimationFrame(tick)});
+sb.addEventListener('click',()=>{if(!ac())return;if(!silk)build();on=!on;sb.setAttribute('aria-pressed',on);sb.querySelector('b').textContent=on?'启':'闭';if(on)bell(PENT[0],.11);else ramp(silk,0,.2)});
+document.querySelectorAll('.niche').forEach((n,i)=>{const ring=()=>{if(on)bell(PENT[i%5]/(i>=5?2:1),.13)};n.addEventListener('click',ring);n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')ring()})});
+document.addEventListener('visibilitychange',()=>{if(A.c&&on)document.hidden?A.c.suspend():A.c.resume()});
+})();
+</script>
+</body>
+</html>

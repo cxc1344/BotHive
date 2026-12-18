@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPS·TOWER 航班运控 — 驾驶舱高密度样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: cockpit-dense — an instrument panel: tiny tabular numerals, every pixel earns information, status via colour+shape (never colour alone), thin bezels, 1px gridlines, segmented gauges. Density is the product; hierarchy comes from alignment and weight, not size. */
+:root{--bg:#0a0d12;--p:#10151c;--p2:#151b24;--line:#242d3a;--tx:#c9d4e3;--dim:#6c7a8e;--ok:#3ddc97;--wn:#ffb020;--er:#ff4d5e;--in:#4db5ff;--f:"Chakra Petch","Noto Sans SC",system-ui,sans-serif;--m:"JetBrains Mono",ui-monospace,monospace}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--tx)}
+body{font:400 13px/1.35 var(--f);min-height:100svh;overflow-x:hidden;font-variant-numeric:tabular-nums}
+::selection{background:var(--in);color:#001}
+:focus-visible{outline:1px solid var(--in);outline-offset:1px}
+a{color:inherit;text-decoration:none}
+.top{display:flex;align-items:center;gap:18px;padding:0 14px;height:40px;border-bottom:1px solid var(--line);background:var(--p);position:sticky;top:0;z-index:5}
+.top b{font:700 15px var(--f);letter-spacing:.14em}.top b i{font-style:normal;color:var(--in)}
+.top nav{display:flex;gap:2px;height:100%}.top nav a{display:grid;place-items:center;padding:0 14px;font:500 12px var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-bottom:2px solid transparent;transition:color 120ms,border-color 120ms}
+.top nav a:hover{color:var(--tx)}.top nav a[aria-current]{color:#fff;border-color:var(--in)}
+.top .clock{margin-left:auto;font:500 13px var(--m);color:var(--tx);display:flex;gap:14px}.top .clock span{color:var(--dim)}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--line)}
+.k{padding:10px 14px;border-right:1px solid var(--line);display:grid;gap:2px}.k:last-child{border:0}
+.k small{font:500 10.5px var(--f);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.k b{font:500 26px/1.1 var(--m);letter-spacing:-.02em}.k b em{font:400 12px var(--m);font-style:normal;color:var(--dim);margin-left:3px}
+.k .d{font:400 11px var(--m)}.up{color:var(--ok)}.dn{color:var(--er)}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:1px;background:var(--line)}
+.pn{background:var(--p);min-width:0}
+.pn>h2{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font:600 11px var(--f);letter-spacing:.16em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line);background:var(--p2)}
+.pn>h2 span{font:400 11px var(--m);letter-spacing:0;color:var(--dim)}
+.tbl{width:100%;border-collapse:collapse;font:400 12px var(--m)}
+.tbl th{font:600 10px var(--f);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);text-align:left;padding:6px 14px;border-bottom:1px solid var(--line);position:sticky;top:40px;background:var(--p)}
+.tbl td{padding:6px 14px;border-bottom:1px solid rgb(36 45 58 / .6);white-space:nowrap}
+.tbl tr{transition:background-color 100ms}.tbl tbody tr:hover{background:rgb(77 181 255 / .09)}
+.tbl td:first-child{color:#fff;font-weight:500}
+.st{display:inline-flex;align-items:center;gap:6px;font:500 11px var(--f);letter-spacing:.08em;text-transform:uppercase}
+.st::before{content:"";width:8px;height:8px;background:currentColor}
+.st.ok{color:var(--ok)}.st.ok::before{border-radius:50%}
+.st.wn{color:var(--wn)}.st.wn::before{clip-path:polygon(50% 0,100% 100%,0 100%)}
+.st.er{color:var(--er)}.st.er::before{transform:rotate(45deg)}
+.st.er{animation:pulse 1.6s steps(2) infinite}@keyframes pulse{50%{opacity:.45}}
+.bars{padding:12px 14px;display:grid;gap:9px}
+.g{display:grid;grid-template-columns:70px 1fr 54px;align-items:center;gap:10px;font:400 12px var(--m)}
+.g span:first-child{color:var(--dim)}.g span:last-child{text-align:right;color:#fff}
+.seg{height:10px;background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 7px);position:relative}
+.seg i{position:absolute;inset:0 auto 0 0;width:var(--w);background:repeating-linear-gradient(90deg,var(--c,var(--in)) 0 5px,transparent 5px 7px);transform-origin:0 50%;animation:fill 1s steps(20) both}
+@keyframes fill{from{transform:scaleX(0)}}
+.spark{padding:12px 14px 14px}.spark svg{width:100%;height:84px;display:block}
+.spark path.a{fill:none;stroke:var(--in);stroke-width:1.5}.spark path.b{fill:rgb(77 181 255 / .12);stroke:none}.spark line{stroke:var(--line);stroke-width:1}
+.alerts{display:grid}.al{display:grid;grid-template-columns:60px 1fr auto;gap:10px;padding:8px 14px;border-bottom:1px solid rgb(36 45 58 / .6);font:400 12px var(--m)}.al time{color:var(--dim)}.al b{font-weight:500;color:#fff}
+@media (max-width:860px){
+  .top{gap:10px;padding:0 10px}.top nav{display:none}.top .clock span{display:none}
+  .kpis{grid-template-columns:1fr 1fr}.k:nth-child(2n){border-right:0}.k{border-bottom:1px solid var(--line)}.k b{font-size:22px}
+  .grid{grid-template-columns:1fr}.pn.t{overflow-x:auto}.tbl{min-width:560px}.tbl th{position:static}
+}
+@media (prefers-reduced-motion:reduce){.seg i{animation:none}.st.er{animation:none}}
+:root{--dim:#9baac0;--line:#303c4e}
+.k{padding-block:16px;gap:6px}.k small,.tbl th{font-size:12px}.k b{font-size:clamp(23px,2.25vw,36px)}
+.tbl{font-size:13px;font-variant-numeric:tabular-nums}.tbl td{padding-block:11px}.tbl tbody tr:nth-child(even){background:#19222e88}.tbl tbody tr:hover{background:#173249}
+@media(min-width:1100px){.pn{min-height:calc(100svh - 152px)}.tbl td{padding-block:clamp(12px,1.9vh,24px)}}
+@media(max-width:860px){.pn.t{scrollbar-color:#6883a6 #10151c}.tbl td:first-child,.tbl th:first-child{position:sticky;left:0;background:#162231}.k{padding-block:10px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<header class="top"><b>OPS<i>·</i>TOWER</b><nav aria-label="视图"><a href="#" aria-current="page">总览</a><a href="#f">航班</a><a href="#a">告警</a><a href="#f">机组</a></nav><div class="clock"><span>UTC+8</span>14:07:33</div></header>
+<section class="kpis" aria-label="关键指标">
+  <div class="k"><small>准点率</small><b>87.4<em>%</em></b><span class="d up">▲ 2.1 vs 昨日</span></div>
+  <div class="k"><small>在飞航班</small><b>214</b><span class="d">峰值 238 · 15:20</span></div>
+  <div class="k"><small>延误 &gt;30m</small><b>19</b><span class="d dn">▲ 4</span></div>
+  <div class="k"><small>平均过站</small><b>41<em>min</em></b><span class="d up">▼ 3 min</span></div>
+  <div class="k"><small>燃油偏差</small><b>+1.8<em>%</em></b><span class="d dn">▲ 0.4</span></div>
+  <div class="k"><small>可用机组</small><b>96<em>%</em></b><span class="d">备勤 11 组</span></div>
+</section>
+<main class="grid">
+  <section class="pn t" id="f"><h2>出港 · 未来 90 分钟 <span>按 ETD 排序 · 12 / 63</span></h2>
+    <table class="tbl"><thead><tr><th>航班</th><th>机型</th><th>目的地</th><th>ETD</th><th>机位</th><th>状态</th></tr></thead><tbody>
+      <tr><td>MU5301</td><td>A320</td><td>CAN</td><td>14:15</td><td>B12</td><td><span class="st ok">登机</span></td></tr>
+      <tr><td>CA1831</td><td>B738</td><td>PEK</td><td>14:20</td><td>C04</td><td><span class="st ok">登机</span></td></tr>
+      <tr><td>HO1102</td><td>A321</td><td>SZX</td><td>14:25</td><td>A07</td><td><span class="st wn">延误 22m</span></td></tr>
+      <tr><td>CZ3524</td><td>A333</td><td>HKG</td><td>14:40</td><td>D01</td><td><span class="st ok">准点</span></td></tr>
+      <tr><td>FM9402</td><td>B738</td><td>CTU</td><td>14:45</td><td>B09</td><td><span class="st er">机械故障</span></td></tr>
+      <tr><td>3U8886</td><td>A320</td><td>CKG</td><td>14:55</td><td>C11</td><td><span class="st ok">准点</span></td></tr>
+      <tr><td>MF8120</td><td>B789</td><td>XMN</td><td>15:05</td><td>D06</td><td><span class="st wn">待配餐</span></td></tr>
+      <tr><td>ZH9215</td><td>B738</td><td>WUH</td><td>15:10</td><td>A02</td><td><span class="st ok">准点</span></td></tr></tbody></table></section>
+  <div style="display:grid;gap:1px;background:var(--line);align-content:start">
+    <section class="pn"><h2>跑道占用 <span>实时</span></h2><div class="bars"><div class="g"><span>RWY 05L</span><span class="seg"><i style="--w:72%"></i></span><span>72%</span></div><div class="g"><span>RWY 05R</span><span class="seg"><i style="--w:58%"></i></span><span>58%</span></div><div class="g"><span>RWY 23</span><span class="seg"><i style="--w:91%;--c:var(--wn)"></i></span><span>91%</span></div><div class="g"><span>滑行道</span><span class="seg"><i style="--w:96%;--c:var(--er)"></i></span><span>96%</span></div></div></section>
+    <section class="pn"><h2>起降架次 / 小时 <span>最近 12h</span></h2><div class="spark"><svg viewBox="0 0 300 84" preserveAspectRatio="xMidYMid meet" role="img" aria-label="近 12 小时起降架次折线，峰值在 13 点"><line x1="0" y1="21" x2="300" y2="21"/><line x1="0" y1="42" x2="300" y2="42"/><line x1="0" y1="63" x2="300" y2="63"/><path class="b" d="M0 84L0 60 27 52 55 44 82 40 109 28 136 22 164 14 191 18 218 30 245 36 273 46 300 50 300 84Z"/><path class="a" d="M0 60L27 52 55 44 82 40 109 28 136 22 164 14 191 18 218 30 245 36 273 46 300 50"/></svg></div></section>
+    <section class="pn" id="a"><h2>告警 <span>3 活动</span></h2><div class="alerts"><div class="al"><time>14:03</time><b>FM9402 液压压力低</b><span class="st er">P1</span></div><div class="al"><time>13:58</time><b>滑行道 K 拥堵 &gt; 95%</b><span class="st wn">P2</span></div><div class="al"><time>13:41</time><b>HO1102 配载延迟</b><span class="st wn">P2</span></div></div></section>
+  </div>
+</main>
+</body>
+</html>

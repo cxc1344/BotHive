@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>光字號 — 港风霓虹样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* STYLE: hk-neon-night — a wet Mong Kok street at 1 a.m. Shop signs HANG from the top of the viewport and overlap like real Nathan Road
+   signage; every word is a bent glass TUBE (outlined glyph + glow), not a gradient. Signs read top-to-bottom in real reading order.
+   On load the tubes power up once with a ballast flicker, then hold steady (no infinite pulsing). The street below is wet: the signs
+   are mirrored, blurred and rippled in the asphalt, and fine rain falls on a canvas. Not cyberpunk: no glitch, no HUD, no purple-blue gradient. */
+:root{--night:#0b0a12;--asphalt:#121019;--neon-pink:#ff2e88;--neon-teal:#19e3d1;--neon-amber:#ffb13b;--neon-red:#ff4b3e;--tube:#fff3f7;--dim:#8d879c;
+  --f:"Noto Sans TC","Noto Sans SC","PingFang TC",sans-serif;--fl:"Chakra Petch","Noto Sans TC",sans-serif;--buzz:cubic-bezier(.2,.9,.3,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--night);color:#e9e4f2}
+body{font:400 16px/1.7 var(--f);overflow-x:hidden}
+:focus-visible{outline:2px solid var(--neon-teal);outline-offset:4px}
+a{color:inherit;text-decoration:none}
+h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}
+/* the street: signs above, puddle below */
+.street{position:relative;height:max(100svh,700px);overflow:hidden;isolation:isolate;background:linear-gradient(var(--night) 0 62%,var(--asphalt) 62%)}
+.signs{position:absolute;inset:0 0 38% 0;display:flex;justify-content:center;align-items:flex-start;gap:clamp(8px,2vw,30px);padding-inline:4vw}
+.sign{--c:var(--neon-pink);position:relative;writing-mode:vertical-rl;text-orientation:upright;padding:22px 12px;border:2px solid color-mix(in srgb,var(--c) 70%,transparent);
+  background:rgba(11,10,18,.82);font:900 clamp(34px,5.2vw,82px)/1 var(--f);letter-spacing:.06em;color:transparent;-webkit-text-stroke:1.6px var(--tube);
+  text-shadow:0 0 6px var(--c),0 0 18px var(--c),0 0 42px var(--c);box-shadow:0 0 18px -4px var(--c),inset 0 0 14px -6px var(--c);translate:0 var(--drop,0)}
+.sign::before{content:"";position:absolute;left:50%;top:-100vh;height:100vh;width:2px;background:#2a2733}
+.sign small{display:block;font:600 12px/1 var(--fl);letter-spacing:.2em;-webkit-text-stroke:0;color:var(--c);text-shadow:none;margin-top:14px;writing-mode:vertical-rl;text-orientation:mixed}
+.sign.t{--c:var(--neon-teal)}.sign.a{--c:var(--neon-amber)}.sign.r{--c:var(--neon-red)}
+.sign:nth-child(1){--drop:4svh}.sign:nth-child(2){--drop:-2svh;z-index:2}.sign:nth-child(3){--drop:10svh}.sign:nth-child(4){--drop:1svh}.sign:nth-child(5){--drop:7svh}
+/* power-up: tubes strike once, then hold. Opacity only. */
+.js .sign{opacity:.08}
+.js .street.lit .sign{animation:strike 1.4s var(--d,0s) steps(1,end) forwards}
+@keyframes strike{0%{opacity:.08}8%{opacity:1}12%{opacity:.2}20%{opacity:.9}24%{opacity:.15}40%{opacity:1}44%{opacity:.5}52%,100%{opacity:1}}
+.sign:hover{animation:none!important;opacity:1}
+.sign:hover span{display:inline-block;animation:hum .18s 2 steps(1,end)}
+@keyframes hum{50%{opacity:.55}}
+/* the puddle: a mirrored copy of the signs, blurred + rippled */
+.puddle{position:absolute;inset:62% 0 0 0;overflow:hidden;pointer-events:none}
+.puddle .mirror{position:absolute;left:0;right:0;top:0;height:163%;transform:scaleY(-1);transform-origin:50% 50%;filter:blur(3px) url(#ripple);opacity:.55;
+  -webkit-mask:linear-gradient(#000,transparent 70%);mask:linear-gradient(#000,transparent 70%)}
+#rain{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
+.street .cap{position:absolute;left:clamp(18px,4vw,60px);bottom:clamp(20px,5svh,48px);z-index:4;max-width:34em}
+.cap h1{font:700 clamp(28px,3.4vw,52px)/1.2 var(--f)}
+.cap p{color:var(--dim);margin-top:8px}
+.top{position:absolute;top:0;right:0;z-index:5;display:flex;gap:22px;padding:18px clamp(18px,4vw,60px);font:600 13px var(--fl);letter-spacing:.24em}
+.top a:hover{color:var(--neon-teal);text-shadow:0 0 10px var(--neon-teal)}
+/* the workshop: what they repair — a ledger of tubes, hand-bent */
+.shop{padding:clamp(70px,10vw,150px) clamp(18px,4vw,60px);display:grid;grid-template-columns:1fr 1.4fr;gap:clamp(30px,6vw,100px)}
+.shop h2{font:900 clamp(40px,5vw,78px)/1.08 var(--f);-webkit-text-stroke:1.2px var(--neon-amber);color:transparent;text-shadow:0 0 14px rgba(255,177,59,.6)}
+.shop .why{color:var(--dim);margin-top:22px;max-width:26em}
+.tubes{list-style:none;padding:0;border-top:1px solid #2a2733}
+.tubes li{display:grid;grid-template-columns:3.2em 1fr auto;gap:18px;align-items:baseline;padding:20px 0;border-bottom:1px solid #2a2733}
+.tubes b{font:600 15px var(--fl);color:var(--c,var(--neon-pink));text-shadow:0 0 10px var(--c,var(--neon-pink))}
+.tubes span{font:500 clamp(18px,1.6vw,22px)/1.4 var(--f)}
+.tubes em{font:normal 600 13px var(--fl);letter-spacing:.14em;color:var(--dim)}
+.tubes li:nth-child(2){--c:var(--neon-teal)}.tubes li:nth-child(3){--c:var(--neon-amber)}.tubes li:nth-child(4){--c:var(--neon-red)}
+.call{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px;padding:40px clamp(18px,4vw,60px) 70px;border-top:1px solid #2a2733}
+.call a{font:700 18px var(--f);letter-spacing:.3em;padding:14px 30px;border:2px solid var(--neon-pink);color:var(--tube);text-shadow:0 0 8px var(--neon-pink);box-shadow:0 0 16px -4px var(--neon-pink);transition:background-color .3s var(--buzz)}
+.call a:hover{background:rgba(255,46,136,.16)}
+.call small{font:600 13px var(--fl);letter-spacing:.2em;color:var(--dim)}
+.js .rv{opacity:0;translate:0 24px;transition:opacity .9s var(--buzz),translate .9s var(--buzz)}.js .rv.on{opacity:1;translate:0 0}
+@media (max-width:860px){
+  .street{height:max(100svh,640px)}
+  .signs{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;padding-inline:18px;gap:12px;inset:0 0 40% 0}
+  .sign{scroll-snap-align:start;font-size:clamp(34px,11vw,54px);flex:0 0 auto}
+  .sign:nth-child(n){--drop:6svh}
+  .top a:not(:last-child){display:none}
+  .shop{grid-template-columns:1fr}.tubes li{grid-template-columns:2.6em 1fr}.tubes em{grid-column:2}
+}
+@media (prefers-reduced-motion:reduce){.js .sign{opacity:1;animation:none!important}.sign:hover span{animation:none}*{transition:none!important}.rv{opacity:1!important;translate:0 0!important}#rain{display:none}}
+.snd{position:fixed;left:18px;bottom:18px;z-index:40;display:flex;gap:.5em;align-items:center;padding:.45em .8em;background:rgba(11,10,18,.7);color:var(--tube);border:1.5px solid var(--neon-teal);font:700 13px/1 var(--f);letter-spacing:.12em;cursor:pointer;box-shadow:0 0 10px rgba(25,227,209,.35)}.snd b{color:var(--neon-teal);font-weight:700}.snd[aria-pressed=true]{border-color:var(--neon-pink);box-shadow:0 0 14px rgba(255,46,136,.55)}.snd[aria-pressed=true] b{color:var(--neon-pink)}.snd:focus-visible{outline:2px solid var(--tube);outline-offset:3px}
+:root{--dim:#c1bacc}.street .cap{text-shadow:0 2px 8px #05040b,0 0 20px #05040b}.street .cap p{line-height:1.7}
+.signs{scrollbar-width:none}.mirror .signs{scroll-snap-type:none;pointer-events:none}
+.sign::after{content:"";position:absolute;inset:5px;border:1px solid var(--c);opacity:.48;pointer-events:none}
+@media(max-width:860px){.signs{scroll-padding-inline:16px}.street .cap{right:26px;bottom:7svh}.cap h1{font-size:clamp(22px,7.4vw,34px)}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ripple"><feTurbulence type="fractalNoise" baseFrequency=".002 .09" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="18" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+<section class="street" id="top">
+  <nav class="top"><a href="#shop">工場</a><a href="#shop">修復</a><a href="#call">落單</a></nav>
+  <div class="signs" id="signs">
+    <a class="sign" href="#shop" style="--d:.1s"><span>光字號</span><small>SINCE 1968</small></a>
+    <a class="sign t" href="#shop" style="--d:.55s"><span>霓虹修復</span><small>NEON REPAIR</small></a>
+    <a class="sign a" href="#shop" style="--d:.9s"><span>燒玻璃</span><small>GLASS BENDING</small></a>
+    <a class="sign r" href="#call" style="--d:1.3s"><span>通宵營業</span><small>OPEN LATE</small></a>
+    <a class="sign t" href="#shop" style="--d:1.6s"><span>旺角</span><small>MONG KOK</small></a>
+  </div>
+  <div class="puddle" aria-hidden="true"><div class="mirror" id="mirror"></div></div>
+  <canvas id="rain" aria-hidden="true"></canvas>
+  <div class="cap"><h1>香港最後一間手燒霓虹燈舖</h1><p>西洋菜南街 52 號地舖。老師傅每天燒三米玻璃管，一根燈管要彎四十多個彎。</p></div>
+</section>
+
+<section class="shop" id="shop">
+  <div class="rv"><h2>每一個字，都是一根彎好的玻璃管。</h2><p class="why">LED 燈帶亮得均勻，可是沒有燈管兩頭那一點暗、中間那一點過曝。我們修的，就是那一點不完美。</p></div>
+  <ol class="tubes rv">
+    <li><b>NE</b><span>氖氣 · 透明管裡燒出橙紅</span><em>2 小時 / 米</em></li>
+    <li><b>AR</b><span>氬氣 + 汞 · 螢光粉管出青藍</span><em>3 小時 / 米</em></li>
+    <li><b>HE</b><span>氦氣 · 少見的粉白</span><em>按件報價</em></li>
+    <li><b>FX</b><span>舊招牌拆裝、變壓器更換、上牆</span><em>上門評估</em></li>
+  </ol>
+</section>
+<footer class="call" id="call"><a href="#top">預約睇招牌</a><small>每晚 20:00 — 04:00 · 西洋菜南街</small></footer>
+
+<script>
+(()=>{
+const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const street=document.getElementById('top');
+// mirror the sign row into the puddle once (a static clone; blurred + rippled by CSS filter)
+const clone=document.getElementById('signs').cloneNode(true);clone.removeAttribute('id');clone.querySelectorAll('a').forEach(a=>{a.removeAttribute('href');a.setAttribute('tabindex','-1')});
+const originals = document.getElementById('signs');
+originals.addEventListener('scroll', () => { clone.scrollLeft = originals.scrollLeft; }, {passive:true});
+clone.style.inset='0';document.getElementById('mirror').appendChild(clone);
+requestAnimationFrame(()=>street.classList.add('lit'));
+// SET PIECE: rain — thin streaks lit by the nearest neon colour, DPR-clamped, paused offscreen
+const cv=document.getElementById('rain'),c=cv.getContext('2d');let W,H,dpr,drops=[];
+const COL=['#ff2e88','#19e3d1','#ffb13b','#ffffff'];
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;c.setTransform(dpr,0,0,dpr,0,0);
+  const n=Math.round(W*H/5200);drops=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,l:8+Math.random()*16,v:7+Math.random()*9,c:COL[(Math.random()*COL.length)|0],a:.12+Math.random()*.3}))}
+size();addEventListener('resize',size);
+let vis=true,raf=0;
+function frame(){raf=0;if(!vis)return;c.clearRect(0,0,W,H);c.lineWidth=1;
+  for(const d of drops){d.y+=d.v;d.x-=d.v*.12;if(d.y>H){d.y=-d.l;d.x=Math.random()*W*1.1}c.globalAlpha=d.a;c.strokeStyle=d.c;c.beginPath();c.moveTo(d.x,d.y);c.lineTo(d.x+d.l*.12,d.y-d.l);c.stroke();
+    if(d.y>H*.62&&Math.random()<.004){c.globalAlpha=d.a*.8;c.beginPath();c.ellipse(d.x,d.y,6,1.6,0,0,6.283);c.stroke()}}
+  raf=requestAnimationFrame(frame)}
+if('IntersectionObserver' in window)new IntersectionObserver(([e])=>{vis=e.isIntersecting;if(vis&&!rm&&!raf)raf=requestAnimationFrame(frame)}).observe(street);
+if(!rm)raf=requestAnimationFrame(frame);
+const rv=document.querySelectorAll('.rv');
+if(rm||!('IntersectionObserver' in window))rv.forEach(e=>e.classList.add('on'));else{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.2});rv.forEach(e=>io.observe(e))}
+})();
+</script>
+<button class="snd" id="snd" type="button" aria-pressed="false" aria-label="聲音（預設關閉）"><span>聲</span><b>關</b></button>
+<script>
+(()=>{
+// zero-asset procedural foley (references/18 §6): muted by default, opt-in toggle, unlocked by that tap
+const A={c:null,o:null,nb:null};
+const ac=()=>{if(!A.c){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;A.c=new C();A.o=A.c.createGain();A.o.gain.value=.9;A.o.connect(A.c.destination);
+  const b=A.c.createBuffer(1,A.c.sampleRate*2,A.c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;A.nb=b}
+  if(A.c.state==='suspended')A.c.resume();return A.c};
+const tone=(t0,dur,type,f0,f1,peak,dest=A.o)=>{const c=A.c,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(Math.max(20,f0),t0);
+  if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t0+dur);g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(peak,t0+Math.min(.006,dur*.2));
+  g.gain.exponentialRampToValueAtTime(.0001,t0+dur);o.connect(g);g.connect(dest);o.start(t0);o.stop(t0+dur+.02)};
+const burst=(t0,dur,ft,f,q,peak,dest=A.o)=>{const c=A.c,s=c.createBufferSource(),bq=c.createBiquadFilter(),g=c.createGain();s.buffer=A.nb;bq.type=ft;bq.frequency.value=f;bq.Q.value=q;
+  g.gain.setValueAtTime(peak,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(bq);bq.connect(g);g.connect(dest);s.start(t0,Math.random());s.stop(t0+dur+.02)};
+const bed=(chain)=>{const c=A.c,s=c.createBufferSource();s.buffer=A.nb;s.loop=true;let n=s;for(const [t,f,q] of chain){const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q||.7;n.connect(b);n=b}
+  const g=c.createGain();g.gain.value=0;n.connect(g);g.connect(A.o);s.start();return g};
+const ramp=(g,v,s=.25)=>{if(!g)return;const t=A.c.currentTime;g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(v,t,s/3)};
+// FOLEY: 50 Hz Hong Kong mains → a 100 Hz ballast hum that stutters with each tube's strike, a ballast tink per strike, rain on the awning
+const sb=document.getElementById('snd'),street=document.getElementById('top');let on=false,hum=null,rain=null,seen=true;
+const ON=[0,.08,.2,.4,.52],OFF=[.12,.24,.44];
+function strike(){const t=A.c.currentTime+.05;street.classList.remove('lit');void street.offsetWidth;street.classList.add('lit');
+  document.querySelectorAll('#signs .sign').forEach(s=>{const d=parseFloat(s.style.getPropertyValue('--d'))||0;
+    ON.forEach(p=>{const at=t+d+p*1.4;burst(at,.012,'highpass',5200,.7,.09);tone(at,.05,'square',2400,1800,.012);hum.gain.setTargetAtTime(.010,at,.004)});
+    OFF.forEach(p=>hum.gain.setTargetAtTime(.0015,t+d+p*1.4,.004))});
+  hum.gain.setTargetAtTime(.006,t+2.6,.3)}
+function build(){const c=A.c,lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=520;hum=c.createGain();hum.gain.value=0;
+  [[100,'sawtooth',.6],[200,'sine',.4],[300.4,'sine',.15]].forEach(([f,ty,a])=>{const o=c.createOscillator(),g=c.createGain();o.type=ty;o.frequency.value=f;g.gain.value=a;o.connect(g);g.connect(lp);o.start()});
+  lp.connect(hum);hum.connect(A.o);rain=bed([['highpass',700],['lowpass',5200],['peaking',2400,1]])}
+sb.addEventListener('click',()=>{if(!ac())return;if(!hum)build();on=!on;sb.setAttribute('aria-pressed',on);sb.querySelector('b').textContent=on?'開':'關';
+  if(on){ramp(rain,.022,.8);strike()}else{ramp(hum,0,.15);ramp(rain,0,.4)}});
+document.querySelectorAll('#signs .sign').forEach(s=>s.addEventListener('pointerenter',()=>{if(!on)return;const t=A.c.currentTime;
+  for(let i=0;i<4;i++){const at=t+i*.09;burst(at,.01,'highpass',5200,.7,.05);hum.gain.setTargetAtTime(i%2?.0015:.012,at,.004)}hum.gain.setTargetAtTime(.006,t+.4,.05)}));
+if('IntersectionObserver' in window)new IntersectionObserver(([e])=>{seen=e.isIntersecting;if(on){ramp(hum,seen?.006:0,.4);ramp(rain,seen?.022:.004,.6)}}).observe(street);
+document.addEventListener('visibilitychange',()=>{if(A.c&&on)document.hidden?A.c.suspend():A.c.resume()});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>街区市集 BLOCK PARTY — 新粗野主义样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: neo-brutal-pop — visible 3px grid, hard offset shadows, sticker pile, stepped (not smooth) motion */
+:root{--paper:#fffbea;--ink:#0d0d0d;--yellow:#ffd93d;--red:#ff4d3d;--blue:#3d5afe;--bw:3px;--sh:6px 6px 0 var(--ink);
+  --f-d:"Archivo Black","Noto Sans SC",system-ui,sans-serif;--f-b:"Space Grotesk","Noto Sans SC",system-ui,sans-serif;--f-m:"Space Mono",ui-monospace,monospace}
+*{box-sizing:border-box;margin:0}
+html{background:var(--paper);color:var(--ink)}
+body{font:500 17px/1.5 var(--f-b);min-height:100svh;overflow-x:hidden;
+  background-image:linear-gradient(var(--ink) 1px,transparent 1px),linear-gradient(90deg,var(--ink) 1px,transparent 1px);background-size:96px 96px;background-position:-1px -1px;background-blend-mode:normal}
+body::before{content:"";position:fixed;inset:0;background:var(--paper);opacity:.93;pointer-events:none;z-index:0}
+main,nav,footer,.tape{position:relative;z-index:1}
+:focus-visible{outline:var(--bw) solid var(--blue);outline-offset:3px}
+a{color:inherit}
+.tape{background:var(--ink);color:var(--yellow);font:700 14px var(--f-m);letter-spacing:.08em;white-space:nowrap;overflow:hidden;border-block:var(--bw) solid var(--ink);padding:9px 0}
+.tape div{display:inline-block;animation:run 18s steps(60) infinite}
+@keyframes run{to{transform:translateX(-50%)}}
+nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px clamp(16px,4vw,48px);background:var(--paper);border-bottom:var(--bw) solid var(--ink)}
+nav b{font:400 24px var(--f-d);letter-spacing:-.02em}
+nav ul{display:flex;gap:8px;list-style:none;padding:0;flex-wrap:wrap}
+nav a{display:block;text-decoration:none;font:700 14px var(--f-m);padding:8px 14px;border:var(--bw) solid var(--ink);background:#fff;box-shadow:3px 3px 0 var(--ink);transition:transform 80ms steps(2),box-shadow 80ms steps(2),background-color 80ms steps(2)}
+nav a:hover{background:var(--yellow);transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--ink)}
+nav a:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+.hero{display:grid;grid-template-columns:repeat(12,1fr);border-bottom:var(--bw) solid var(--ink)}
+.h-title{grid-column:1/9;padding:clamp(24px,4vw,56px);border-right:var(--bw) solid var(--ink);background:var(--yellow);position:relative}
+.h-title .kick{display:inline-block;font:700 14px var(--f-m);background:var(--ink);color:var(--yellow);padding:5px 10px;margin-bottom:22px}
+.h-title h1{font:400 clamp(72px,13vw,210px)/.86 var(--f-d);letter-spacing:-.04em;text-wrap:balance}
+.h-title h1 span{display:inline-block;background:var(--paper);border:var(--bw) solid var(--ink);box-shadow:var(--sh);padding:.02em .09em .06em;margin:0 .04em .08em 0}
+.h-title h1 span:nth-child(2){background:var(--red);color:#fff;transform:rotate(-3deg)}
+.h-title h1 span:nth-child(3){background:var(--blue);color:#fff;transform:rotate(2deg)}
+.h-title p{max-width:34ch;margin-top:26px;font-weight:700;font-size:19px}
+.h-side{grid-column:9/13;display:grid;grid-template-rows:1fr auto;background:var(--paper)}
+.h-side .date{padding:24px;font:400 clamp(40px,5.4vw,84px)/.95 var(--f-d);display:flex;flex-direction:column;justify-content:center;border-bottom:var(--bw) solid var(--ink)}
+.h-side .date small{font:700 14px var(--f-m);letter-spacing:.06em;margin-top:12px}
+.cta{display:block;text-align:center;text-decoration:none;font:400 26px var(--f-d);padding:26px;background:var(--ink);color:var(--paper);transition:background-color 80ms steps(2),color 80ms steps(2)}
+.cta:hover{background:var(--red);color:#fff}
+.stick{position:absolute;right:-26px;bottom:-34px;width:150px;height:150px;display:grid;place-items:center;text-align:center;font:400 22px/1.05 var(--f-d);color:var(--ink);background:var(--paper);border:var(--bw) solid var(--ink);border-radius:50%;box-shadow:var(--sh);animation:wob 1.2s steps(2) infinite;z-index:3}
+@keyframes wob{0%{transform:rotate(-8deg)}100%{transform:rotate(7deg)}}
+.sec{padding:clamp(32px,5vw,72px) clamp(16px,4vw,48px);border-bottom:var(--bw) solid var(--ink)}
+.sec h2{font:400 clamp(40px,6vw,88px)/.95 var(--f-d);letter-spacing:-.03em;margin-bottom:32px}
+.sec h2 em{font-style:normal;background:var(--yellow);padding:0 .12em;border:var(--bw) solid var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.card{background:#fff;border:var(--bw) solid var(--ink);box-shadow:var(--sh);padding:24px;display:flex;flex-direction:column;gap:14px;transition:transform 90ms steps(2),box-shadow 90ms steps(2)}
+.card:hover{transform:translate(-4px,-4px);box-shadow:10px 10px 0 var(--ink)}
+.card:nth-child(2){background:var(--blue);color:#fff}
+.card:nth-child(3){background:var(--red);color:#fff}
+.card h3{font:400 30px/1 var(--f-d)}
+.card .p{font:400 clamp(56px,6vw,88px)/1 var(--f-d)}
+.card .p small{font:700 16px var(--f-m)}
+.card ul{list-style:none;padding:0;display:grid;gap:8px;font-weight:700}
+.card li::before{content:"■ ";font-size:.7em}
+.btn{margin-top:auto;font:700 16px var(--f-m);padding:14px;text-align:center;border:var(--bw) solid var(--ink);background:var(--yellow);color:var(--ink);box-shadow:4px 4px 0 var(--ink);cursor:pointer;transition:transform 70ms steps(2),box-shadow 70ms steps(2)}
+.btn:active{transform:translate(4px,4px);box-shadow:0 0 0 var(--ink)}
+.faq{display:grid;gap:0;border:var(--bw) solid var(--ink);background:#fff}
+.faq details{border-bottom:var(--bw) solid var(--ink)}.faq details:last-child{border:0}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:16px;padding:20px 24px;font:400 24px/1.2 var(--f-d)}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font:700 34px/1 var(--f-m)}
+.faq details[open] summary{background:var(--yellow)}.faq details[open] summary::after{content:"−"}
+.faq p{padding:18px 24px 24px;max-width:60ch}
+footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:22px clamp(16px,4vw,48px);font:700 14px var(--f-m);background:var(--ink);color:var(--paper)}
+@media (max-width:860px){
+  .hero{display:block}.h-title{border-right:0;border-bottom:var(--bw) solid var(--ink)}.h-title h1{font-size:clamp(64px,22vw,120px)}
+  .stick{width:108px;height:108px;font-size:16px;right:8px;bottom:-26px}.h-side .date{font-size:clamp(40px,12vw,64px)}
+  .cards{grid-template-columns:1fr}nav ul{display:none}body{background-size:64px 64px}
+}
+@media (prefers-reduced-motion:reduce){.tape div,.stick{animation:none}*{transition:none!important}}
+.h-title{background-color:var(--yellow);background-image:radial-gradient(#201c122d 1px,transparent 1.4px);background-size:9px 9px}
+.h-title h1{line-height:1}.h-title h1 span:nth-child(2){color:var(--ink)}
+.stick{outline:2px dashed currentColor;outline-offset:-10px;rotate:12deg}
+@media(max-width:860px){.h-title{padding-bottom:44px}.stick{right:18px;bottom:-64px;width:90px;height:90px}.h-side .date{padding-right:110px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="tape" aria-hidden="true"><div>★ 免费入场 ★ 40+ 摊位 ★ 现场丝印 ★ 独立音乐 ★ 自带杯子减 5 元 ★ 免费入场 ★ 40+ 摊位 ★ 现场丝印 ★ 独立音乐 ★ 自带杯子减 5 元 ★ 免费入场 ★ 40+ 摊位 ★ 现场丝印 ★ 独立音乐 ★ 自带杯子减 5 元 ★ 免费入场 ★ 40+ 摊位 ★ 现场丝印 ★ 独立音乐 ★ 自带杯子减 5 元</div></div>
+<nav><b>BLOCK PARTY</b><ul><li><a href="#tix">票务</a></li><li><a href="#map">摊位</a></li><li><a href="#faq">常见问题</a></li></ul></nav>
+<main>
+<section class="hero">
+  <div class="h-title">
+    <span class="kick">// 第 07 届 · 城南旧厂房</span>
+    <h1><span>街</span><span>区</span><span>市</span><span>集</span></h1>
+    <p>四十个独立摊主、一台移动丝印机、两个舞台。把周末搬到街上来。</p>
+    <div class="stick" aria-hidden="true">FREE<br>ENTRY</div>
+  </div>
+  <div class="h-side">
+    <div class="date">05.17<br>05.18<small>SAT — SUN / 10:00–22:00</small></div>
+    <a class="cta" href="#tix">拿票 →</a>
+  </div>
+</section>
+<section class="sec" id="tix">
+  <h2>三种<em>玩法</em></h2>
+  <div class="cards">
+    <article class="card"><h3>路人票</h3><div class="p">0<small> 元</small></div><ul><li>全场自由逛</li><li>一次免费丝印</li><li>排队不用等</li></ul><button class="btn" type="button">领取</button></article>
+    <article class="card"><h3>周末通票</h3><div class="p">68<small> 元</small></div><ul><li>两天无限进出</li><li>限定帆布袋</li><li>舞台前排区</li></ul><button class="btn" type="button">抢票</button></article>
+    <article class="card"><h3>摊主席</h3><div class="p">320<small> 元</small></div><ul><li>3×3 米摊位</li><li>桌椅电源齐备</li><li>公众号专访</li></ul><button class="btn" type="button">报名</button></article>
+  </div>
+</section>
+<section class="sec" id="faq">
+  <h2>问就<em>答</em></h2>
+  <div class="faq">
+    <details open><summary>下雨还办吗？</summary><p>办。主场馆有顶棚，露天区会换成雨天玩法，别忘了带伞。</p></details>
+    <details><summary>可以带宠物吗？</summary><p>可以，请牵绳。室内摊位区仅限导盲犬和小型宠物包。</p></details>
+    <details><summary>怎么去？</summary><p>地铁 6 号线旧厂站 B 口出，步行 300 米。不建议开车，周边没有停车位。</p></details>
+  </div>
+</section>
+</main>
+<footer><span>© 2027 BLOCK PARTY</span><span>@blockparty.market</span></footer>
+</body>
+</html>

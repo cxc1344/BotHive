@@ -144,8 +144,8 @@ object CliParsers {
 
     /**
      * ACP session setup / `session/options` result. Prefers `configOptions` (model + thought level),
-     * falls back to the older `models.availableModels`. The thought-level option belongs to the
-     * current model, so it is attached to every model the session lists.
+     * falls back to the older `models.availableModels`. A session-global thought option is
+     * evidence only for the model currently selected by that ACP session.
      */
     fun parseAcpSession(json: JSONObject): List<CliModel> {
         val opts = json.optJSONArray("configOptions")
@@ -165,7 +165,9 @@ object CliParsers {
                 val current = modelOpt.optString("currentValue")
                 val values = flatSelect(modelOpt)
                 if (values.isNotEmpty()) return values.map { (v, name) ->
-                    CliModel(id = v, displayName = name.ifBlank { v }, efforts = levels, defaultEffort = levelDefault, isDefault = v == current)
+                    CliModel(id = v, displayName = name.ifBlank { v },
+                        efforts = if (v == current) levels else emptyList(),
+                        defaultEffort = if (v == current) levelDefault else "", isDefault = v == current)
                 }
             }
         }

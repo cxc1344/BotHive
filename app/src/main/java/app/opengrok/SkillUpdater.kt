@@ -60,6 +60,7 @@ data class SkillUpdateInfo(
 object SkillUpdater {
     private const val PREFS = "taste_engine_updater"
     private const val KEY_VERSION = "installed_version"
+    private const val KEY_MANAGED_FINGERPRINT = "managed_stock_fingerprint"
     private const val DEFAULT_VERSION = "5.1.0"
     private const val REPO = "cxc1344/taste-engine"
     private const val KEY_LAST_CHECK = "last_check_ms"
@@ -130,11 +131,16 @@ object SkillUpdater {
             ?.ifBlank { DEFAULT_VERSION }
             ?: DEFAULT_VERSION
 
-    private fun saveInstalledVersion(ctx: Context, version: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_VERSION, version)
-            .apply()
+    internal fun noteBundledInstall(ctx: Context, installed: Skill) {
+        saveInstalledVersion(ctx, TasteEngineBundle.VERSION, installed)
+    }
+
+    private fun saveInstalledVersion(ctx: Context, version: String, installed: Skill) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val hash = TasteEngineBundle.fingerprint(installed)
+        if (prefs.getString(KEY_VERSION, null) != version || prefs.getString(KEY_MANAGED_FINGERPRINT, null) != hash) {
+            prefs.edit().putString(KEY_VERSION, version).putString(KEY_MANAGED_FINGERPRINT, hash).apply()
+        }
     }
 
     /** Checks GitHub for a newer Taste Engine skill version. Safe to call on every app open. */
@@ -195,9 +201,17 @@ object SkillUpdater {
     }
 
     /** Applies the pending update into BotHive's `preset-taste-engine` skill and persists the version. */
-    fun applyUpdate(ctx: Context, store: Store) {
-        val info = pendingUpdate.value ?: return
-        val existing = store.skills.firstOrNull { it.id == "preset-taste-engine" }
+    fun applyUpdate(ctx: Context, store: Store): Boolean {
+        val info = pendingUpdate.value ?: return false
+        val existing = store.skills.firstOrNull { it.id == TasteEngineBundle.ID }
+        val remembered = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MANAGED_FINGERPRINT, null)
+        if (existing != null && !TasteEngineBundle.isLegacyStock(existing) && existing != TasteEngineBundle.stock(ctx) &&
+            TasteEngineBundle.fingerprint(existing) != remembered) {
+            lastStatus.value = "已保留你本地的 Taste Engine 内容"
+            pendingUpdate.value = null
+            clearPending(ctx)
+            return false
+        }
         val updatedSkill = Skill(
             id = "preset-taste-engine",
             name = "Taste Engine v${info.latestVersion} 审美引擎",
@@ -207,10 +221,11 @@ object SkillUpdater {
             content = info.rawSkillMd.trim()
         )
         store.saveSkill(updatedSkill)
-        saveInstalledVersion(ctx, info.latestVersion)
+        saveInstalledVersion(ctx, info.latestVersion, updatedSkill)
         lastStatus.value = "已更新至 Taste Engine v${info.latestVersion}"
         pendingUpdate.value = null
         clearPending(ctx)
+        return true
     }
 
     internal fun extractFrontmatterVersion(md: String): String {
@@ -277,14 +292,15 @@ fun SkillUpdateRow(store: Store) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (info.releaseNotes.isNotBlank()) Text(info.releaseNotes, style = HiveType.caption)
-                    Text("更新会替换内置的 Taste Engine 技能，下一条消息起生效。", style = HiveType.micro)
+                    Text("只更新可核实的原厂版本，保留你本地改过的技能。", style = HiveType.micro)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
-                    SkillUpdater.applyUpdate(ctx, store)
-                    Toast.makeText(ctx, "已更新至 v${info.latestVersion}", Toast.LENGTH_SHORT).show()
+                    val updated = SkillUpdater.applyUpdate(ctx, store)
+                    val status = if (updated) "已更新至 v${info.latestVersion}" else SkillUpdater.lastStatus.value
+                    if (status.isNotBlank()) Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
                 }) { Text("更新", color = HiveColors.accent, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("以后", color = HiveColors.ink2) } }

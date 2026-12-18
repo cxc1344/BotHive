@@ -61,7 +61,7 @@ import java.util.concurrent.TimeUnit
 fun ProxyOverrideEditor(title: String, inheritLabel: String, current: ProxyOverride, onSave: (ProxyOverride) -> Unit) {
     var mode by remember(current) { mutableStateOf(current.mode) }
     var url by remember(current) { mutableStateOf(current.url) }
-    var err by remember { mutableStateOf("") }
+    var err by remember(current) { mutableStateOf(if (current.mode == ProxyOverride.CUSTOM) CliNet.validate(current).orEmpty() else "") }
     var clash by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().matte().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = HiveType.bodyStrong)
@@ -71,7 +71,7 @@ fun ProxyOverrideEditor(title: String, inheritLabel: String, current: ProxyOverr
             HiveChipPill("单独代理", mode == ProxyOverride.CUSTOM, onClick = { mode = ProxyOverride.CUSTOM })
         }
         if (mode == ProxyOverride.CUSTOM) {
-            Field("代理地址（http:// https:// socks5://）", url, { url = it.trim() }, keyboard = KeyboardType.Ascii)
+            Field("代理主机与端口", url, { url = it.trim(); err = "" }, keyboard = KeyboardType.Ascii)
             TextButton(onClick = { clash = true }) { Text("从 Clash / Mihomo 订阅选节点", color = HiveColors.accentInk) }
         }
         val changed = mode != current.mode || (mode == ProxyOverride.CUSTOM && url != current.url)
@@ -103,7 +103,7 @@ fun EngineProxySection() {
 }
 
 /** Builds the per-engine lines of the network check. */
-fun netcheckLines(r: JSONObject, direct: String): String = buildString {
+fun netcheckLines(r: JSONObject): String = buildString {
     val arr = r.optJSONArray("engines") ?: return@buildString
     for (i in 0 until arr.length()) {
         val e = arr.optJSONObject(i) ?: continue
@@ -115,7 +115,7 @@ fun netcheckLines(r: JSONObject, direct: String): String = buildString {
             append(if (e.optBoolean("proxyReachable")) "" else " · 连不上（该引擎保持离线）")
         } else append("直连")
         append(" · 出口 IP ").append(ip.ifBlank { "（取不到）" })
-        if (ip.isNotBlank() && e.optBoolean("proxyConfigured") && ip == direct) append("（与直连相同：代理可能没生效）")
+        e.optString("proxyError").takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
         append('\n')
     }
 }

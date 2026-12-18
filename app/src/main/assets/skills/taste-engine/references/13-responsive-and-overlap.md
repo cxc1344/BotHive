@@ -13,4 +13,4 @@
 - Letter-spaced uppercase text overflows first — reduce tracking on mobile.
 
 ## Proof
-`node scripts/qa.mjs page.html --viewports 390x844,1440x900` walks the paint stack with `elementsFromPoint` and reports text covered by an opaque sibling, clipped by an ancestor, or overflowing the viewport. 0 errors is the bar; open the screenshots too.
+`node scripts/qa.mjs page.html --viewports 360x800,390x844,768x1024,1440x900` walks the paint stack with `elementsFromPoint` and reports text covered by an opaque sibling, clipped by an ancestor, or overflowing the viewport. 0 errors is the bar; open the screenshots too.

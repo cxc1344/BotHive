@@ -119,8 +119,10 @@ object Agent {
         put(fn("run_workflow", "按名称启动一个用户建好的工作流(步骤链),它会自己运行,你不用等结果。",
             JSONObject().put("name", str("工作流名称")), "name"))
         put(fn("list_skills", "列出全部技能包及其用途说明,以及哪些已经挂在你身上。", JSONObject()))
-        put(fn("use_skill", "按名称加载一个技能包的完整内容(没挂在你身上的技能也可以按需加载,本轮生效)。",
-            JSONObject().put("name", str("技能名")), "name"))
+        put(fn("use_skill", "按名称加载一个技能包。本机内置 Taste Engine 也可按 path 查看离线参考，不会执行脚本。",
+            JSONObject().put("name", str("技能名"))
+                .put("path", str("可选：Taste Engine 的引用相对路径，例如 data/styles.json"))
+                .put("style", str("可选：查 data/styles.json 时填写世界 id 查看其完整规范")), "name"))
         put(fn("create_skill", "把一套可复用的方法、规范或领域知识写成新技能包,并立刻挂到你自己身上(之后每次对话都生效)。内容要具体、可执行,建议按六段写:何时使用 / 需要的输入与权限 / 步骤 / 如何验证结果 / 输出什么 / 哪些操作需要批准。",
             JSONObject().put("name", str("技能名")).put("content", str("技能内容"))
                 .put("description", str("一句话说明什么时候该用这个技能")), "name", "content"))
@@ -279,6 +281,7 @@ object Agent {
         history: List<Msg>,
         depth: Int = 0,
         chatId: String = "",
+        omitReasoningOverride: Boolean = false,
         onTools: suspend (List<ToolCall>) -> Unit
     ): String {
         val bot = store.resolved(rawBot)
@@ -319,7 +322,7 @@ object Agent {
         }
         // Context window: very long chats were sent wholesale, burning tokens (and money) on
         // hundreds of stale messages before the model even saw the new one.
-        val window = history.takeLast(40)
+        val window = history.filterNot(Msg::handoffResultData).takeLast(40)
         // Attached images are inlined as base64 vision parts on user messages inside the window.
         // Encoding is scoped to the window on purpose: encoding every image ever attached (then
         // dropping most of them at send time) wasted both CPU and memory on long chats.
@@ -377,7 +380,7 @@ object Agent {
                 }
                 if (rounds > 0) budgetStop(store, bot)?.let { return it }
                 rounds++
-                val message = withContext(Dispatchers.IO) { call(bot, msgs, allDefs) }
+                val message = withContext(Dispatchers.IO) { call(bot, msgs, allDefs, omitReasoningOverride) }
                 val calls = message.optJSONArray("tool_calls")
                 if (calls == null || calls.length() == 0) {
                     val c = if (message.isNull("content")) "" else message.optString("content", "")
@@ -436,13 +439,13 @@ object Agent {
     }
 
     /** Single plain completion (no tools) — used by the manager pipeline and self-check. Throws on failure. */
-    suspend fun once(store: Store, rawBot: Bot, system: String, user: String): String = withContext(Dispatchers.IO) {
+    suspend fun once(store: Store, rawBot: Bot, system: String, user: String, omitReasoningOverride: Boolean = false): String = withContext(Dispatchers.IO) {
         val bot = store.resolved(rawBot)
         budgetStop(store, bot)?.let { throw IOException(it) }
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", system))
         msgs.put(JSONObject().put("role", "user").put("content", user))
-        val m = call(bot, msgs, null)
+        val m = call(bot, msgs, null, omitReasoningOverride)
         if (m.isNull("content")) "" else m.getString("content")
     }
 
@@ -729,6 +732,7 @@ object Agent {
                 val target: Bot? = store.bots.firstOrNull { it.name == targetName && it.id != bot.id }
                     ?: store.agent.value?.takeIf { it.name == targetName && bot.id != AGENT_ID }
                 if (target == null) return "找不到名为「$targetName」的 Bot 或 Agent。"
+                if (target.id != AGENT_ID && !target.allowDispatch) return "「${target.name}」只在自己的对话里接收任务。"
                 if (target.isCli) {
                     // v0.9.2: a CLI agent gets the message in its own conversation, marked as from this Bot.
                     val r = CliAgents.send(store, target.id, a.optString("message"), bot.name, wait = true)
@@ -930,8 +934,13 @@ object Agent {
                 val sk = store.skills.firstOrNull { it.name == q }
                     ?: store.skills.firstOrNull { it.name.equals(q, ignoreCase = true) }
                     ?: store.skills.firstOrNull { q.isNotEmpty() && it.name.contains(q, ignoreCase = true) }
+                val assetPath = a.optString("path").trim()
+                val style = a.optString("style").trim()
                 if (sk == null) "没有叫「$q」的技能。可用 list_skills 查看全部技能。"
-                else "## 技能:${sk.name}\n" + (if (sk.description.isNotBlank()) "用途:${sk.description}\n\n" else "") +
+                else if (assetPath.isNotEmpty() || style.isNotEmpty()) {
+                    TasteEngineBundle.supportingText(store.appContext(), sk, assetPath, style)
+                        ?: "没有这个内置参考。仅支持原厂 Taste Engine 的离线目录、参考文档和样板。"
+                } else "## 技能:${sk.name}\n" + (if (sk.description.isNotBlank()) "用途:${sk.description}\n\n" else "") +
                     sk.content + "\n\n(本技能本轮生效,请按其中的步骤执行。)"
             }
             "team_status" -> withContext(Dispatchers.Main) { store.teamStatus() }
@@ -1431,7 +1440,7 @@ object Agent {
         return "已执行 $maxSteps 步仍未完成,任务中止(避免继续消耗额度)。\n执行记录:\n${done()}"
     }
 
-    private suspend fun call(bot: Bot, msgs: JSONArray, tools: JSONArray?): JSONObject {
+    private suspend fun call(bot: Bot, msgs: JSONArray, tools: JSONArray?, omitReasoningOverride: Boolean = false): JSONObject {
         // Configuration errors (bad URL, HTTP not allowed) fail fast instead of being retried.
         ApiEndpoint.validate(bot)
         val keys = keyPool(bot)
@@ -1443,7 +1452,7 @@ object Agent {
             var retries = 0
             keyLoop@ while (true) {
                 try {
-                    val out = callOnce(bot, payload, tools, keys[idx])
+                    val out = callOnce(bot, payload, tools, keys[idx], omitReasoningOverride)
                     cursor.set(idx)
                     return out
                 } catch (e: CancellationException) {
@@ -1514,11 +1523,11 @@ object Agent {
         return out
     }
 
-    private suspend fun callOnce(bot: Bot, msgs: JSONArray, tools: JSONArray?, apiKey: String): JSONObject {
+    private suspend fun callOnce(bot: Bot, msgs: JSONArray, tools: JSONArray?, apiKey: String, omitReasoningOverride: Boolean): JSONObject {
         val baseUrl = ApiEndpoint.validate(bot)
         val body = JSONObject().put("model", bot.model).put("messages", msgs)
         if (tools != null) body.put("tools", tools)
-        val effort = ModelPrefs.reasoningEffort(bot.id)
+        val effort = if (omitReasoningOverride) "auto" else ModelPrefs.reasoningEffort(bot.id)
         if (effort != "auto") {
             if (baseUrl.contains("openrouter.ai", ignoreCase = true)) {
                 val rObj = JSONObject().put("effort", effort)

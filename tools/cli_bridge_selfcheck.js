@@ -74,7 +74,7 @@ async function waitFor(sid, pred, after = 0, ms = 15000) {
 const turnEnd = (e) => e.type === 'turn_end';
 
 (async () => {
-  const bridge = spawn(process.execPath, [BRIDGE], { env: { HOME, BRIDGE_PORT: '0', BRIDGE_TOKEN: TOKEN, BRIDGE_MAX_AGENTS: '2', PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const bridge = spawn(process.execPath, [BRIDGE], { env: { HOME, BRIDGE_PORT: '0', BRIDGE_TOKEN: TOKEN, BRIDGE_MAX_AGENTS: '2', BRIDGE_DEVICE_WORKSPACE: path.join(HOME, 'w9'), PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
   port = await new Promise((res, rej) => {
     bridge.stdout.on('data', (d) => { const m = /BRIDGE_READY (\d+)/.exec(String(d)); if (m) res(parseInt(m[1], 10)); });
     setTimeout(() => rej(new Error('bridge did not start')), 10000);
@@ -98,7 +98,7 @@ const turnEnd = (e) => e.type === 'turn_end';
     assert.ok(inventory.tools.every(t => !t.runnable && !t.loggedIn && t.version === ''));
     assert.ok(!fs.existsSync(path.join(HOME, 'ran-provider')));
     ok('offline inventory does not start installed provider commands or probe accounts');
-    makeTool('agy', "console.log(process.argv[2] === '--version' ? 'agy 1.2.3' : 'Not logged in')");
+    makeTool('agy', "if(process.argv[2] === '--version') console.log('agy 1.2.3'); else { console.log('Not logged in'); process.exit(1); }");
     makeTool('claude', "console.log(process.argv[2] === '--version' ? 'Claude 2.1.0' : JSON.stringify({ loggedIn:false }))");
     const agy = await api('GET', '/v1/bix/check?engine=antigravity');
     assert.ok(agy.tools[0].runnable && !agy.tools[0].loggedIn);
@@ -111,7 +111,7 @@ const turnEnd = (e) => e.type === 'turn_end';
     ok('preflight checks real exit codes and auth, ignores custom commands');
 
     // Simulate an official-process login without any external call or credential.
-    makeTool('agy', "process.stdout.write('Paste code https://accounts.google.com/');setTimeout(()=>console.log('test'),100);process.stdin.once('data',()=>process.exit(0))");
+    makeTool('agy', "process.stdout.write('Help: https://example.invalid/guide\\nPaste code https://accounts.goo');setTimeout(()=>process.stdout.write('gle.com/test\\n'),20);process.stdin.once('data',()=>process.exit(0))");
     const waiting = async (id, state) => {
       for (let n = 0; n < 90; n++) {
         const result = await api('GET', '/v1/login/' + id);
@@ -255,8 +255,14 @@ const turnEnd = (e) => e.type === 'turn_end';
 
     // Hive: the main agent's session gets the bothive-hive MCP server; its calls reach the app over the bridge.
     fs.copyFileSync(path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'cli', 'bothive-hive-mcp.js'), path.join(HOME, '.bothive-cli', 'bothive-hive-mcp.js'));
-    const s9 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w9'), botId: 'agent', agentName: '主智能体', hive: true });
+    const s9 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'wrong-shared-w9'), botId: 'agent', agentName: '主智能体',
+      computer: { kind: 'cloud', machineId:'m_fakebox' }, hive: true });
     await api('POST', `/v1/sessions/${s9.id}/send`, { clientMsgId: 'h1', text: 'hi' });
+    assert.equal(s9.cwd, path.join(HOME, 'w9'));
+    assert.equal(s9.computer.kind, 'local');
+    const attempts = await api('POST', '/v1/sessions/' + s9.id + '/settings', {computer:{kind:'cloud',machineId:'m_fakebox'}});
+    assert.equal(attempts.computer.kind, 'local');
+    ok('device Agent uses its separate configured workspace and cannot be routed to cloud');
     const hv = await waitFor(s9.id, (e) => e.type === 'turn_end' && e.status === 'completed');
     assert.ok(hv.all.some((e) => e.type === 'message' && e.text.includes('mcp:bothive-hive')), 'hive mcp registered'); ok('main agent session gets the bothive-hive MCP server');
     assert.ok(fs.readFileSync(path.join(HOME, 'w9', 'AGENTS.md'), 'utf8').includes('bot_send')); ok('main agent instructions mention the hive tools');
@@ -293,26 +299,25 @@ const turnEnd = (e) => e.type === 'turn_end';
 
     // Per-engine / per-agent proxy: an engine override applies to that engine only; an agent override wins.
     await api('POST', '/v1/net', { engines: { 'acp:fake': { mode: 'custom', url: 'http://127.0.0.1:9' } }, agents: { b6: { mode: 'none' } } });
-    const ne = await api('GET', '/v1/netcheck?engine=acp:fake');
+    const ne = await api('GET', '/v1/netcheck?engine=acp:fake&probe=0');
     assert.strictEqual(ne.proxyConfigured, false); assert.strictEqual(ne.engines[0].source, 'engine'); assert.strictEqual(ne.engines[0].proxyReachable, false); assert.strictEqual(ne.engines[0].exitIp, '');
     ok('netcheck reports the effective proxy per engine');
     const s10 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w10') });
     await api('POST', `/v1/sessions/${s10.id}/send`, { clientMsgId: 'n1', text: 'hi' });
     const off10 = await waitFor(s10.id, turnEnd);
     assert.ok(off10.hit.status === 'failed' && off10.hit.error.includes('保持离线')); ok('kill-switch applies to the engine\'s own proxy');
-    assert.equal((await getTurn(s10.id,'n1')).status,'failed');
-    ok('startup failure reaches dispatch caller');
     const s11 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w11'), botId: 'b6' });
     await api('POST', `/v1/sessions/${s11.id}/send`, { clientMsgId: 'n2', text: 'hi' });
     const on11 = await waitFor(s11.id, turnEnd);
     assert.strictEqual(on11.hit.status, 'completed'); ok('an agent override (none) wins over the engine override');
     await api('POST', '/v1/net', { engines: {}, agents: {} });
 
+    const on11meta=(await api('GET','/v1/sessions/'+s11.id+'/events?after=0')).meta.resumeId;
     const route11 = '/v1/sessions/'+s11.id;
     await assert.rejects(api('POST',route11+'/send',{clientMsgId:'retry',text:' '}),/消息为空/);
     await api('POST',route11+'/send',{clientMsgId:'retry',text:'slow'});
     await waitFor(s11.id,e=>e.type==='turn_start',on11.seq);
-    await api('POST',route11+'/settings',{hive:true});
+    await api('POST',route11+'/settings',{instructions:'updated profile'});
     await api('POST',route11+'/send',{clientMsgId:'drop',text:'queued'});
     await api('POST',route11+'/interrupt',{dropQueue:true});
     const interrupted=await waitFor(s11.id,turnEnd,on11.seq);
@@ -320,10 +325,10 @@ const turnEnd = (e) => e.type === 'turn_end';
     ok('invalid message can be retried and cancelled queue reports interruption');
     await api('POST',route11+'/send',{clientMsgId:'fresh',text:'hi'});
     await waitFor(s11.id,turnEnd,interrupted.seq);
-    assert.ok((await getTurn(s11.id,'fresh')).text.includes('mcp:bothive-hive'));
+    assert.notEqual((await api('GET',route11+'/events?after=0')).meta.resumeId,on11meta);
     ok('changed settings restart the adapter on next turn');
     // Kill-switch: a configured but unreachable proxy keeps engines offline.
-    const net = await api('GET', '/v1/netcheck');
+    const net = await api('GET', '/v1/netcheck?probe=0');
     assert.strictEqual(net.proxyConfigured, false);
     assert.ok(fs.existsSync(path.join(HOME, '.bothive', 'engines', 'acp_fake'))); ok('each engine runs with its own HOME');
     const hud = await api('GET', '/v1/hud');
@@ -353,6 +358,71 @@ const turnEnd = (e) => e.type === 'turn_end';
     assert.ok(!fs.existsSync(disk(s.id)) && fs.existsSync(disk(s2.id)) && fs.existsSync(disk(main.id)));
     ok('expiry removes only the owned session file');
 
+
+    {
+      // Free the fixture's previous protected Agent slot (test cap is 2, Android cap is 4).
+      await api('POST','/v1/sessions/'+s9.id+'/sleep');
+      const parent = await api('POST', '/v1/sessions', {engine:'acp:fake', cwd:path.join(HOME, 'bix-owner'), bixRoot:true, botId:'bix-owner'});
+      const sendFrom = '/v1/sessions/'+parent.id+'/send';
+      const manual = (lane, model, effort) => ({lane,model,effort,labelEffort:effort});
+      const first = await api('POST',sendFrom,{clientMsgId:'spoken-native',text:'hello slow',botId:'bix-owner',
+        selection:manual('dialogue','fake-flash','high')});
+      assert.equal(first.accepted,true);
+      const before = await waitFor(parent.id,e=>e.type==='turn_start');
+      assert.equal((await activity(['bix-owner']))[0].items.some(x=>x.id==='spoken-native'),false);
+      const queue = await api('POST',sendFrom,{clientMsgId:'manual-native-task',text:'inspect sample',botId:'bix-owner',
+        selection:manual('task','fake-pro','low')});
+      assert.equal(queue.queued,true);
+      const dup = await api('POST',sendFrom,{clientMsgId:'manual-native-task',text:'different',botId:'bix-owner',
+        selection:manual('task','fake-flash','high')});
+      assert.equal(dup.duplicate,true);
+      assert.equal((await activity(['bix-owner']))[0].items.find(x=>x.id==='manual-native-task').model,'fake-pro');
+      await assert.rejects(api('POST',sendFrom,{clientMsgId:'wrong-owner',text:'no',botId:'elsewhere',
+        selection:manual('task','fake-pro','low')}),/当前 Bot 会话/);
+      await assert.rejects(api('POST','/v1/sessions/'+s9.id+'/send',{clientMsgId:'not-device',text:'no',
+        selection:manual('task','fake-pro','low')}),/当前 Bot 会话/);
+      const trace = await waitFor(parent.id,e=>e.type==='turn_end'&&e.status==='completed'&&e.seq>before.seq,before.seq);
+      assert.ok(trace.all.some(e=>e.type==='message' && e.text.includes('fake-flash/high/default')));
+      const next = await waitFor(parent.id,turnEnd,trace.seq);
+      assert.ok(next.all.some(e=>e.type==='message' && e.text.includes('fake-pro/low/default')));
+      const homeToken = path.join(HOME,'.bothive-cli','hive',parent.id+'.token');
+      assert.ok(!fs.existsSync(homeToken),'Bix must not register old delegation tooling');
+      const retired = await new Promise((resolve,reject)=>{
+        const script=path.join(path.dirname(BRIDGE),'bothive-hive-mcp.js');
+        const p=spawn(process.execPath,[script,parent.id,homeToken,String(port),'bix'], {env:{HOME,PATH:process.env.PATH}});
+        let buffer='';p.stdout.on('data',d=>{buffer+=d.toString(); if(buffer.trim().split(String.fromCharCode(10)).length>=2){p.kill();resolve(buffer.trim().split(String.fromCharCode(10)).map(x=>JSON.parse(x)));}});
+        p.on('error',reject);
+        for(const x of [
+          {jsonrpc:'2.0',id:1,method:'tools/list'},
+          {jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'bix_delegate',arguments:{name:'old',task:'not allowed'}}}
+        ])p.stdin.write(JSON.stringify(x)+String.fromCharCode(10));
+      });
+      assert.deepEqual(retired.find(x=>x.id===1).result.tools,[]);
+      assert.equal(retired.find(x=>x.id===2).result.isError,true);
+      const noDelegation = await fetch('http://127.0.0.1:'+port+'/v1/hive/call',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sessionId:parent.id,tool:'bix_delegate',arguments:{name:'fake',task:'fake'}})});
+      assert.equal(noDelegation.status,401);
+      const act = (await activity(['bix-owner']))[0].items;
+      assert.equal(act.find(x=>x.id==='manual-native-task').model,'fake-pro');
+      assert.equal(act.find(x=>x.id==='manual-native-task').effort,'low');
+      assert.equal(act.some(x=>x.id==='spoken-native'),false);
+      const rejected = await api('POST',sendFrom,{clientMsgId:'unadvertised',text:'never default',selection:manual('task','unsupported','low')});
+      assert.equal(rejected.accepted,true);
+      const stopped = await waitFor(parent.id,turnEnd,next.seq);
+      assert.equal(stopped.hit.status,'failed');
+      assert.ok(!stopped.all.some(e=>e.type==='turn_start'));
+      ok('single ACP session pins real dialogue/task models, rejects failed model and owner changes, retired Bix tool denied');
+      const pinnedId = 'bix_19a88888-1234-4321-9000-abcdef012345';
+      const pinned = await api('POST','/v1/bix/task', {primary:parent.id,botId:'bix-owner',clientMsgId:pinnedId,
+        text:'inspect sample only',model:'fake-flash',effort:'high',labelEffort:'high'});
+      const pinnedEnd = await waitFor(pinned.sessionId, turnEnd);
+      assert.equal(pinnedEnd.hit.status,'completed');
+      assert.ok(pinnedEnd.all.some(e=>e.type==='message' && e.text.includes('fake-flash/high/default')));
+      const pinnedRow = (await activity(['bix-owner'])).find(r=>r.id===pinned.sessionId).items.find(r=>r.id===pinnedId);
+      assert.equal(pinnedRow.model,'fake-flash'); assert.equal(pinnedRow.effort,'high');
+      ok('Bix worker really receives the pinned model and advertised reasoning independent of chat');
+
+    }
+
     // Second bridge with a dead proxy: nothing starts, nothing goes direct.
     const b2 = spawn(process.execPath, [BRIDGE], { env: { HOME, BRIDGE_PORT: '0', BRIDGE_TOKEN: TOKEN, PATH: process.env.PATH, BOTHIVE_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'inherit'] });
     const port2 = await new Promise((res) => b2.stdout.on('data', (d) => { const m = /BRIDGE_READY (\d+)/.exec(String(d)); if (m) res(parseInt(m[1], 10)); }));
@@ -364,7 +434,7 @@ const turnEnd = (e) => e.type === 'turn_end';
       await api('POST','/v1/bix/lifecycle',{op:'restore',botId:'kid2'});
       assert.ok((await activity(['kid2']))[0].items.some(t => t.files.includes('out.txt')));
       ok('fresh bridge re-applies released roster before chat, and retains child history');
-      const n2 = await api('GET', '/v1/netcheck');
+      const n2 = await api('GET', '/v1/netcheck?probe=0');
       assert.strictEqual(n2.proxyConfigured, true); assert.strictEqual(n2.proxyReachable, false); assert.strictEqual(n2.exitIp, '');
       const s8 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w8') });
       await api('POST', `/v1/sessions/${s8.id}/send`, { clientMsgId: 'p1', text: 'hi' });

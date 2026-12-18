@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>城市晨报 THE MORNING GAZETTE — 报纸样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: broadsheet-gazette — newsprint, column rules, masthead, drop cap, halftone, ink-stamp. Density is the luxury. */
+:root{--paper:#f2ecdc;--paper-2:#e9e1cc;--ink:#1a1814;--muted:#6b6455;--rule:#1a1814;--stamp:#a3281f;
+  --f-d:"Playfair Display","Noto Serif SC","Songti SC",Georgia,serif;--f-b:"Source Serif 4","Noto Serif SC","Songti SC",Georgia,serif;--f-m:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box;margin:0}
+html{background:var(--paper-2);color:var(--ink)}
+body{font:400 16.5px/1.65 var(--f-b);max-width:1240px;margin:0 auto;padding:18px clamp(14px,3vw,32px) 48px;background:var(--paper);min-height:100svh;
+  box-shadow:0 0 0 1px rgb(0 0 0 / .08),0 30px 80px -30px rgb(60 40 10 / .35);
+  background-image:radial-gradient(rgb(90 70 30 / .06) 1px,transparent 1.2px);background-size:5px 5px}
+:focus-visible{outline:2px solid var(--stamp);outline-offset:3px}
+a{color:inherit}
+.top{display:flex;justify-content:space-between;gap:12px;font:500 11.5px var(--f-m);letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid var(--rule);padding-bottom:6px}
+.mast{text-align:center;padding:14px 0 10px;border-bottom:4px double var(--rule);position:relative}
+.mast h1{font:900 clamp(54px,11vw,148px)/.92 var(--f-d);letter-spacing:-.02em;text-wrap:balance}
+.mast p{font:italic 500 clamp(14px,1.6vw,19px) var(--f-d);color:var(--muted);margin-top:4px}
+.stamp{position:absolute;right:2%;top:18%;transform:rotate(-12deg);border:3px solid var(--stamp);color:var(--stamp);font:900 clamp(12px,1.5vw,20px) var(--f-d);letter-spacing:.14em;padding:6px 14px;text-transform:uppercase;mix-blend-mode:multiply;opacity:.9;animation:thud .7s cubic-bezier(.2,1.6,.4,1) .4s both}
+@keyframes thud{from{transform:rotate(-12deg) scale(2.4);opacity:0}to{transform:rotate(-12deg) scale(1);opacity:.9}}
+.menu{display:flex;justify-content:center;gap:clamp(12px,3vw,36px);flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--rule);font:600 13px var(--f-m);letter-spacing:.14em;text-transform:uppercase}
+.menu a{text-decoration:none;padding:2px 0;background:linear-gradient(var(--ink),var(--ink)) 0 100%/0 1.5px no-repeat;transition:background-size 300ms cubic-bezier(.22,1,.36,1)}
+.menu a:hover{background-size:100% 1.5px}
+.grid{display:grid;grid-template-columns:1.1fr 2.1fr 1.1fr;gap:0;margin-top:18px}
+.col{padding:0 22px}.col:first-child{padding-left:0}.col:last-child{padding-right:0}
+.col+.col{border-left:1px solid var(--rule)}
+.lead h2{font:900 clamp(34px,4.6vw,66px)/1.02 var(--f-d);letter-spacing:-.015em;text-wrap:balance}
+.lead .by{font:500 11.5px var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:12px 0 14px;padding:6px 0;border-block:1px solid var(--rule)}
+.lead .txt{columns:2;column-gap:26px;column-rule:1px solid rgb(26 24 20 / .35);text-align:justify;hyphens:auto}
+.lead .txt p+p{margin-top:.8em;text-indent:1.6em}
+.lead .txt p:first-child::first-letter{float:left;font:900 5.2em/.78 var(--f-d);padding:.06em .08em 0 0;color:var(--stamp)}
+.fig{margin:16px 0;aspect-ratio:16/8;border:1px solid var(--rule);position:relative;overflow:hidden;background:var(--paper-2)}
+.fig::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 40%,#000 0 38%,transparent 39%),radial-gradient(circle at 68% 62%,#000 0 24%,transparent 25%);mix-blend-mode:multiply;opacity:.9}
+.fig::after{content:"";position:absolute;inset:0;background:radial-gradient(#f2ecdc 38%,transparent 40%) 0 0/7px 7px;mix-blend-mode:screen;opacity:.85}
+.cap{font:italic 400 13px var(--f-b);color:var(--muted);margin-top:-8px}
+.side h3{font:900 21px/1.15 var(--f-d);margin-bottom:6px}
+.side .tag{font:600 11px var(--f-m);letter-spacing:.14em;text-transform:uppercase;color:var(--stamp);margin-bottom:6px}
+.side article{padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--rule)}.side article:last-child{border:0}
+.side p{font-size:14.5px;color:#34302a}
+.mk{font:500 14px var(--f-m);width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.mk th{font-size:11px;letter-spacing:.12em;text-align:left;border-bottom:2px solid var(--rule);padding:4px 0;text-transform:uppercase}
+.mk td{padding:6px 0;border-bottom:1px dotted rgb(26 24 20 / .4)}.mk td:last-child,.mk th:last-child{text-align:right}
+.up{color:#1f6b3a}.dn{color:var(--stamp)}
+.quote{margin:18px 0 0;padding:14px 0;border-block:3px double var(--rule);font:italic 500 21px/1.3 var(--f-d);text-align:center}
+.rise{opacity:0;transform:translateY(10px);animation:in .8s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes in{to{opacity:1;transform:none}}
+.col:nth-child(1){animation-delay:.15s}.col:nth-child(2){animation-delay:.3s}.col:nth-child(3){animation-delay:.45s}
+footer{margin-top:26px;padding-top:8px;border-top:4px double var(--rule);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:500 11.5px var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+@media (max-width:860px){
+  .grid{display:block}.col{padding:0;border:0!important}.col+.col{margin-top:22px;padding-top:18px;border-top:1px solid var(--rule)!important}
+  .lead .txt{columns:1}.stamp{display:none}.top span:last-child{display:none}
+}
+@media (prefers-reduced-motion:reduce){.rise,.stamp{animation:none;opacity:1;transform:none}.stamp{transform:rotate(-12deg)}}
+.fig::before{content:none}.fig::after{background-size:4px 4px;opacity:.45}
+.mast h1{line-height:1.09}.lead h2{line-height:1.12;text-wrap:balance}
+@media(max-width:860px){.grid{display:flex;flex-direction:column}.grid .lead{order:-1;border:0!important;padding-top:0;margin:0}.side{margin-block-start:22px}.lead h2{font-size:clamp(30px,8vw,48px)}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="top"><span>第 2481 期 · 星期四</span><span>天气：晴转多云，12–19°C</span><span>定价 2.00 元</span></div>
+<header class="mast">
+  <h1>城市晨报</h1>
+  <p>The Morning Gazette — 自 1948 年起，每天早于太阳</p>
+  <div class="stamp" aria-hidden="true">独家 · 首发</div>
+</header>
+<nav class="menu" aria-label="栏目"><a href="#">要闻</a><a href="#">财经</a><a href="#">科技</a><a href="#">文化</a><a href="#">体育</a><a href="#">评论</a></nav>
+<main class="grid">
+  <aside class="col side rise">
+    <article><div class="tag">财经</div><h3>央行月内第二次开放市场操作，利率持平</h3><p>分析人士认为，短期内流动性保持合理充裕，对中小企业融资成本影响有限。</p></article>
+    <article><div class="tag">科技</div><h3>本地团队发布开源地图引擎，三天获万星</h3><p>该引擎以纯前端渲染为特色，在中端手机上可维持稳定 60 帧。</p></article>
+    <article><div class="tag">体育</div><h3>城市马拉松报名结束，抽签率 1∶6</h3><p>组委会提醒，中签选手须于下周五前完成资格确认。</p></article>
+  </aside>
+  <article class="col lead rise">
+    <h2>老城更新三年：那条被保留下来的街，如今怎样了</h2>
+    <div class="by">本报记者 林舟 · 摄影 陈默 · 第 A01 版</div>
+    <div class="fig" role="img" aria-label="网点印刷风格的街景示意图"><svg viewBox="0 0 640 320" width="100%" aria-hidden="true">
+  <defs>
+    <pattern id="etch" width="5" height="5" patternUnits="userSpaceOnUse"><path d="m0 5 5-5" stroke="#756853"/></pattern>
+    <g id="mill"><path fill="#221f1a" d="M0 77 50 25v27l75-27v31l99-28v39l44-13v205H0z"/>
+      <path fill="url(#etch)" d="M0 88h259v153H0z"/>
+      <g fill="#f5ecd8" stroke="#201e19" stroke-width="3"><path d="M24 110h19v32h-19z M33 110v32 M24 120h19"/><path d="M64 110h19v32h-19z M73 110v32 M64 120h19"/><path d="M104 110h19v32h-19z M113 110v32 M104 120h19"/><path d="M144 110h19v32h-19z M153 110v32 M144 120h19"/><path d="M184 110h19v32h-19z M193 110v32 M184 120h19"/><path d="M224 110h19v32h-19z M233 110v32 M224 120h19"/><path d="M24 166h19v32h-19z M33 166v32 M24 176h19"/><path d="M64 166h19v32h-19z M73 166v32 M64 176h19"/><path d="M104 166h19v32h-19z M113 166v32 M104 176h19"/><path d="M144 166h19v32h-19z M153 166v32 M144 176h19"/><path d="M184 166h19v32h-19z M193 166v32 M184 176h19"/><path d="M224 166h19v32h-19z M233 166v32 M224 176h19"/></g>
+      <path fill="#141411" d="M0 151h270v6H0zM0 201h274v6H0z"/>
+      <path stroke="#f2ecdc" stroke-width="2" d="M0 78h264M0 207h268"/>
+    </g>
+  </defs>
+  <circle cx="380" cy="80" r="58" fill="#a3281f"/>
+  <path fill="#777062" d="M0 180h220l20-76h12v61h35v-24h15v42h18v-70h20v61h64l18-80h28v55h78v82H0z"/>
+  <path fill="url(#etch)" d="M0 211h640v109H0z"/>
+  <use href="#mill" transform="translate(0 -10) skewY(11) scale(1.1 .86)"/>
+  <use href="#mill" transform="translate(640 -51) skewY(-13) scale(-.98 1.07)"/>
+  <path fill="#ede4cf" d="M315 218 28 320h580L365 218z"/>
+  <path stroke="#1a1814" stroke-width="3" d="M0 310 315 218M640 301 370 218M234 320l83-90M403 320l-45-94"/>
+  <path d="M0 17Q280 210 640 15M0 42Q350 200 640 4" fill="none" stroke="#1a1814" stroke-width="2"/>
+  <g fill="#211c15"><path d="M130 277v-189h6v189zm-9-189h23l-6-22h-10z"/><circle cx="133" cy="104" r="12" fill="#fff7d6"/>
+    <g id="walker"><circle cx="0" cy="0" r="6"/><path d="M-6 9Q1 3 6 9l4 23h-5l2 18h-4L0 32l-4 18h-4l3-20h-5z"/></g>
+    <use href="#walker" transform="translate(280 196) scale(1.38)"/><use href="#walker" transform="translate(305 207)"/><use href="#walker" transform="translate(401 209) scale(.77)"/>
+  </g>
+</svg></div>
+    <p class="cap">图：旧厂房改造后的步行街，傍晚七时。</p>
+    <div class="txt">
+      <p>三年前的这个时候，白塔街还围着蓝色的施工板。如今板子拆了，原住居民陆续搬回，沿街的修表铺、粮油店和一家只卖豆浆的小店，都原样留了下来。</p>
+      <p>街道办负责人介绍，更新方案最关键的一条，是“不改变尺度”：巷宽、檐高、门牌顺序一概不动，只更换管线与消防设施，居民自己决定要不要装修门脸。</p>
+      <p>然而变化仍在发生。过去只在周末开门的咖啡店把营业时间延长到了深夜，原来的修表铺则在门口摆出了“可扫码预约”的小牌子。</p>
+      <p>“东西没变，只是多了一种来的办法。”七十一岁的店主说。他的铺子里，有一只一九七三年的座钟，三年来没停过。</p>
+    </div>
+    <blockquote class="quote">“尺度不动，日子自己会长出来。”</blockquote>
+  </article>
+  <aside class="col side rise">
+    <article>
+      <div class="tag">行情 · 收盘</div>
+      <table class="mk"><thead><tr><th>指数</th><th>点位</th><th>涨跌</th></tr></thead>
+      <tbody><tr><td>上证综指</td><td>3,412.8</td><td class="up">+0.62%</td></tr><tr><td>深证成指</td><td>10,874.2</td><td class="up">+0.41%</td></tr><tr><td>创业板指</td><td>2,203.5</td><td class="dn">−0.18%</td></tr><tr><td>恒生指数</td><td>19,846.0</td><td class="up">+1.05%</td></tr></tbody></table>
+    </article>
+    <article><div class="tag">文化</div><h3>老电影院改书店，保留放映间当阅读室</h3><p>首批上架图书一万二千册，放映机仍可摇动。</p></article>
+    <article><div class="tag">评论</div><h3>慢一点，不等于落后</h3><p>城市的速度感，应当由人的步行来定义。</p></article>
+  </aside>
+</main>
+<footer><span>版权所有 · 城市晨报社</span><span>订阅热线 400-000-1948</span><span>印刷：本报印务中心</span></footer>
+</body>
+</html>

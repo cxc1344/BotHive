@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>霜降茶寮 — 和纸水墨样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: washi-sumi — washi paper, sumi ink, 80% emptiness. Vertical reading column, hand-drawn enso, one red seal. Slow (900ms+) motion only. */
+:root{--paper:#eee8da;--paper-2:#e4dcc9;--sumi:#1c1b19;--wash:#8b877d;--indigo:#2b3a55;--seal:#b4382a;
+  --f:"Noto Serif SC","Songti SC","STSong","Hiragino Mincho ProN",serif;--f-l:"Cormorant Garamond",Georgia,serif;--slow:cubic-bezier(.19,1,.22,1)}
+*{box-sizing:border-box;margin:0}h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}
+html{background:var(--paper);color:var(--sumi)}
+body{font:400 16px/2 var(--f);min-height:100svh;overflow-x:hidden;position:relative;
+  background:radial-gradient(60vw 50vh at 78% 20%,rgb(140 135 125 / .16),transparent 70%),radial-gradient(40vw 40vh at 8% 92%,rgb(43 58 85 / .07),transparent 70%),var(--paper)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:20;opacity:.55;mix-blend-mode:multiply;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.035 .6' numOctaves='3' seed='8'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .45  0 0 0 0 .35  0 0 0 .22 0'/></filter><rect width='100%' height='100%' filter='url(%23f)'/></svg>")}
+:focus-visible{outline:1px solid var(--seal);outline-offset:6px}
+a{color:inherit;text-decoration:none}
+.page{display:grid;grid-template-columns:96px 1fr;min-height:100svh}
+.rail{border-right:1px solid rgb(28 27 25 / .25);display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:34px 0;position:sticky;top:0;height:100svh}
+.rail a{writing-mode:vertical-rl;letter-spacing:.5em;font-size:14px;padding:6px 0;position:relative;opacity:.8;transition:opacity 600ms var(--slow)}
+.rail a:hover{opacity:1}
+.rail a::after{content:"";position:absolute;right:-9px;top:0;width:1px;height:100%;background:var(--sumi);transform:scaleY(0);transform-origin:top;transition:transform 900ms var(--slow)}
+.rail a:hover::after{transform:scaleY(1)}
+.rail .nav{display:flex;flex-direction:column;gap:30px;align-items:center}
+.seal{width:40px;height:40px;background:var(--seal);color:#f6e7df;display:grid;place-items:center;font:900 20px var(--f);border-radius:3px;transform:rotate(-3deg);box-shadow:inset 0 0 0 2px rgb(255 255 255 / .18)}
+.hero{position:relative;min-height:100svh;display:grid;grid-template-columns:1fr minmax(240px,34%);align-items:center;padding:clamp(24px,5vw,80px)}
+.enso{position:absolute;left:8%;top:50%;width:min(52vw,640px);aspect-ratio:1;transform:translateY(-50%);overflow:visible;opacity:.9}
+.enso path{fill:none;stroke:var(--sumi);stroke-linecap:round;stroke-width:15;stroke-dasharray:1900;animation:draw 2.6s var(--slow) .4s backwards;filter:url(#brush)}
+@keyframes draw{from{stroke-dashoffset:1900}}
+.lead{position:relative;z-index:2;max-width:30ch;justify-self:center;padding-left:6vw}
+.lead small{font:italic 400 clamp(16px,1.6vw,22px) var(--f-l);letter-spacing:.14em;color:var(--wash)}
+.lead p{margin-top:30px;color:#3a3833;font-size:15px;max-width:26ch}
+.lead .go{display:inline-block;margin-top:34px;padding:8px 0;border-bottom:1px solid var(--sumi);letter-spacing:.3em;font-size:14px;transition:letter-spacing 900ms var(--slow),color 600ms}
+.lead .go:hover{letter-spacing:.5em;color:var(--seal)}
+.vt{writing-mode:vertical-rl;font:200 clamp(72px,12vw,190px)/1.02 var(--f);letter-spacing:.14em;justify-self:end;position:relative;z-index:2;font-feature-settings:"vert";margin-right:2vw;animation:fade 2.2s var(--slow) .9s backwards}
+.vt b{font-weight:900}
+@keyframes fade{from{opacity:0}}
+.menu{padding:clamp(40px,8vw,120px) clamp(24px,5vw,80px) clamp(60px,9vw,140px);display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(20px,4vw,64px);border-top:1px solid rgb(28 27 25 / .2)}
+.menu h2{grid-column:1/-1;font:400 14px var(--f);letter-spacing:.6em;color:var(--wash);margin-bottom:8px}
+.tea{writing-mode:vertical-rl;height:min(46vh,360px);display:flex;gap:14px;align-items:flex-start;justify-self:center;position:relative;padding-right:18px;border-right:1px solid transparent;transition:border-color 900ms var(--slow)}
+.tea:hover{border-color:var(--sumi)}
+.tea strong{font:700 clamp(30px,3.4vw,46px)/1.2 var(--f);letter-spacing:.2em}
+.tea span{font-size:13px;color:var(--wash);letter-spacing:.2em}
+.tea em{font:italic 400 15px var(--f-l);letter-spacing:.1em;color:var(--wash);writing-mode:vertical-rl;text-orientation:sideways}
+.tea i{font-style:normal;color:var(--seal);font-size:13px;margin-top:auto}
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity 1400ms var(--slow),transform 1400ms var(--slow)}
+.js .reveal.on{opacity:1;transform:none}
+.reveal:nth-child(3){transition-delay:140ms}.reveal:nth-child(4){transition-delay:280ms}.reveal:nth-child(5){transition-delay:420ms}
+footer{padding:26px clamp(24px,5vw,80px);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;letter-spacing:.3em;color:var(--wash);border-top:1px solid rgb(28 27 25 / .2)}
+@media (max-width:860px){
+  .page{grid-template-columns:48px 1fr}.rail{padding:18px 0}.rail a{font-size:12px;letter-spacing:.3em}.seal{width:30px;height:30px;font-size:15px}
+  .hero{grid-template-columns:1fr;padding:60px 18px 40px;align-content:start;gap:24px}.vt{justify-self:end;font-size:clamp(64px,22vw,110px);order:-1;height:56vh}
+  .enso{left:-24%;width:110vw;opacity:.35}.lead{padding-left:0;justify-self:start}
+  .menu{grid-template-columns:repeat(2,1fr);padding:40px 18px 70px}.tea{height:260px}
+}
+@media (prefers-reduced-motion:reduce){.enso path{animation:none;stroke-dashoffset:0}.vt{animation:none;opacity:1}.reveal{opacity:1;transform:none;transition:none}}
+:root{--wash:#605e55}.page>*,.hero>*{min-width:0}
+.hero{overflow:clip}.vt{font-size:min(11.5vw,17svh);line-height:1.13}
+@media(max-width:860px){.page{grid-template-columns:48px minmax(0,1fr)}.hero{grid-template-columns:minmax(0,1fr);gap:clamp(18px,4svh,52px)}
+.enso{top:30%;left:-22%;width:87vw;opacity:.65}.vt{font-size:min(19vw,11svh);height:5em}.lead{padding-left:5vw}.lead p{margin-top:16px}.lead .go{margin-top:16px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="brush"><feTurbulence type="fractalNoise" baseFrequency=".06 .03" numOctaves="3" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9"/></filter></svg>
+<div class="page">
+  <aside class="rail"><div class="seal" aria-hidden="true">霜</div><nav class="nav" aria-label="导航"><a href="#top">茶寮</a><a href="#menu">茶单</a><a href="#menu">预约</a></nav><span style="writing-mode:vertical-rl;font-size:11px;letter-spacing:.4em;color:var(--wash)">一期一会</span></aside>
+  <div>
+    <header class="hero" id="top">
+      <svg class="enso" viewBox="0 0 400 400" aria-hidden="true"><path d="M205 38C112 34 44 112 52 214c8 98 98 160 190 136 86-22 130-100 112-186C340 106 286 56 214 50"/></svg>
+      <div class="lead"><small>Soukou Chaliao — est. 2019</small><p>每日只开十二席。<br>水取自后山，火用的是炭。<br>请把手机放进门口的竹篮里。</p><a class="go" href="#menu">看今日茶单</a></div>
+      <h1 class="vt" aria-label="霜降茶寮"><b>霜降</b>茶寮</h1>
+    </header>
+    <section class="menu" id="menu"><h2>今日茶单　·　十一月初七</h2>
+      <article class="tea reveal"><strong>白毫银针</strong><span>福鼎 · 春</span><em>silver needle</em><i>九十</i></article>
+      <article class="tea reveal"><strong>老枞水仙</strong><span>武夷 · 岩茶</span><em>shui xian</em><i>一百二十</i></article>
+      <article class="tea reveal"><strong>野生红茶</strong><span>云南 · 古树</span><em>wild red</em><i>八十</i></article>
+      <article class="tea reveal"><strong>焙火乌龙</strong><span>阿里山 · 炭焙</span><em>roasted oolong</em><i>一百</i></article>
+    </section>
+    <footer><span>周三至周日 14:00 — 21:00</span><span>老城区 · 柳巷 27 号</span></footer>
+  </div>
+</div>
+<script>
+(()=>{const els=document.querySelectorAll('.reveal');
+ if(!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches){els.forEach(e=>e.classList.add('on'));return;}
+ const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target);}}),{threshold:.2});els.forEach(e=>io.observe(e));})();
+</script>
+</body>
+</html>

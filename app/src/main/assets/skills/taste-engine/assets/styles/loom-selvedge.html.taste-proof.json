@@ -1,0 +1,6 @@
+{
+  "label": "键盘将同一布幅与组织图从斜纹切到平纹",
+  "action": { "type": "press", "selector": "button[data-weave=plain]", "key": "Enter" },
+  "before": "02／斜纹",
+  "expect": { "selector": "#cloth-caption", "state": "text", "value": "01／平纹" }
+}

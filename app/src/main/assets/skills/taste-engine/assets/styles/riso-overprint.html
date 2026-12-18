@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潮汐音乐节 TIDE FEST — 孔版印刷样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: riso-overprint — 3 fluorescent inks on paper. Colour is made by MULTIPLY overlap, edges are rough, motion is 8fps stop-motion. */
+:root{--paper:#f4efe4;--pink:#ff48b0;--blue:#0078bf;--yellow:#ffe800;--ink:#1b2a55;
+  --f-d:"Bricolage Grotesque","Noto Sans SC",system-ui,sans-serif;--f-m:"DM Mono",ui-monospace,monospace}
+*{box-sizing:border-box;margin:0}h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}
+html{background:var(--paper);color:var(--ink)}
+body{font:400 17px/1.55 var(--f-d);min-height:100svh;overflow-x:hidden;position:relative}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:30;opacity:.5;mix-blend-mode:multiply;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/><feColorMatrix values='0 0 0 0 .3  0 0 0 0 .25  0 0 0 0 .2  0 0 0 .5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+a{color:inherit}
+.ink{mix-blend-mode:multiply}
+.rough{filter:url(#rough)}
+nav{position:relative;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:18px clamp(16px,4vw,48px);font:500 13px var(--f-m);letter-spacing:.1em;text-transform:uppercase}
+nav a{text-decoration:none;margin-left:22px;position:relative}
+nav a::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:7px;background:var(--pink);mix-blend-mode:multiply;transform:scaleX(0);transform-origin:left;transition:transform 200ms steps(4)}
+nav a:hover::after{transform:scaleX(1)}
+nav b{font:800 20px var(--f-d);letter-spacing:-.02em}
+.poster{position:relative;min-height:min(100svh,920px);overflow:hidden;padding:0 clamp(16px,4vw,48px)}
+.dot{position:absolute;border-radius:50%;mix-blend-mode:multiply;animation:jit .5s steps(1) infinite}
+.d1{width:min(62vw,780px);aspect-ratio:1;background:var(--pink);right:-6%;top:-14%}
+.d2{width:min(48vw,600px);aspect-ratio:1;background:var(--yellow);right:24%;top:30%;animation-delay:-.2s}
+.d3{width:min(40vw,500px);aspect-ratio:1;background:var(--blue);left:-8%;bottom:-24%;animation-delay:-.35s}
+.d1::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(var(--paper) 34%,transparent 36%) 0 0/14px 14px;mask:linear-gradient(115deg,transparent 30%,#000 90%);-webkit-mask:linear-gradient(115deg,transparent 30%,#000 90%)}
+.d3::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(var(--paper) 30%,transparent 32%) 0 0/10px 10px;mask:linear-gradient(0deg,#000,transparent 70%);-webkit-mask:linear-gradient(0deg,#000,transparent 70%)}
+@keyframes jit{0%{transform:translate(0,0)}33%{transform:translate(3px,-2px)}66%{transform:translate(-2px,2px)}}
+.title{position:relative;z-index:3;padding-top:clamp(20px,6vh,70px)}
+.title h1{font:800 clamp(120px,27vw,420px)/.74 var(--f-d);letter-spacing:-.06em;color:var(--blue);mix-blend-mode:multiply;position:relative}
+.title h1 span{display:block}
+.title h1 span+span{margin-left:.22em;color:var(--pink)}
+.title h1::after{content:attr(data-t);position:absolute;left:5px;top:4px;color:var(--ink);opacity:.9;mix-blend-mode:multiply;z-index:-1;white-space:pre;clip-path:inset(0 0 0 0)}
+.tag{position:relative;z-index:4;display:inline-block;font:500 14px var(--f-m);letter-spacing:.12em;text-transform:uppercase;background:var(--ink);color:var(--paper);padding:6px 14px;transform:rotate(-3deg);margin-bottom:18px}
+.info{position:absolute;z-index:4;right:clamp(16px,4vw,48px);bottom:clamp(20px,5vh,56px);width:min(360px,calc(100% - 32px));border:3px solid var(--ink);background:var(--paper);padding:18px 20px;transform:rotate(2deg)}
+.info b{font:800 40px/1 var(--f-d);display:block;letter-spacing:-.03em}
+.info p{font:500 13px/1.5 var(--f-m);margin-top:8px}
+.btn{display:inline-block;margin-top:14px;font:800 20px var(--f-d);padding:10px 22px;background:var(--pink);color:var(--ink);border:3px solid var(--ink);text-decoration:none;mix-blend-mode:multiply;transition:transform 100ms steps(2)}
+.btn:hover{transform:translate(-3px,-3px) rotate(-2deg)}.btn:active{transform:translate(2px,2px)}
+.lineup{padding:clamp(40px,7vw,100px) 0;border-top:3px solid var(--ink)}
+.lineup h2{font:500 13px var(--f-m);letter-spacing:.14em;text-transform:uppercase;padding:0 clamp(16px,4vw,48px) 18px}
+.act{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:6px clamp(16px,4vw,48px);border-bottom:2px solid var(--ink);position:relative;cursor:default;overflow:hidden}
+.act strong{font:800 clamp(48px,10vw,150px)/.95 var(--f-d);letter-spacing:-.045em;position:relative;z-index:1}
+.act span{font:500 13px var(--f-m);letter-spacing:.08em;text-align:right;position:relative;z-index:1}
+.act::before{content:"";position:absolute;inset:0;background:var(--c);mix-blend-mode:multiply;transform:translateX(-101%);transition:transform 260ms steps(5)}
+.act:hover::before{transform:none}
+.act:nth-child(2){--c:var(--pink)}.act:nth-child(3){--c:var(--yellow)}.act:nth-child(4){--c:var(--blue)}.act:nth-child(5){--c:var(--pink)}
+.act:nth-child(even) strong{color:var(--blue)}.act:nth-child(odd) strong{color:var(--pink)}
+.act:nth-child(4) strong{color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);border-top:3px solid var(--ink)}
+.facts div{padding:28px clamp(16px,3vw,40px);border-right:2px solid var(--ink)}.facts div:last-child{border:0}
+.facts b{font:800 clamp(40px,5vw,72px)/1 var(--f-d);letter-spacing:-.04em;color:var(--pink);mix-blend-mode:multiply;display:block}
+.facts div:nth-child(2) b{color:var(--blue)}
+.facts p{font:500 13px/1.5 var(--f-m);margin-top:6px;max-width:30ch}
+footer{padding:18px clamp(16px,4vw,48px);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:500 12px var(--f-m);letter-spacing:.08em;background:var(--ink);color:var(--paper)}
+.in{animation:pop .6s steps(6) backwards}.in:nth-child(2){animation-delay:.12s}.in:nth-child(3){animation-delay:.24s}
+@keyframes pop{from{opacity:0}}
+@media (max-width:860px){nav a:not(:last-child){display:none}.d1{right:-30%;top:-8%}.d2{right:-10%;top:42%}.title h1{font-size:clamp(110px,40vw,240px)}.info{position:relative;transform:none;margin:24px 0 36px;right:auto;bottom:auto;width:100%}.poster{padding-bottom:1px}.facts{grid-template-columns:1fr}.facts div{border-right:0;border-bottom:2px solid var(--ink)}.act{flex-direction:column;gap:0}.act span{text-align:left}}
+@media (prefers-reduced-motion:reduce){.dot,.in{animation:none;opacity:1}.act::before,nav a::after{transition:none}}
+.d2::after{content:"";position:absolute;inset:5%;border-radius:50%;background:repeating-linear-gradient(36deg,transparent 0 5px,#a63c1836 5px 6px)}
+.info{outline:1px dashed #1b2a55;outline-offset:6px}.info b{line-height:1.14}
+@media(max-width:860px){.d1{width:80vw;right:-38%;top:6%}.d2{top:32%;width:69vw}.d3{bottom:2%;width:75vw}.poster{min-height:auto}.info{margin-block:48px}.title h1{line-height:.85}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rough"><feTurbulence type="fractalNoise" baseFrequency=".04" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5"/></filter></svg>
+<nav><b>TIDE FEST</b><div><a href="#lineup">阵容</a><a href="#info">信息</a><a href="#info">购票</a></div></nav>
+<header class="poster">
+  <div class="dot d1 rough" aria-hidden="true"></div><div class="dot d2 rough" aria-hidden="true"></div><div class="dot d3 rough" aria-hidden="true"></div>
+  <div class="title">
+    <span class="tag">2027.08.14–16 · 海岸线草坪</span>
+    <h1 class="rough" data-t="潮&#10;汐"><span>潮</span><span>汐</span></h1>
+  </div>
+  <aside class="info" id="info"><b>三天 · 四十组</b><p>独立摇滚 / 电子 / 民谣 / 爵士。日落时分的海边主舞台。</p><a class="btn" href="#">拿票 →</a></aside>
+</header>
+<main>
+  <section class="lineup" id="lineup"><h2>Lineup — 按演出顺序</h2>
+    <div class="act in"><strong>盐湖</strong><span>FRI 17:30 · 日落舞台</span></div>
+    <div class="act in"><strong>夜航船</strong><span>FRI 20:10 · 主舞台</span></div>
+    <div class="act in"><strong>低潮线</strong><span>SAT 18:00 · 主舞台</span></div>
+    <div class="act in"><strong>灯塔与鲸</strong><span>SAT 21:30 · 日落舞台</span></div>
+    <div class="act in"><strong>第七封信</strong><span>SUN 19:00 · 主舞台</span></div>
+  </section>
+  <section class="facts"><div><b>12h</b><p>每日演出时长，日落前后各安排一场重点演出。</p></div><div><b>3.2km</b><p>海岸步道串联四个舞台，全程免费接驳车。</p></div><div><b>0</b><p>一次性塑料。自带杯子，现场免费灌装淡啤。</p></div></section>
+</main>
+<footer><span>TIDE FEST © 2027</span><span>三色孔版印刷 · 荧光粉 / 荧光蓝 / 黄</span></footer>
+</body>
+</html>

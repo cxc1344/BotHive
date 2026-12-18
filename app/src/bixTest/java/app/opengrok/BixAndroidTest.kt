@@ -55,7 +55,7 @@ class BixAndroidTest {
         ui.activityRule.scenario.recreate()
         ui.waitForIdle()
         ui.onNodeWithText(BixIdentity.WELCOME).assertIsDisplayed()
-        ui.onNodeWithText("第一步无需网络", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Ubuntu 与 Node.js 随包提供", substring = true).assertIsDisplayed()
         save("01-welcome")
         tap("Bix 的任务")
         ui.onNodeWithText("目前没有进行中的任务").assertIsDisplayed()
@@ -63,34 +63,55 @@ class BixAndroidTest {
         tap("返回")
         ui.onNodeWithText("我想让 Agent 操作手机").performScrollTo().performClick()
         ui.onNodeWithText("在这台手机上").assertIsDisplayed()
+        ui.onNodeWithText("选择本机 CLI 引擎").performScrollTo().assertIsDisplayed()
         save("03-agent")
         ui.onNodeWithText("回到 Bot").performClick()
         ui.onNodeWithText("一键准备工作区").assertExists()
         tap("子 Bot 列表")
         ui.onNodeWithText("我的 Bot").assertIsDisplayed()
-        // Drive frames explicitly while the text caret and the IME window are active.
-        ui.mainClock.autoAdvance = false
+        // A new Bot can be named before a runtime is provisioned. Saving doesn't start the CLI.
         ui.onNodeWithText("新建").performClick()
-        ui.mainClock.advanceTimeBy(650)
         ui.onNodeWithText("创建子 Bot").assertIsDisplayed()
         save("09-new", true)
-        ui.onNode(hasSetTextAction()).performTextInput("锦鲤")
-        ui.mainClock.advanceTimeBy(350)
-        ui.onNodeWithText("下一步").performClick()
-        ui.mainClock.advanceTimeBy(350)
-        ui.onNodeWithText("「锦鲤」的工作区").assertIsDisplayed()
-        save("10-engine", true)
-        ui.onNodeWithText("创建").performClick()
-        ui.mainClock.advanceTimeBy(1000)
-        ui.mainClock.autoAdvance = true
-        ui.onNodeWithText("使用 CLI 舱前请完整阅读").assertIsDisplayed()
+        val profileFields = ui.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        profileFields.assertCountEquals(2)
+        profileFields[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            org.junit.Assert.assertTrue(it(androidx.compose.ui.text.AnnotatedString("锦鲤")))
+        }
+        profileFields[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+            org.junit.Assert.assertTrue(it(androidx.compose.ui.text.AnnotatedString("只回答历史问题")))
+        }
+        ui.onNodeWithText("确认创建").assertIsDisplayed()
+        ui.onNodeWithContentDescription("取消创建").performClick()
+        ui.onNodeWithText("我的 Bot").assertIsDisplayed()
         ui.runOnIdle {
-            val child = store.bots.single { it.name == "锦鲤" }
-            assertTrue(child.avatar.startsWith("bix:") && !child.bixRoot)
-            assertTrue(child.cliSessionId.isEmpty())
+            assertTrue(store.bots.none { it.name == "锦鲤" })
             assertTrue(store.busy.isEmpty())
         }
-        // Do not connect a CLI or accept the executable-install disclaimer in a test.
+    }
+
+    @Test fun apiKeyFormStartsKeyChatWithoutPreparingCli() = withBixFixtureKeyStore {
+        val session = BixRuntimeTest.Session().apply { missing = true }
+        val instance = store
+        val setup = BixSetup(instance, session)
+        ui.runOnUiThread {
+            assertTrue(instance.saveProvider(Provider("bix-api-test", "现有接口", "https://example.invalid/v1", "local-fixture")))
+            ui.activity.setContent { BixWelcome(instance, {}, setup) { error("CLI must not be started") } }
+        }
+        ui.onNodeWithText("使用 API Key").performClick()
+        ui.onNodeWithText("现有接口").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("model-one")
+        ui.onNodeWithText("使用 API 开始聊天").performScrollTo()
+        save("16-key-only")
+        ui.onNodeWithText("使用 API 开始聊天").performClick()
+        ui.runOnIdle {
+            assertEquals("model-one", instance.bix?.model)
+            assertEquals("bix-api-test", instance.bix?.providerId)
+            assertEquals(false, instance.bix?.isCli)
+            assertEquals(0, session.inventories)
+            assertEquals(0, session.checks)
+            assertTrue(session.installs.isEmpty())
+        }
     }
 
     @Test fun chooseThenOpenAndCancelAProviderWithoutLaunchingARealBrowser() {
@@ -100,17 +121,20 @@ class BixAndroidTest {
         // Retain the native welcome screen, substituting only the external network/login backend.
         ui.runOnUiThread { ui.activity.setContent { BixWelcome(instance, {}, setup) { setup.workspace() } } }
         ui.onNodeWithText("一键准备工作区").performClick()
-        ui.onNodeWithText("联网准备三个工具").assertIsDisplayed()
+        ui.onNodeWithText("Codex").assertIsDisplayed()
         ui.runOnIdle { assertTrue(session.installs.isEmpty()); assertEquals(0, session.checks) }
         save("15-offline-ready")
-        ui.onNodeWithText("联网准备三个工具").performClick()
-        ui.runOnIdle { assertEquals(3, session.installs.size) }
         ui.onNodeWithText("Claude Code").assertIsDisplayed()
         ui.onNodeWithText("Antigravity").assertIsDisplayed()
-        ui.runOnIdle { assertEquals(0, session.begins) }
         save("13-providers")
         ui.onNodeWithText("Codex").performClick()
-        ui.runOnIdle { assertEquals(0, session.opens) }
+        ui.onNodeWithText("安装 Codex").performClick()
+        ui.runOnIdle {
+            assertEquals(listOf("codex"), session.installs)
+            assertTrue(session.probed.all { it == "codex" })
+            assertEquals(0, session.opens)
+            assertEquals(0, session.begins)
+        }
         ui.onNodeWithText("设备码 登录").assertIsDisplayed()
         save("14-method")
         ui.onNodeWithText("ChatGPT 登录").performClick()
@@ -125,7 +149,7 @@ class BixAndroidTest {
         ui.runOnIdle {
             assertTrue(store.saveBot(child))
             assertTrue(store.saveBot(child.copy(id = "pear", name = "雪梨", avatar = "bix:rabbit")))
-            store.chat("bot:kiwi").addAll(listOf(Msg(role = "user", text = "整理配色"), Msg(role = "assistant", text = "薄荷和金黄", from = "kiwi")))
+            store.chat("bot:kiwi").addAll(listOf(Msg(role = "user", text = "整理配色"), Msg(role = "assistant", text = "薄荷和金黄", from = "kiwi", tools = listOf(ToolCall("fixture-palette", "palette_read", "", "配色已读取")))))
             store.chat("bot:pear").add(Msg(role = "user", text = "另一段任务"))
             assertTrue(store.save())
         }

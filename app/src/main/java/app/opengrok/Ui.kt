@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import app.opengrok.liquid.liquidSource
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.Alignment
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -442,15 +444,64 @@ fun Avatar(seed: String, size: Dp, group: Boolean = false) {
 
 @Composable
 fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
-    val msgs = store.chat(id)
+    val allMessages = store.chat(id)
     val chatBot = if (id.startsWith("bot:")) store.bot(id.removePrefix("bot:")) else null
+    val msgs = if (chatBot == null) allMessages else allMessages.filter {
+        it.role == "user" || it.role == "assistant" && splitThinkingContent(it.text).second.isNotBlank()
+    }
+    var showDialogueSettings by rememberSaveable(id) { mutableStateOf(false) }
+    var showKeyTaskSettings by rememberSaveable(id) { mutableStateOf(false) }
+    if (showKeyTaskSettings && chatBot != null) BixKeyTaskSettings(store, chatBot) { showKeyTaskSettings = false }
+    if (showDialogueSettings && chatBot != null) BixDialogueSettings(store, chatBot) { showDialogueSettings = false }
     val density = androidx.compose.ui.platform.LocalDensity.current
     var headerHeight by remember { mutableStateOf(HiveSpace.pageTop) }
     val busy = id in store.busy
+    val taskActive = chatBot != null && (store.bixDialogue.taskBusy[chatBot.id] == true || busy)
+    val dialogueEnabled = chatBot?.let(store.bixDialogue::isEnabled) == true
+    var footerHeight by remember { mutableStateOf(132.dp) }
     val readOnly = id.startsWith("dm:") || id.startsWith("wf:")
     val isBot = id.startsWith("bot:")
-    var input by remember { mutableStateOf("") }
-    val staged = remember { mutableStateListOf<AttachItem>() }
+    var input by rememberSaveable(id) { mutableStateOf("") }
+    val staged = remember(id) { mutableStateListOf<AttachItem>() }
+    var editAsNew by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var preservedText by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val preservedFiles = remember(id) { mutableStateListOf<AttachItem>() }
+    var editNotice by remember(id) { mutableStateOf("") }
+    fun offerEdit(text: String) {
+        if (text.isBlank()) return
+        if (preservedText != null && (input.isNotBlank() || staged.isNotEmpty())) {
+            editNotice = "还有一份原草稿。先发送当前草稿，或切回原稿再修改旧消息。"
+            return
+        }
+        editNotice = ""
+        editAsNew = text
+    }
+    if (chatBot != null) editAsNew?.let { text ->
+        BixEditAsNewDraft(text, input.isNotBlank() || staged.isNotEmpty(),
+            onCancel = { editAsNew = null },
+            onUse = { edited ->
+                if (input.isNotBlank() || staged.isNotEmpty()) {
+                    preservedText = input
+                    preservedFiles.clear()
+                    preservedFiles.addAll(staged)
+                    staged.clear()
+                }
+                input = edited
+                editAsNew = null
+            })
+    }
+    fun restoreDraft() {
+        val previous = preservedText ?: return
+        val currentText = input
+        val currentFiles = staged.toList()
+        input = previous
+        staged.clear()
+        staged.addAll(preservedFiles)
+        preservedFiles.clear()
+        preservedFiles.addAll(currentFiles)
+        preservedText = currentText.takeIf { it.isNotBlank() || currentFiles.isNotEmpty() }
+        editNotice = ""
+    }
     val pickFiles = AttachPickerLauncher { staged.addAll(it) }
     // v0.9.0: content shared from another app lands here as a draft — never sent automatically.
     LaunchedEffect(id) {
@@ -467,7 +518,55 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     var showMemorySheet by remember { mutableStateOf(false) }
     var projectMode by remember { mutableStateOf(true) }
     val isManager = isBot && store.bot(id.removePrefix("bot:"))?.isManager == true
+    var showProjects by rememberSaveable(id) { mutableStateOf(false) }
+    if (showProjects && isManager && chatBot != null) {
+        val projects = store.projects.filter { it.managerId == chatBot.id }.reversed()
+        HiveBottomSheet(visible = true, title = "团队项目", onDismiss = { showProjects = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = HiveSpace.margin, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (projects.isEmpty()) Text("还没有团队项目", style = HiveType.caption)
+                for (project in projects) key(project.id) {
+                    ProjectCard(store, project.id) { next -> showProjects = false; go(next) }
+                }
+            }
+        }
+    }
+    fun sendFromComposer(text: String, attachments: List<AttachItem>): Boolean {
+        if (text.isBlank() && attachments.isEmpty()) return false
+        if (chatBot != null && store.bixRelay.isInput(chatBot.id, text)) {
+            if (attachments.isNotEmpty()) return false // The confirmation covers text only.
+            return store.bixRelay.fromComposer(chatBot.id, text)
+        }
+        if (chatBot != null) store.bixHandoff.request(chatBot,text)?.let { request ->
+            if (attachments.isNotEmpty()) {
+                editNotice = "这次批准只覆盖文字简报，请先移除附件。"
+                return false
+            }
+            val issue = store.bixHandoff.unavailable(chatBot,request)
+            if (issue != null) { editNotice = issue; return false }
+            return store.bixHandoff.prepareKey(chatBot,text,request)
+        }
+        if (chatBot != null && attachments.isEmpty() && BixProfileIntent.parse(text) != null)
+            return store.bixDialogue.submitProfileRequest(chatBot.id, text)
+        if (isManager && projectMode && attachments.isEmpty()) {
+            store.startProject(id, text)
+            return true
+        }
+        if (chatBot != null && attachments.isEmpty() && store.bixDialogue.isEnabled(chatBot))
+            return store.bixDialogue.submitIfEnabled(chatBot.id, text)
+        if (busy && chatBot != null) return false
+        store.send(id, text, attachments)
+        return true
+    }
+    val approval = chatBot?.let { store.bixDelegation.inlineDraft(it.id) }
+    val handoffDraft = chatBot?.let { store.bixHandoff.drafts[it.id] }
     val listState = rememberLazyListState()
+    LaunchedEffect(approval?.id, handoffDraft?.id) {
+        if (approval != null || handoffDraft != null) {
+            val count = snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > msgs.size }
+            listState.scrollToItem(count - 1)
+        }
+    }
     val last = msgs.lastOrNull()
     // Smart auto-scroll (v0.6.4 fix): track near-bottom continuously while scrolling & after settle.
     val scrollScope = rememberCoroutineScope()
@@ -476,8 +575,8 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
         snapshotFlow { listState.isScrollInProgress to listState.isNearBottom() }
             .collect { (_, near) -> atBottom = near }
     }
-    LaunchedEffect(msgs.size, last?.tools?.size, last?.text) {
-        if (msgs.isNotEmpty() && atBottom) listState.animateScrollToItem(msgs.lastIndex)
+    LaunchedEffect(msgs.size, if (chatBot == null) last?.tools?.size else 0, last?.text) {
+        if (approval == null && handoffDraft == null && msgs.isNotEmpty() && atBottom) listState.animateScrollToItem(msgs.lastIndex)
     }
     // HarmonyOS Immersive Light STACK architecture: chat list scrolls cleanly underneath
     // the floating ULTRA_THIN top bar / mode capsule and THIN bottom composer so live text
@@ -495,7 +594,10 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().onGloballyPositioned {
             headerHeight = with(density) { it.size.height.toDp() }
         }) {
-            if (chatBot != null) BixHeader(store, chatBot, go) { close ->
+            if (chatBot != null) BixHeader(store, chatBot, go, executing = taskActive) { close ->
+                if (isManager) DropdownMenuItem(text = { Text("团队项目") },
+                    onClick = { close(); showProjects = true })
+                DropdownMenuItem(text = { Text("对话模型设置") }, onClick = { close(); showDialogueSettings = true })
                 DropdownMenuItem(text = { Text("切换模型") }, onClick = { close(); showModelSheet = true })
                 DropdownMenuItem(text = { Text("沙盒文件柜") }, onClick = { close(); showFilesSheet = true })
                 DropdownMenuItem(text = { Text("记忆大脑") }, onClick = { close(); showMemorySheet = true })
@@ -511,9 +613,8 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                 if (id.startsWith("group:")) HiveIconButton(Ic.Group, "蜂巢指挥台", onClick = { go(Screen.BotHub) })
                 ExportButton(store, id)
             }
-            ApprovalCards(store, id)
-            // v0.9.2: dispatches in flight / CLI agents working in this group, so the chat never looks frozen.
-            if (isBot) CliRunPill(id.removePrefix("bot:"))
+            if (!isBot) ApprovalCards(store, id)
+            // Group and device views retain their original execution strips.
             store.groups.firstOrNull { "group:" + it.id == id }?.let { g -> GroupWorkingStrip(store, g.memberIds) }
         }
 
@@ -522,7 +623,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
         // v0.6.4: Floating Liquid Glass scroll-to-bottom button when scrolled up in a long chat.
         androidx.compose.animation.AnimatedVisibility(
             visible = !atBottom && msgs.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (readOnly) 24.dp else 94.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (readOnly) 24.dp else if (chatBot != null) footerHeight + 4.dp else 94.dp),
             enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
             exit = fadeOut(tween(150))
         ) {
@@ -538,13 +639,21 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
         }
 
         if (!readOnly) {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onGloballyPositioned {
+                if (chatBot != null) footerHeight = with(density) { it.size.height.toDp() }
+            }) {
+                val composer: @Composable () -> Unit = {
+                if (preservedText != null) TextButton(onClick = ::restoreDraft) {
+                    Text("切回先前草稿", color = HiveColors.accentInk)
+                }
+                if (editNotice.isNotBlank()) Text(editNotice, style = HiveType.caption,
+                    color = HiveColors.warning, modifier = Modifier.padding(horizontal = 16.dp))
                 AttachChips(staged) { staged.remove(it) }
                 ChatComposer(
                     value = input,
-                    onValueChange = { input = it },
+                    onValueChange = { input = it; editNotice = "" },
                     hint = if (isManager && projectMode) "下达任务,总经理先出分工方案…" else "发消息…",
-                    busy = busy,
+                    busy = busy && !dialogueEnabled,
                     canSend = input.isNotBlank() || staged.isNotEmpty(),
                     onPickFiles = pickFiles,
                     extraChip = {
@@ -563,13 +672,33 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                         }
                     },
                     onSend = {
-                        if (isManager && projectMode && staged.isEmpty()) store.startProject(id, input.trim())
-                        else store.send(id, input.trim(), staged.toList())
-                        input = ""
-                        staged.clear()
+                        if (sendFromComposer(input.trim(), staged.toList())) {
+                            input = ""
+                            staged.clear()
+                            editNotice = ""
+                        } else if (chatBot != null && editNotice.isBlank()) {
+                            editNotice = if (BixProfileIntent.parse(input) != null)
+                                "连接对话模型后才能请 Bix 拟资料。也可从侧栏手动新建；草稿已保留。"
+                            else "这条消息暂未发出，草稿已保留。"
+                        }
                     },
                     onStop = { store.stopChat(id) }
                 )
+                }
+                if (chatBot != null) BixComposerModels(
+                    spec = store.bixDialogue.snapshot(chatBot),
+                    onDialogue = { choice ->
+                        if (choice == "configure") showDialogueSettings = true
+                        else store.bixDialogue.chooseDialogue(chatBot.id, choice)
+                    },
+                    onTask = { choice ->
+                        if (choice == BixDialogueConfig.KEY_TASK) showKeyTaskSettings = true
+                        else store.bixDialogue.chooseTask(chatBot.id, choice)
+                    },
+                    onDialogueEffort = {},
+                    onTaskEffort = { store.bixDialogue.chooseTaskEffort(chatBot.id, it) },
+                    composer = composer
+                ) else composer()
             }
         }
             }
@@ -581,16 +710,23 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             contentPadding = PaddingValues(
                 start = HiveSpace.margin, end = HiveSpace.margin,
                 top = headerHeight + 4.dp,
-                bottom = if (readOnly) 24.dp else 96.dp
+                bottom = if (readOnly) 24.dp else if (chatBot != null) footerHeight + 6.dp else 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             items(msgs, key = { it.id }) { m ->
                 // v0.9.0: messages appear without an entrance animation.
-                MsgView(store, m, showName = !isBot, thinking = busy && m.id == msgs.last().id, go = go, chatId = id)
+                val shown = if (chatBot == null) m else m.copy(
+                    text = if (m.role == "assistant") splitThinkingContent(m.text).second else m.text,
+                    tools = emptyList()
+                )
+                MsgView(store, shown, showName = !isBot, thinking = chatBot == null && busy && m.id == msgs.last().id,
+                    go = go, chatId = id, editAsNew = if (chatBot != null) ::offerEdit else null)
             }
+            if (approval != null) item(key = "profile:" + approval.id) { BixInlineProfileApproval(store, approval) }
+            if (handoffDraft != null) item(key = "handoff:" + handoffDraft.id) { reviewHandoff(store, handoffDraft) }
         }
-        if (msgs.isEmpty()) {
+        if (msgs.isEmpty() && approval == null && handoffDraft == null) {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -602,7 +738,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     if (isManager) "总经理会先拆解分工再派给团队执行；也可以点右下角切回普通对话。"
-                    else "在下方输入消息，Bot 会在自己的沙盒或独立浏览器里干活；点摘要可查看每一步。",
+                    else "在下方输入消息。工具、进度和审批在上方 Bix 的任务详情里。",
                     color = Sub, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 19.sp
                 )
                 if (!readOnly) {
@@ -623,8 +759,10 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                         starters.forEach { q ->
                             Box(
                                 Modifier.pressBounce {
-                                    if (isManager && projectMode) store.startProject(id, q)
-                                    else store.send(id, q, emptyList())
+                                    if (!sendFromComposer(q, emptyList()) && chatBot != null) {
+                                        input = q
+                                        editNotice = "这条消息暂未发出，草稿已保留。"
+                                    }
                                 }
                                     .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = Card)
                                     .padding(horizontal = 13.dp, vertical = 8.dp)
@@ -699,20 +837,24 @@ internal fun androidx.compose.foundation.lazy.LazyListState.isNearBottom(): Bool
 }
 
 @Composable
-fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Screen) -> Unit, chatId: String = "") {
+fun MsgView(
+    store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Screen) -> Unit,
+    chatId: String = "", editAsNew: ((String) -> Unit)? = null
+) {
     // Resend only makes sense where a message can actually be sent again; DM/wf threads are read-only.
     val canResend = chatId.startsWith("bot:") || chatId.startsWith("group:") || chatId == AGENT_ID
     when {
         m.role == "project" -> ProjectCard(store, m.text, go)
         m.role == "system" -> Text(m.text, color = Sub, fontSize = 13.sp,
             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        m.from == null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        (m.from == null && (editAsNew == null || m.role == "user")) -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             val ctx = LocalContext.current
             val chatBusy = chatId in store.busy
             var askResend by remember { mutableStateOf(false) }
             var showEdit by remember { mutableStateOf(false) }
             var editDraft by remember(m.id, m.text) { mutableStateOf(m.text) }
             // v0.9.0: the user bubble is a filled surface-high shape; bot replies stay unbubbled.
+            if (m.relayedByBix) BixRelayAttribution("Bix", m.authoredByBix)
             Box(
                 modifier = Modifier.widthIn(max = 300.dp)
                     .clip(RoundedCornerShape(20.dp)).background(HiveColors.surfaceHigh)
@@ -741,7 +883,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                 }
             }
             // v0.6.4: Compact user message actions — Edit, Copy, Resend (gated on !chatBusy).
-            if (!chatBusy && canResend) {
+            if (!m.relayedByBix && (!chatBusy || editAsNew != null) && canResend) {
                 Row(
                     Modifier.padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -751,11 +893,12 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                         Text(timeAgo(m.time), color = Sub.copy(alpha = 0.72f), fontSize = 11.sp)
                         Spacer(Modifier.width(4.dp))
                     }
-                    Box(
-                        Modifier.size(28.dp).pressBounce { editDraft = m.text; showEdit = true }
-                            .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
+                    if (editAsNew == null || m.text.isNotBlank()) Box(
+                        Modifier.size(28.dp).pressBounce {
+                            if (editAsNew != null) editAsNew(m.text) else { editDraft = m.text; showEdit = true }
+                        }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
                         contentAlignment = Alignment.Center
-                    ) { Icon(Ic.Edit, "修改消息", tint = Sub, modifier = Modifier.size(13.dp)) }
+                    ) { Icon(Ic.Edit, if (editAsNew != null) "修改后重发" else "修改消息", tint = Sub, modifier = Modifier.size(13.dp)) }
                     if (m.text.isNotBlank()) {
                         Box(
                             Modifier.size(28.dp).pressBounce {
@@ -766,7 +909,7 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                             contentAlignment = Alignment.Center
                         ) { Icon(Ic.Copy, "复制", tint = Sub, modifier = Modifier.size(13.dp)) }
                     }
-                    Box(
+                    if (editAsNew == null) Box(
                         Modifier.size(28.dp).pressBounce { askResend = true }
                             .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
                         contentAlignment = Alignment.Center
@@ -866,13 +1009,16 @@ fun MsgView(store: Store, m: Msg, showName: Boolean, thinking: Boolean, go: (Scr
                 // Assistant replies are Markdown: headings, lists, code, tables all render as such.
                 // vNext: no bubble — plain text laid straight onto the page colour, generous
                 // paragraph spacing (the container padding below is the only chrome).
-                SelectionContainer { MarkdownText(answerText, fontSize = 16.sp, lineHeight = 23.sp) }
+                SelectionContainer {
+                    if (m.handoffResultData) Text(m.text,style = HiveType.body)
+                    else MarkdownText(answerText, fontSize = 16.sp, lineHeight = 23.sp)
+                }
                 if (!thinking) ArtifactPreviewRow(answerText)
             }
             // Action row under the assistant message: only the capabilities that exist today —
             // copy and resend (read-out is a 0.5.10 feature and is NOT shown).
             if (!thinking && answerText.isNotBlank() && chatId.isNotBlank() && canResendChat(chatId)) {
-                AssistantActions(store, chatId, m)
+                AssistantActions(store, chatId, m, editAsNew)
             }
         }
     }
@@ -884,7 +1030,7 @@ private fun canResendChat(chatId: String): Boolean =
 
 /** Copy / regenerate / delete icons + timestamp under an assistant message (v0.6.4 bugfix). */
 @Composable
-private fun AssistantActions(store: Store, chatId: String, m: Msg) {
+private fun AssistantActions(store: Store, chatId: String, m: Msg, editAsNew: ((String) -> Unit)? = null) {
     val ctx = LocalContext.current
     val chatBusy = chatId in store.busy
     var askResend by remember { mutableStateOf(false) }
@@ -905,12 +1051,22 @@ private fun AssistantActions(store: Store, chatId: String, m: Msg) {
             }.harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
             contentAlignment = Alignment.Center
         ) { Icon(Ic.Copy, "复制", tint = Sub, modifier = Modifier.size(15.dp)) }
-        if (!chatBusy) {
+        if (!chatBusy || editAsNew != null) {
             Box(
-                Modifier.size(32.dp).pressBounce { askResend = true }
+                Modifier.size(32.dp).pressBounce {
+                    if (editAsNew != null) {
+                        val list = store.chat(chatId)
+                        val idx = list.indexOfFirst { it.id == m.id }
+                        val human = if (idx > 0) list.subList(0, idx).lastOrNull {
+                            it.role == "user" && it.from == null && it.text.isNotBlank()
+                        } else null
+                        if (human != null && !human.relayedByBix) editAsNew(human.text)
+                        else android.widget.Toast.makeText(ctx, "未找到对应的上一条提问", android.widget.Toast.LENGTH_SHORT).show()
+                    } else askResend = true
+                }
                     .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
                 contentAlignment = Alignment.Center
-            ) { Icon(Ic.Refresh, "重新生成", tint = Sub, modifier = Modifier.size(15.dp)) }
+            ) { Icon(Ic.Refresh, if (editAsNew != null) "把上一条提问放回输入框" else "重新生成", tint = Sub, modifier = Modifier.size(15.dp)) }
             Box(
                 Modifier.size(32.dp).pressBounce { askDelete = true }
                     .harmonyGlass(thickness = ImmersiveThickness.ULTRA_THIN, radius = 999.dp, fallbackBg = PILL),
@@ -951,7 +1107,7 @@ private fun AssistantActions(store: Store, chatId: String, m: Msg) {
                     val list = store.chat(chatId)
                     val idx = list.indexOfFirst { it.id == m.id }
                     val prevUser = if (idx > 0) list.subList(0, idx).lastOrNull { it.from == null } else null
-                    if (prevUser != null) {
+                    if (prevUser != null && !prevUser.relayedByBix) {
                         store.resendFrom(chatId, prevUser.id)
                     } else {
                         android.widget.Toast.makeText(ctx, "未找到对应的上一条提问", android.widget.Toast.LENGTH_SHORT).show()

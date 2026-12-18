@@ -20,7 +20,11 @@ data class Msg(
     val images: List<String> = emptyList(), // attached image file names under files/attachments/
     val time: Long = System.currentTimeMillis(),  // 0 = unknown (messages saved before v0.4.8)
     /** v0.7.0: user feedback on an assistant message: +1 (helpful), -1 (not helpful), 0 (none). */
-    val feedback: Int = 0
+    val feedback: Int = 0,
+    val workModel: String = "",
+    val dialogueRoute: String = "",
+    val relayedByBix: Boolean = false,
+    val authoredByBix: Boolean = false
 )
 
 /** A file/photo the user picked to attach to a chat message (bytes already read from the Uri). */
@@ -66,7 +70,11 @@ data class Bot(
     val handoff: String = "",
     /** Independent of engine and display name. These fields are not AI-settable. */
     val bixRoot: Boolean = false,
-    val bixTouchedAt: Long = 0L
+    val bixTouchedAt: Long = 0L,
+    val bixDialogueProvider: String = "",
+    val bixDialogueModel: String = "",
+    val bixTaskModel: String = "",
+    val bixTaskEffort: String = ""
 ) {
     val isCli: Boolean get() = engine.isNotBlank()
 }

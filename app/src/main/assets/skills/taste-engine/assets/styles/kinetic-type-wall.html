@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRAMMA — 动态字墙样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: kinetic-type-wall — no images at all: the page is a wall of giant letters that lean away from the pointer (magnetic repulsion + stretch), marquee rows that speed up and skew with your scroll velocity, and a live type tester. Black, off-white, one acid-lime. Type IS the illustration. */
+:root{--bk:#0b0b0a;--wh:#f2f1ea;--lime:#d7ff3d;--mut:#8b8a82;--f:"Archivo Black","Archivo",sans-serif;--f2:"Archivo","Noto Sans SC",sans-serif;--ser:"Instrument Serif","Noto Serif SC",serif;--mono:"Space Mono",monospace}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bk);color:var(--wh)}
+body{font:500 16px/1.5 var(--f2);min-height:100svh;overflow-x:hidden}
+::selection{background:var(--lime);color:#000}
+:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+a{color:inherit;text-decoration:none}
+.bar{position:fixed;inset:0 0 auto 0;z-index:10;display:flex;justify-content:space-between;padding:16px clamp(14px,3vw,40px);font:700 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;mix-blend-mode:difference;color:#fff;pointer-events:none}
+.bar a{pointer-events:auto}
+.wall{min-height:100svh;display:grid;align-content:center;padding:70px clamp(10px,2vw,30px) 40px;position:relative;overflow:hidden}
+.line{display:flex;font:400 var(--s,clamp(70px,19vw,330px))/.84 var(--f);letter-spacing:-.04em;text-transform:uppercase;white-space:nowrap;cursor:crosshair}
+.line:nth-child(2){justify-content:flex-end;color:var(--lime);--s:clamp(60px,16.4vw,290px)}
+.ch{display:inline-block;will-change:transform;transform-origin:50% 100%}
+.meta{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:24px;font:700 12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.meta b{color:var(--wh)}
+.rows{border-block:1px solid #2a2a27;overflow:hidden;padding:14px 0}
+.run{display:flex;width:max-content;font:400 clamp(60px,10vw,150px)/1 var(--f);text-transform:uppercase;letter-spacing:-.02em;will-change:transform}
+.run span{padding-right:.4em}.run .o{color:transparent;-webkit-text-stroke:2px var(--wh)}.run .l{color:var(--lime)}.run .s{font:italic 400 1em var(--ser);text-transform:none;letter-spacing:0}
+.tester{padding:clamp(60px,9vw,130px) clamp(14px,3vw,40px);display:grid;gap:22px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.1em}
+.tools button{font:inherit;background:none;color:var(--wh);border:2px solid var(--wh);padding:8px 14px;cursor:pointer;transition:background .15s,color .15s}
+.tools button:hover,.tools button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:#000}
+.tools label{margin-left:auto;display:flex;gap:10px;align-items:center}
+.tools input{accent-color:var(--lime);width:min(200px,40vw)}
+#try{font:400 var(--sz,160px)/.95 var(--f);outline:none;min-height:1.1em;overflow-wrap:anywhere;caret-color:var(--lime)}
+#try:empty::before{content:"Type here";color:#2d2d29}
+.glyphs{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(64px,9vw,120px),1fr));border-top:1px solid #2a2a27;border-left:1px solid #2a2a27}
+.glyphs div{aspect-ratio:1;border-right:1px solid #2a2a27;border-bottom:1px solid #2a2a27;display:grid;place-items:center;font:400 clamp(30px,5vw,64px) var(--f);transition:background .1s,color .1s;cursor:default}
+.glyphs div:hover{background:var(--lime);color:#000;font-family:var(--ser);font-style:italic}
+.cta{padding:clamp(60px,10vw,140px) clamp(14px,3vw,40px);display:flex;justify-content:space-between;align-items:flex-end;gap:30px;flex-wrap:wrap}
+.cta h2{font:400 clamp(44px,9vw,150px)/.9 var(--f);letter-spacing:-.04em;text-transform:uppercase;max-width:8em}
+.cta a{font:700 14px var(--mono);letter-spacing:.14em;text-transform:uppercase;background:var(--lime);color:#000;padding:18px 28px;transition:translate .2s}
+.cta a:hover{translate:0 -6px}
+footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:18px clamp(14px,3vw,40px) 30px;border-top:1px solid #2a2a27;font:700 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
+@media (max-width:860px){
+  .wall{padding-top:76px;display:grid;grid-template-columns:repeat(3,1fr);justify-items:center;align-content:start;min-height:100svh;gap:0}.line,.line:nth-child(2){writing-mode:vertical-rl;text-orientation:upright;--s:min(25.5vw,88px)!important;justify-content:flex-start;letter-spacing:-.1em;line-height:.9;transform-origin:50% 0}.line:nth-child(3){font-size:min(22vw,78px)!important}.meta{grid-column:1/-1;margin-top:18px}
+  .rows{padding:8px 0}.run{font-size:clamp(46px,14vw,90px)}
+  .tools label{margin-left:0;width:100%}#try{font-size:min(var(--sz,160px),24vw)}
+  .meta{flex-direction:column;gap:8px}
+}
+@media (prefers-reduced-motion:reduce){.run{transform:none!important}}
+.line{line-height:.92}.line:nth-child(3){font-size:min(18vw,320px)}
+#try:focus-visible{outline:2px solid var(--lime);outline-offset:7px}.tools button{min-height:44px}
+@media(max-width:860px){.wall{justify-items:stretch;grid-template-columns:1fr;align-content:center;gap:8px;padding:84px 4vw 54px}
+.wall .line,.wall .line:nth-child(2),.wall .line:nth-child(3){writing-mode:horizontal-tb;font-size:17.2vw!important;letter-spacing:-.052em;line-height:1}
+.wall .line:nth-child(2){justify-content:flex-end;font-size:16.1vw!important}.wall .line:first-child{font-size:24vw!important}.meta{gap:10px;letter-spacing:.02em}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<header class="bar" data-qa-ignore><a href="#top">GRAMMA®</a><span>Type foundry · 2027</span><a href="#try">Try →</a></header>
+<section class="wall" id="top" aria-label="GRAMMA">
+  <h1 class="line" data-wall>Set in</h1><div class="line" data-wall aria-hidden="true">motion.</div><div class="line" data-wall aria-hidden="true">Gramma</div>
+  <div class="meta"><span><b>GRAMMA</b> — 一套为屏幕和纸张同时设计的无衬线字体</span><span>移动鼠标 · 字母会躲开你</span></div>
+</section>
+<div class="rows" aria-hidden="true">
+  <div class="run" data-dir="-1"><span>Grotesk</span><span class="o">Grotesk</span><span class="s">with a pulse</span><span class="l">Grotesk</span><span>Grotesk</span><span class="o">Grotesk</span><span class="s">with a pulse</span><span class="l">Grotesk</span></div>
+  <div class="run" data-dir="1"><span class="o">汉字也可以</span><span>HANZI TOO</span><span class="l">汉字也可以</span><span class="o">HANZI TOO</span><span>汉字也可以</span><span class="l">HANZI TOO</span><span class="o">汉字也可以</span><span>HANZI TOO</span></div>
+</div>
+<section class="tester"><div class="tools" role="group" aria-label="字体"><button type="button" data-f="var(--f)" aria-pressed="true">Black</button><button type="button" data-f="'Archivo',sans-serif">Regular</button><button type="button" data-f="var(--ser)">Serif Italic</button><button type="button" data-f="var(--mono)">Mono</button><label>SIZE <input id="sz" type="range" min="40" max="260" value="160" aria-label="字号"></label></div>
+  <div id="try" contenteditable="true" spellcheck="false" role="textbox" aria-label="输入试试">Quick wit, loud shapes.</div></section>
+<div class="glyphs" id="gl" aria-hidden="true"></div>
+<section class="cta"><h2>Get the<br>trial set</h2><a href="#top">Download 14-day trial ↓</a></section>
+<footer><span>GRAMMA Type Foundry</span><span>OFL-style trial licence · 2027</span></footer>
+<script>
+(()=>{'use strict';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches,fine=matchMedia('(pointer:fine)').matches;
+/* split every wall line into letters */
+const chars=[];document.querySelectorAll('[data-wall]').forEach(l=>{const t=l.textContent;l.textContent='';[...t].forEach(c=>{const s=document.createElement('span');s.className='ch';s.textContent=c===' '?' ':c;l.appendChild(s);chars.push({el:s,x:0,y:0,sx:1,sy:1,r:0})})});
+let px=-999,py=-999,raf=0;
+function magnet(){let busy=false;for(const c of chars){const b=c.el.getBoundingClientRect(),cx=b.left+b.width/2-c.x,cy=b.top+b.height/2-c.y,dx=cx-px,dy=cy-py,d=Math.hypot(dx,dy),R=Math.max(220,innerWidth*.2),f=Math.max(0,1-d/R);
+    const tx=d?dx/d*f*b.width*.55:0,ty=d?dy/d*f*b.width*.3:0,tsy=1+f*.55,tsx=1-f*.12,tr=(dx/R)*f*10;
+    c.x+=(tx-c.x)*.16;c.y+=(ty-c.y)*.16;c.sy+=(tsy-c.sy)*.16;c.sx+=(tsx-c.sx)*.16;c.r+=(tr-c.r)*.16;
+    c.el.style.transform=`translate3d(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px,0) rotate(${c.r.toFixed(2)}deg) scale(${c.sx.toFixed(3)},${c.sy.toFixed(3)})`;if(Math.abs(c.x-tx)+Math.abs(c.sy-tsy)>.01)busy=true}
+  raf=busy?requestAnimationFrame(magnet):0}
+const kick=()=>{if(!raf)raf=requestAnimationFrame(magnet)};
+if(!RM){addEventListener('pointermove',e=>{px=e.clientX;py=e.clientY;kick()});addEventListener('pointerleave',()=>{px=py=-999;kick()});
+  if(!fine){let t=0;setInterval(()=>{t+=.7;px=innerWidth*(.5+.4*Math.sin(t));py=innerHeight*(.4+.2*Math.cos(t*1.3));kick()},60)}}
+/* marquee rows driven by scroll velocity */
+const runs=[...document.querySelectorAll('.run')];let off=[0,0],lastY=scrollY,vel=0;
+function tick(){const y=scrollY;vel+=(y-lastY-vel)*.15;lastY=y;runs.forEach((r,i)=>{const dir=+r.dataset.dir,w=r.scrollWidth/2;off[i]=(off[i]+dir*(.8+Math.abs(vel)*.9))%w;r.style.transform=`translate3d(${(dir<0?-1:-1)*((off[i]%w+w)%w)}px,0,0) skewX(${(-vel*.6).toFixed(2)}deg)`});requestAnimationFrame(tick)}
+if(!RM)tick();
+/* live type tester */
+const tr=document.getElementById('try'),sz=document.getElementById('sz');
+document.querySelectorAll('.tools button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tools button').forEach(x=>x.setAttribute('aria-pressed',x===b));tr.style.fontFamily=b.dataset.f;tr.style.fontStyle=/ser/.test(b.dataset.f)?'italic':'normal'}));
+sz.addEventListener('input',()=>tr.style.setProperty('--sz',sz.value+'px'));
+document.getElementById('gl').innerHTML=[...'AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZz0123456789&?!@#$%*+=§¶'].map(c=>`<div>${c}</div>`).join('');
+})();
+</script>
+</body>
+</html>

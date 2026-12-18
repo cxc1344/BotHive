@@ -23,39 +23,72 @@ class BixTest {
                 .put("version", "v1.2.3").put("loggedIn", it == signedIn)
         }))
 
-    @Test fun readinessRequiresThreeRunnableVersionsAndFreshAuth() {
-        assertTrue(BixCheck.read(answer()).ready)
+    @Test fun readinessUsesOnlyTheSelectedRunnableAndAuthorizedEngine() {
+        assertTrue(BixCheck.read(answer()).usable("antigravity"))
         assertFalse(BixCheck.read(answer()).authorized("codex"))
-        assertTrue(BixCheck.read(answer(signedIn = "claude")).authorized("claude"))
-        assertFalse(BixCheck.read(answer(missing = "antigravity", signedIn = "claude")).authorized("claude"))
-        assertFalse(BixCheck.read(answer(broken = "codex", signedIn = "codex")).ready)
+        assertTrue(BixCheck.read(answer(missing = "antigravity", signedIn = "claude")).authorized("claude"))
+        val selected = BixCheck.read(answer(listOf("codex"), signedIn = "codex"), "codex")
+        assertTrue(selected.authorized("codex"))
+        assertFalse(selected.usable("claude"))
+        assertFalse(BixCheck.read(answer(broken = "codex", signedIn = "codex")).authorized("codex"))
         assertThrows(IllegalStateException::class.java) { BixCheck.read(answer(ids.drop(1))) }
         assertThrows(IllegalStateException::class.java) { BixCheck.read(answer(ids + "codex")) }
+        assertThrows(IllegalStateException::class.java) { BixCheck.read(answer(listOf("claude")), "codex") }
         assertThrows(IllegalStateException::class.java) { BixCheck.read(answer().put("platform", "android")) }
         assertThrows(IllegalStateException::class.java) { BixCheck.read(answer().put("node", "v16.1.0")) }
         val invalid = answer()
         invalid.getJSONArray("tools").getJSONObject(1).put("version", "not found")
-        assertFalse(BixCheck.read(invalid).ready)
+        assertFalse(BixCheck.read(invalid).usable("claude"))
     }
 
     private class Fake(private vararg val replies: JSONObject) : BixBackend {
         val order = mutableListOf<String>()
         var next = 0
         override suspend fun ensure() { order += "ensure" }
-        override suspend fun check(): BixCheck { order += "check"; return BixCheck.read(replies[next++]) }
-        override suspend fun install(id: String) { order += id }
+        override suspend fun check(id: String): BixCheck { order += "check:$id"; return BixCheck.read(replies[next++], id) }
+        override suspend fun install(id: String) { order += "install:$id" }
     }
 
-    @Test fun stagedInstallChecksTwiceAndOnlyRepairsKnownBinariesOnConsent() = runBlocking {
-        val f = Fake(answer(missing = "codex"), answer())
-        assertTrue(prepareBix(f, false) { _, _ -> }.ready)
-        assertEquals(listOf("ensure", "check", "codex", "check"), f.order)
-        val g = Fake(answer(broken = "claude"), answer(broken = "claude"))
-        assertTrue(runCatching { prepareBix(g, false) { _, _ -> } }.isFailure)
-        assertEquals(listOf("ensure", "check", "check"), g.order)
-        val repair = Fake(answer(broken = "claude"), answer())
-        assertTrue(prepareBix(repair, true) { _, _ -> }.ready)
-        assertEquals(listOf("ensure", "check", "claude", "check"), repair.order)
+    @Test fun stagedInstallChecksOnlySelectedToolAndDoesNotRepairWithoutConsent() = runBlocking {
+        val c = listOf("codex")
+        val f = Fake(answer(c, missing = "codex"), answer(c))
+        assertTrue(prepareBix(f, "codex", true, false) { _, _ -> }.usable("codex"))
+        assertEquals(listOf("ensure", "check:codex", "install:codex", "check:codex"), f.order)
+        val chosen = Fake(answer(c, signedIn = "codex"))
+        assertTrue(prepareBix(chosen, "codex", false, false) { _, _ -> }.authorized("codex"))
+        assertEquals(listOf("ensure", "check:codex"), chosen.order)
+        val cl = listOf("claude")
+        val g = Fake(answer(cl, broken = "claude"))
+        assertTrue(runCatching { prepareBix(g, "claude", true, false) { _, _ -> } }.isFailure)
+        assertEquals(listOf("ensure", "check:claude"), g.order)
+        val repair = Fake(answer(cl, broken = "claude"), answer(cl))
+        assertTrue(prepareBix(repair, "claude", true, true) { _, _ -> }.usable("claude"))
+        assertEquals(listOf("ensure", "check:claude", "install:claude", "check:claude"), repair.order)
+    }
+
+    @Test fun keyConfigRequiresSafeEndpointModelAndKeyWithoutClaimingRemoteAuth() {
+        val api = kid.copy(baseUrl = "https://api.example.invalid/v1", apiKey = "test-key", model = "one")
+        assertNull(BixKeyConfig.error(api))
+        assertNotNull(BixKeyConfig.error(api.copy(apiKey = "")))
+        assertNotNull(BixKeyConfig.error(api.copy(model = "")))
+        assertNotNull(BixKeyConfig.error(api.copy(baseUrl = "http://api.example.invalid/v1")))
+        assertNotNull(BixKeyConfig.error(api.copy(baseUrl = "https://leak:token@api.example.invalid/v1")))
+        assertNotNull(BixKeyConfig.error(api.copy(baseUrl = "https://api.example.invalid/v1?key=test")))
+        assertNull(BixKeyConfig.error(api.copy(baseUrl = "http://127.0.0.1:1234/v1", allowInsecureHttp = true)))
+    }
+
+    @Test fun deviceAgentCliUsesOwnLocalWorkspaceEvenWithOldCloudFields() {
+        val device = EngineSwitch.deviceDraft().copy(computer = "cloud", cloudMachineId = "m_abc12345")
+        val agent = EngineSwitch.toCli(device, "codex", "")
+        assertEquals(AGENT_ID, agent.id)
+        assertEquals("local", agent.computer)
+        assertEquals("", agent.cloudMachineId)
+        assertEquals("local", CliAgents.computerJson(device).getString("kind"))
+        assertEquals("/bots/agent", CliAgents.cwdFor(agent))
+        assertNotEquals(CliAgents.cwdFor(kid), CliAgents.cwdFor(agent))
+        val good = JSONObject().put("id","codex").put("installed",true).put("runnable",true).put("authVerified",true)
+        assertNull(EngineSwitch.cliReadiness("codex", listOf(good)))
+        assertNotNull(EngineSwitch.cliReadiness("codex", listOf(good.put("authVerified",false).put("loggedIn",true))))
     }
 
     @Test fun browserTargetsRequireOfficialHttpsWithNoUserInfoOrAlternatePort() {

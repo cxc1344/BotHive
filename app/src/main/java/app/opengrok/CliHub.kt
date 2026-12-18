@@ -12,9 +12,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
+import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -28,6 +33,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * v0.9.2「CLI 舱」: the shared CLI runtime.
@@ -54,12 +61,17 @@ internal object CliHub {
     /** Last /v1/backends answer, cached so the Agent tool list can be built without a network call. */
     val backends = mutableStateOf<List<JSONObject>>(emptyList())
 
-    @Volatile private var port = 0
-    @Volatile private var token = ""
+    private data class Endpoint(val process: Process, val port: Int, val token: String)
+    private val processLock = Any()
+    @Volatile private var endpoint: Endpoint? = null
     @Volatile private var process: Process? = null
     private val startLock = Mutex()
 
     private val http get() = BridgeHealth.client
+    // GETs can long-poll. Don't queue a new chat behind a discarded screen's call.
+    private val pollHttp by lazy {
+        http.newBuilder().dispatcher(Dispatcher().apply { maxRequestsPerHost = 32 }).build()
+    }
     @Volatile private var retryAfterNanos = 0L
 
     private val JSON_MT = "application/json".toMediaType()
@@ -69,7 +81,7 @@ internal object CliHub {
     /** Every Bot's workspace, bound into the hub at /bots so a sub-agent can work in its caller's folder. */
     private fun botsDir(ctx: Context) = File(ctx.applicationContext.filesDir, "sandbox")
 
-    val isReady: Boolean get() = phase.value == "ready" && process?.isAlive == true
+    val isReady: Boolean get() = phase.value == "ready" && endpoint?.process?.isAlive == true
 
     private fun note(line: String) {
         Log.i(TAG, line)
@@ -134,27 +146,22 @@ internal object CliHub {
             val out = LinuxRuntime.exec(ctx, BOT_ID, rootfs, ws, "echo CLI_HUB_OK; node --version 2>/dev/null; cat /root/.opengrok-provision-note 2>/dev/null", 120)
             note(out.lines().take(4).joinToString(" | "))
         }
-        // Kill-switch: a configured proxy that does not answer keeps the whole CLI runtime offline.
-        CliPrefs.proxy(ctx).takeIf { it.isNotBlank() }?.let { px ->
-            val err = CliNet.reachError(px)
-            if (err != null) throw IOException("$err。已按设置保持离线，不会绕过代理直连")
-        }
         val nodeRel = ensureNode(ctx, rootfs)
         setPhase("starting", "启动 CLI 桥")
         val bridgeDir = File(rootfs, "root/.bothive-cli").apply { mkdirs() }
-        for (f in listOf("cli-bridge.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
+        for (f in listOf("cli-bridge.js", "bothive-http.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
             ctx.assets.open("cli/$f").use { input -> File(bridgeDir, f).outputStream().use { input.copyTo(it) } }
         }
         val tok = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val binds = listOf(botsDir(ctx).absolutePath to "/bots")
         val proc = LinuxRuntime.spawnLong(
             ctx, BOT_ID, rootfs, ws,
-            "exec $nodeRel /root/.bothive-cli/cli-bridge.js",
+            CliNet.bridgeCommand(nodeRel),
             binds,
-            mapOf("BRIDGE_PORT" to "0", "BRIDGE_TOKEN" to tok, "BRIDGE_MAX_AGENTS" to "4") + CliNet.proxyEnv(CliPrefs.proxy(ctx), CliPrefs.noProxy(ctx))
+            mapOf("BRIDGE_PORT" to "0", "BRIDGE_TOKEN" to tok, "BRIDGE_MAX_AGENTS" to "4",
+                "BRIDGE_DEVICE_WORKSPACE" to CliAgents.DEVICE_WORKSPACE) + CliNet.launchEnv()
         )
-        process = proc
-        token = tok
+        synchronized(processLock) { process = proc }
         val ready = java.util.concurrent.CompletableFuture<Int>()
         Thread {
             try {
@@ -168,12 +175,13 @@ internal object CliHub {
             }
             val code = runCatching { proc.waitFor() }.getOrDefault(-1)
             ready.complete(-1)
-            if (process === proc) {
-                note("CLI 桥已退出（exit $code）")
-                process = null
-                port = 0
-                token = ""
-                if (phase.value == "ready") setPhase("stopped", "CLI 桥已退出，下次使用时会自动重启")
+            synchronized(processLock) {
+                if (process === proc) {
+                    note("CLI 桥已退出（exit $code）")
+                    process = null
+                    endpoint = null
+                    if (phase.value == "ready") setPhase("stopped", "CLI 桥已退出，下次使用时会自动重启")
+                }
             }
         }.apply { isDaemon = true; name = "cli-bridge-out"; start() }
         val p = try { ready.get(60, TimeUnit.SECONDS) } catch (_: Exception) { -1 }
@@ -181,8 +189,11 @@ internal object CliHub {
             stopProcess()
             throw IOException("CLI 桥没有启动（60 秒内没有就绪）。最近输出：" + synchronized(log) { log.takeLast(3).joinToString(" | ") })
         }
-        port = p
-        setPhase("starting", "正在核对本机连接")
+        synchronized(processLock) {
+            check(process === proc && proc.isAlive) { "CLI 桥在就绪前退出" }
+            endpoint = Endpoint(proc, p, tok)
+            setPhase("starting", "正在核对本机连接")
+        }
         BridgeHealth.await(p, { process === proc && proc.isAlive }, { BridgeHealth.probe(p, tok) })
         // Re-apply the authoritative app archive before exposing existing sessions to the UI.
         val hidden = (ctx.applicationContext as? OgApp)?.store?.releasedBots?.map { it.bot.id }.orEmpty()
@@ -192,16 +203,26 @@ internal object CliHub {
             }
         }
         check(process === proc && proc.isAlive) { "CLI 桥在初始化时退出" }
+        pushNet(ctx, required = true)
+        check(process === proc && proc.isAlive) { "CLI 桥在初始化时退出" }
         note("CLI 桥就绪，端口 $p")
-        setPhase("ready", "")
         pushSecrets(ctx)
-        pushNet(ctx)
+        synchronized(processLock) {
+            check(process === proc && proc.isAlive) { "CLI 桥在初始化时退出" }
+            setPhase("ready", "")
+        }
         startHiveLoop(ctx, proc)
     }
 
     /** Per-engine / per-agent proxy overrides (the global proxy came in with the bridge's env). */
-    private fun pushNet(ctx: Context) {
-        runCatching { post("/v1/net", CliPrefs.netPayload(ctx)) }.onFailure { note("代理设置没有同步到 CLI 桥：${it.message}") }
+    private fun pushNet(ctx: Context, required: Boolean = false) {
+        val result = runCatching { check(post("/v1/net", CliPrefs.netPayload(ctx), 8).optBoolean("ok")) }
+        if (required) check(result.isSuccess) { "代理设置没有同步，未开放外联。请重试" }
+        else if (result.isFailure) {
+            // Do not keep using stale routes after the UI saves a more restrictive setting.
+            stop()
+            note("代理设置未同步，已关闭运行桥。下次使用会按新设置启动")
+        }
     }
 
     /** Called after the user changes a proxy override: the next engine process uses it. */
@@ -241,35 +262,37 @@ internal object CliHub {
 
     private suspend fun answerHive(app: Context, c: JSONObject) {
         val id = c.optString("id")
-        val (text, isError) = try {
+        val response = try {
             val store = (app as? OgApp)?.let { runCatching { it.store }.getOrNull() } ?: throw IOException("BotHive 还没准备好")
             val botId = c.optString("botId")
-            val caller = withContext(Dispatchers.Main) { store.anyBot(botId) } ?: throw IOException("找不到发起调用的 Agent")
-            if (!CliAgents.usesHive(caller)) throw IOException("只有主智能体可以管理其他 Agent")
             val tool = c.optString("tool")
-            val args = c.optJSONObject("args") ?: JSONObject()
-            Agent.runHiveTool(store, caller, tool, args.toString(), AGENT_ID) to false
+            if (c.optString("hiveScope") == "bix-profile" && tool == "bix_create_profile") {
+                throw IOException("旧式阻塞提案已停用。请在当前对话的批准卡中继续。")
+            } else {
+                val caller = withContext(Dispatchers.Main) { store.anyBot(botId) } ?: throw IOException("找不到发起调用的 Agent")
+                if (!CliAgents.usesHive(caller) || tool !in Agent.HIVE_TOOLS) throw IOException("此工具不是这个助手的可用操作")
+                val args = c.optJSONObject("args") ?: JSONObject()
+                JSONObject().put("text", Agent.runHiveTool(store, caller, tool, args.toString(), AGENT_ID)).put("isError", false)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            (e.message ?: "出错") to true
+            JSONObject().put("ok", false).put("text", e.message ?: "未完成操作").put("isError", true)
         }
-        runCatching { post("/v1/hive/$id/result", JSONObject().put("text", text).put("isError", isError)) }
+        runCatching { post("/v1/hive/$id/result", response) }
     }
 
-    private fun stopProcess() {
-        port = 0
-        token = ""
-        val p = process ?: return
-        process = null
+    private fun stopProcess(resetPhase: Boolean = false) {
+        val p = synchronized(processLock) {
+            if (resetPhase) setPhase("stopped", "")
+            endpoint = null
+            process.also { process = null }
+        } ?: return
         runCatching { p.destroy() }
         runCatching { if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() }
     }
 
-    fun stop() {
-        stopProcess()
-        setPhase("stopped", "")
-    }
+    fun stop() = stopProcess(resetPhase = true)
 
 
     /**
@@ -416,32 +439,48 @@ internal object CliHub {
 
     // ---------------------------------------------------------------------------------- HTTP client
 
-    private fun call(req: Request.Builder, timeoutSec: Long = 0): JSONObject {
-        val bearer = token
-        val target = req.build().url
-        if (port <= 0 || bearer.isBlank() || target.host != "127.0.0.1" ||
-            target.port != port || target.scheme != "http" || process?.isAlive != true) throw IOException("CLI 桥未启动")
-        val client = if (timeoutSec > 0) http.newBuilder().readTimeout(timeoutSec, TimeUnit.SECONDS).callTimeout(timeoutSec + 10, TimeUnit.SECONDS).build() else http
-        client.newCall(req.header("Authorization", "Bearer $bearer").build()).execute().use { r ->
-            val body = r.body?.string().orEmpty()
-            val j = try { JSONObject(body) } catch (_: Exception) { JSONObject().put("error", body.take(200)) }
-            if (r.code == 404) throw java.io.FileNotFoundException("会话或任务不存在")
-            if (!r.isSuccessful) throw IOException(j.optString("error").ifBlank { "HTTP ${r.code}" })
-            return j
-        }
+    private fun bridgeCall(path: String, timeoutSec: Long, polling: Boolean = false, method: Request.Builder.() -> Unit): Call {
+        val link = endpoint?.takeIf { it.process.isAlive } ?: throw IOException("CLI 桥未启动")
+        val req = Request.Builder().url("http://127.0.0.1:${link.port}$path").apply(method).build()
+        if (!path.startsWith("/") || req.url.host != "127.0.0.1" || req.url.port != link.port ||
+            req.url.scheme != "http") throw IOException("CLI 桥请求地址无效")
+        val base = if (polling) pollHttp else http
+        val client = if (timeoutSec > 0) base.newBuilder().readTimeout(timeoutSec, TimeUnit.SECONDS)
+            .callTimeout(timeoutSec + 10, TimeUnit.SECONDS).build() else base
+        return client.newCall(req.newBuilder().header("Authorization", "Bearer ${link.token}").build())
     }
 
-    fun get(path: String, timeoutSec: Long = 0): JSONObject = call(Request.Builder().url("http://127.0.0.1:$port$path").get(), timeoutSec)
+    private fun readReply(response: Response): JSONObject = response.use { r ->
+        val body = r.body?.string().orEmpty()
+        val j = runCatching { JSONObject(body) }.getOrNull()
+        if (r.code == 404) throw java.io.FileNotFoundException("会话或任务不存在")
+        if (!r.isSuccessful) throw CliBridgeRejected(r.code, j?.optString("error").orEmpty().ifBlank { "HTTP ${r.code}" })
+        j ?: throw IOException("CLI 桥响应无效")
+    }
+
+    fun get(path: String, timeoutSec: Long = 0): JSONObject =
+        readReply(bridgeCall(path, timeoutSec) { get() }.execute())
 
     fun post(path: String, body: JSONObject = JSONObject(), timeoutSec: Long = 0): JSONObject =
-        call(Request.Builder().url("http://127.0.0.1:$port$path").post(body.toString().toRequestBody(JSON_MT)), timeoutSec)
+        readReply(bridgeCall(path, timeoutSec) { post(body.toString().toRequestBody(JSON_MT)) }.execute())
 
-    fun delete(path: String): JSONObject = call(Request.Builder().url("http://127.0.0.1:$port$path").delete())
+    fun delete(path: String): JSONObject = readReply(bridgeCall(path, 0) { delete() }.execute())
 
-    /** Suspending wrappers that start the runtime when needed. */
+    /** A screen disappearing cancels just this long poll, not the bridge, engine or login. */
     suspend fun aget(ctx: Context, path: String, timeoutSec: Long = 0): JSONObject {
         if (!ensure(ctx)) throw IOException(phaseText.value.ifBlank { "CLI 运行环境没有启动" })
-        return withContext(Dispatchers.IO) { get(path, timeoutSec) }
+        return suspendCancellableCoroutine { cont ->
+            val call = bridgeCall(path, timeoutSec, polling = true) { get() }
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resumeWithException(e) }
+                override fun onResponse(call: Call, response: Response) {
+                    if (!cont.isActive) { response.close(); return }
+                    val result = runCatching { readReply(response) }
+                    cont.resumeWith(result)
+                }
+            })
+        }
     }
 
     suspend fun apost(ctx: Context, path: String, body: JSONObject = JSONObject(), timeoutSec: Long = 0): JSONObject {

@@ -26,8 +26,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
+const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.1';
+const BRIDGE_VERSION = '0.9.2-hotfix.11';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -36,6 +37,7 @@ const CACHE_DIR = path.join(DATA, 'cache');
 const PORT = parseInt(process.env.BRIDGE_PORT || '0', 10);
 const TOKEN = process.env.BRIDGE_TOKEN || '';
 const MAX_LIVE = parseInt(process.env.BRIDGE_MAX_AGENTS || '4', 10);
+const DEVICE_WORKSPACE = process.env.BRIDGE_DEVICE_WORKSPACE || '';
 const IDLE_REAP_MS = parseInt(process.env.BRIDGE_IDLE_MS || String(30 * 60 * 1000), 10);
 const LOG_KEEP = 1500;          // settled events kept per session in memory
 const DISK_KEEP = 400;          // settled events written to disk per session
@@ -47,6 +49,8 @@ for (const d of [DATA, BIN, SESS_DIR, CACHE_DIR]) fs.mkdirSync(d, { recursive: t
 
 const now = () => Date.now();
 const rid = (p) => p + '_' + crypto.randomBytes(6).toString('hex');
+let bridgeStopping = false;
+const BRIDGE_INSTANCE = rid('bridge'); // Not a credential; it identifies the lifetime of the replay and receipt cache.
 function log(...a) {
   const line = new Date().toISOString() + ' ' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
   try { fs.appendFileSync(path.join(DATA, 'bridge.log'), redact(line) + '\n'); } catch (_) {}
@@ -56,7 +60,7 @@ const secretValues = new Set();
 function redact(s) {
   let out = String(s);
   for (const v of secretValues) if (v && v.length >= 6) out = out.split(v).join('[secret]');
-  return out;
+  return out.replace(/((?:https?|socks5h?):\/\/)[^/?#@\s]+@/gi, '$1[hidden]@');
 }
 function readJson(file, dflt) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return dflt; } }
 function writeJson(file, obj) {
@@ -91,17 +95,17 @@ function engineHome(engine) {
   return h;
 }
 /**
- * Network settings. The global proxy is handed in by the app at bridge start (BOTHIVE_PROXY / NO_PROXY);
- * the app may then push per-engine and per-agent overrides (POST /v1/net). Each override is
+ * Network settings arrive over authenticated loopback after the app confirms the process.
+ * The production launcher keeps the network gate closed until POST /v1/net. Each override is
  * { mode: 'inherit' | 'none' | 'custom', url }. Precedence: agent > engine > global. Mirrors
  * CliNet.resolve in the app (keep both in sync; both are unit-tested).
  */
-const PROXY_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'all_proxy', 'no_proxy'];
-const netCfg = { global: { url: process.env.BOTHIVE_PROXY || '', noProxy: process.env.NO_PROXY || 'localhost,127.0.0.1,::1' }, engines: {}, agents: {} };
+const netCfg = { global: { url: process.env.BOTHIVE_PROXY || '', noProxy: process.env.BOTHIVE_NO_PROXY || LOOPBACK.join(',') }, engines: {}, agents: {} };
+let netReady = process.env.BOTHIVE_NET_PENDING !== '1';
 function overrideOf(o) {
   if (!o || typeof o !== 'object') return null;
   if (o.mode === 'none') return { mode: 'none', url: '' };
-  if (o.mode === 'custom' && String(o.url || '').trim()) return { mode: 'custom', url: String(o.url).trim() };
+  if (o.mode === 'custom') return { mode: 'custom', url: String(o.url || '').trim() };
   return null;
 }
 /** Effective proxy of one engine process: { url ('' = direct), noProxy, source: agent | engine | global }. */
@@ -109,25 +113,31 @@ function resolveProxy(cfg, engine, botId) {
   const a = botId ? overrideOf((cfg.agents || {})[botId]) : null;
   const e = overrideOf((cfg.engines || {})[engine]);
   const o = a || e;
-  return { url: o ? o.url : String((cfg.global || {}).url || ''), noProxy: String((cfg.global || {}).noProxy || '') || 'localhost,127.0.0.1,::1', source: a ? 'agent' : e ? 'engine' : 'global' };
+  return { url: o ? o.url : String((cfg.global || {}).url || ''), noProxy: String((cfg.global || {}).noProxy || '') || LOOPBACK.join(','), invalid: o?.mode === 'custom' && !o.url, source: a ? 'agent' : e ? 'engine' : 'global' };
 }
 function proxyEnvFor(engine, botId) {
-  const p = resolveProxy(netCfg, engine, botId);
-  if (!p.url) return {};
-  const out = {};
-  for (const k of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy', 'all_proxy']) out[k] = p.url;
-  out.NO_PROXY = p.noProxy; out.no_proxy = p.noProxy;
-  return out;
+  const p = effectiveRoute(engine, botId);
+  const env = transport(p.url, p.noProxy, true);
+  if (p.url) env.NODE_USE_ENV_PROXY = '1';
+  return env;
 }
-function proxyUrl(engine, botId) { return resolveProxy(netCfg, engine, botId).url; }
-const maskProxy = (u) => String(u || '').replace(/\/\/[^@/]*@/, '//***@');
-/** Kill-switch: with a proxy configured but unreachable, no engine starts (no silent direct fallback). */
+function effectiveRoute(engine, botId) {
+  if (!netReady) throw new Error('正在接收网络配置，外部连接尚未开放');
+  const result = resolveProxy(netCfg, engine, botId);
+  if (result.invalid) throw new Error(ADDRESS_HINT);
+  return result;
+}
+function routeKey(engine, botId) {
+  const p = resolveProxy(netCfg, engine, botId);
+  return JSON.stringify([p.url, p.noProxy, p.invalid]);
+}
+/** Kill-switch: with a proxy configured but unusable, no engine starts (no direct fallback). */
 function proxyReachable(timeoutMs = 4000, url) {
-  const u = url === undefined ? proxyUrl() : url;
-  if (!u) return Promise.resolve({ ok: true, configured: false });
-  let host;
-  let port;
-  try { const x = new URL(u); host = x.hostname; port = parseInt(x.port || (x.protocol.startsWith('socks') ? '1080' : x.protocol === 'https:' ? '443' : '80'), 10); } catch (_) { return Promise.resolve({ ok: false, configured: true, error: '代理地址无效' }); }
+  let proxy;
+  try { proxy = parseProxy(url); }
+  catch (e) { return Promise.resolve({ ok: false, configured: true, error: e.message }); }
+  if (!proxy) return Promise.resolve({ ok: true, configured: false });
+  const { host, port } = proxy;
   return new Promise((resolve) => {
     const sock = require('net').connect({ host, port });
     const t = setTimeout(() => { sock.destroy(); resolve({ ok: false, configured: true, error: `连不上代理 ${host}:${port}` }); }, timeoutMs);
@@ -136,10 +146,10 @@ function proxyReachable(timeoutMs = 4000, url) {
   });
 }
 async function requireNetwork(engine, botId) {
-  const r = await proxyReachable(4000, proxyUrl(engine, botId));
+  const r = await proxyReachable(4000, effectiveRoute(engine, botId).url);
   if (!r.ok) throw new Error(r.error + '。已按设置保持离线（不会绕过代理直连）');
 }
-function agentEnv(engine, extra, botId) {
+function agentEnv(engine, extra, botId, pendingRoute = null) {
   const env = {
     HOME: engineHome(engine), USER: 'root', LANG: 'C.UTF-8', TERM: 'dumb', NO_COLOR: '1', TMPDIR: '/tmp',
     PATH: agentPath(),
@@ -153,7 +163,13 @@ function agentEnv(engine, extra, botId) {
   // No D-Bus in PRoot: without a session bus the keyring calls fail fast and CLIs that support it
   // fall back to their file credential store (see report: agy keyring).
   delete env.DBUS_SESSION_BUS_ADDRESS;
-  Object.assign(env, proxyEnvFor(engine, botId), injectedEnv[engine] || {}, extra || {});
+  Object.assign(env, injectedEnv[engine] || {}, extra || {});
+  // The route selected in Network owns transport. Do not let a custom env bypass the app policy.
+  for (const k of PROXY_KEYS) delete env[k];
+  if (pendingRoute) {
+    Object.assign(env, transport(pendingRoute.url, pendingRoute.noProxy, true));
+    if (pendingRoute.url) env.NODE_USE_ENV_PROXY = '1';
+  } else Object.assign(env, proxyEnvFor(engine, botId));
   return env;
 }
 function runCapture(cmd, args, opts = {}) {
@@ -314,7 +330,7 @@ function claudeBin() { return which(path.join(BIN, 'claude')) || which('claude')
 
 const jobs = new Map();
 function newJob(engine) {
-  const j = { id: rid('job'), engine, status: 'running', lines: [], startedAt: now(), endedAt: 0, proc: null, cancelled: false };
+  const j = { id: rid('job'), engine, route: effectiveRoute(engine), routeKey: routeKey(engine), status: 'running', lines: [], startedAt: now(), endedAt: 0, proc: null, cancelled: false };
   jobs.set(j.id, j);
   return j;
 }
@@ -322,13 +338,28 @@ function jobLog(j, line) {
   j.lines.push({ n: j.lines.length + 1, t: now(), text: redact(String(line)).slice(0, 600) });
   if (j.lines.length > 800) j.lines.splice(0, j.lines.length - 800);
 }
-async function fetchOk(url, opts = {}) {
-  const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION, ...(opts.headers || {}) }, signal: AbortSignal.timeout(opts.timeoutMs || 60000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
-  return r;
+async function fetchJson(url, opts = {}) {
+  if (opts.job?.cancelled) throw new Error('已取消');
+  const timeout = AbortSignal.timeout(opts.timeoutMs || 60000);
+  const ac = opts.job ? new AbortController() : null;
+  if (ac) opts.job.download = ac;
+  let r;
+  try {
+    r = await fetchRouted(url, {
+      headers: { 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION, ...(opts.headers || {}) },
+      signal: ac ? AbortSignal.any([timeout, ac.signal]) : timeout,
+      exactUrl: opts.exactUrl === true,
+    }, opts.route || effectiveRoute(opts.engine));
+    if (opts.exactUrl && r.url !== new URL(url).href) throw new Error('拒绝 npm 元数据重定向');
+    if (!r.ok) throw Object.assign(new Error('服务返回 HTTP ' + r.status), { httpStatus: r.status });
+    return await r.json();
+  } finally {
+    r?.dispose();
+    if (opts.job && opts.job.download === ac) opts.job.download = null;
+  }
 }
 /** Streams a download to disk with progress lines and an optional digest check (sha256 / sha512). */
-async function download(j, url, file, digest) {
+async function download(j, url, file, digest, exactUrl = false) {
   if (j.cancelled) throw new Error('已取消');
   const link = new URL(url);
   if (link.protocol !== 'https:' || link.username || link.password) throw new Error('只接受 HTTPS 发布包');
@@ -339,9 +370,11 @@ async function download(j, url, file, digest) {
   const hash = digest ? crypto.createHash(digest.algo) : null;
   let got = 0, total = 0;
   let lastPct = -1;
+  let r;
   try {
-    const r = await fetch(url, { redirect: 'follow', signal: controller.signal,
-      headers: { 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION } });
+    r = await fetchRouted(url, { signal: controller.signal, exactUrl,
+      headers: { 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION } }, j.route);
+    if (exactUrl && r.url !== link.href) throw new Error('拒绝 npm 发布包重定向');
     if (!r.ok || !r.body || !r.url.startsWith('https://')) throw new Error('下载失败 HTTP ' + r.status);
     total = parseInt(r.headers.get('content-length') || '0', 10);
     const out = await fs.promises.open(file, 'wx', 0o600);
@@ -353,11 +386,12 @@ async function download(j, url, file, digest) {
         if (hash) hash.update(value);
         await out.writeFile(value);
         const pct = total ? Math.floor((got * 100) / total) : -1;
-        if (pct >= 0 && pct >= lastPct + 5) { lastPct = pct; jobLog(j, `下载中 @{pct}% (@{(got / 1048576).toFixed(1)} MB)`); }
+        if (pct >= 0 && pct >= lastPct + 5) { lastPct = pct; jobLog(j, "下载中 " + pct + "% (" + (got / 1048576).toFixed(1) + " MB)"); }
       }
     } finally { await out.close(); }
     if (j.cancelled) throw new Error('已取消');
   } finally {
+    r?.dispose();
     controller.abort();
     clearTimeout(timeout);
     j.download = null;
@@ -377,12 +411,13 @@ function runJobCmd(j, cmd, args, opts = {}) {
     if (j.cancelled) { resolve(-1); return; }
     jobLog(j, '$ ' + [cmd, ...args].join(' '));
     // Installer scripts need transport settings, not an existing CLI credential or API key.
-    const env = { ...(opts.env || agentEnv(j.engine)) };
-    for (const key of Object.keys(injectedEnv[j.engine] || {})) delete env[key];
+    const env = { ...(opts.env || agentEnv(j.engine, null, '', j.route)) };
+    if (!opts.isolatedStage) for (const key of Object.keys(injectedEnv[j.engine] || {})) delete env[key];
     const p = spawn(cmd, args, { env, cwd: opts.cwd || HOME, stdio: ['ignore', 'pipe', 'pipe'] });
     j.proc = p;
-    p.stdout.on('data', (d) => splitLines(String(d), (l) => jobLog(j, l)));
-    p.stderr.on('data', (d) => splitLines(String(d), (l) => jobLog(j, l)));
+    const line = l => { jobLog(j, l); opts.onLine?.(l); };
+    streamLines(p.stdout, line);
+    streamLines(p.stderr, line);
     p.on('error', (e) => jobLog(j, String(e.message || e)));
     p.on('close', (code) => { j.proc = null; resolve(j.cancelled || code == null ? -1 : code); });
   });
@@ -406,50 +441,231 @@ async function npmInstall(j, args, cwd) {
   return false;
 }
 
-async function installCodex(j) {
-  const asset = `codex-${ARCH}-unknown-linux-musl.tar.gz`;
-  try {
-    jobLog(j, '查询 github.com/openai/codex 最新发布');
-    const rel = await (await fetchOk('https://api.github.com/repos/openai/codex/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })).json();
-    const a = (rel.assets || []).find((x) => x.name === asset);
-    if (!a) throw new Error('最新发布里没有 ' + asset);
-    jobLog(j, `版本 ${rel.tag_name}，文件 ${asset}`);
-    const m = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
-    if (j.officialOnly && !m) throw new Error('发布包没有 SHA-256，改用官方 npm');
-    const tmp = path.join(DATA, 'dl-codex');
-    fs.rmSync(tmp, { recursive: true, force: true });
-    fs.mkdirSync(tmp, { recursive: true });
-    const file = path.join(tmp, asset);
-    await download(j, a.browser_download_url, file, m ? { algo: 'sha256', hex: m[1] } : null);
-    if ((await runJobCmd(j, 'tar', ['-xzf', file, '-C', tmp])) !== 0) throw new Error('解压失败');
-    const binName = fs.readdirSync(tmp).find((n) => n.startsWith('codex-') && !n.endsWith('.tar.gz'));
-    if (!binName) throw new Error('压缩包里没有 codex 可执行文件');
-    fs.copyFileSync(path.join(tmp, binName), path.join(BIN, 'codex'));
-    fs.chmodSync(path.join(BIN, 'codex'), 0o755);
-    // Optional helper Codex looks for next to its binary (code mode). Best effort: Codex runs without it.
-    const helper = (rel.assets || []).find((x) => x.name === `codex-code-mode-host-${ARCH}-unknown-linux-musl.tar.gz`);
-    if (helper && !j.cancelled) {
-      try {
-        const hm = /^sha256:([0-9a-f]{64})$/i.exec(helper.digest || '');
-        if (j.officialOnly && !hm) throw new Error('组件没有 SHA-256');
-        const hf = path.join(tmp, helper.name);
-        await download(j, helper.browser_download_url, hf, hm ? { algo: 'sha256', hex: hm[1] } : null);
-        const hdir = path.join(tmp, 'helper');
-        fs.mkdirSync(hdir, { recursive: true });
-        if ((await runJobCmd(j, 'tar', ['-xzf', hf, '-C', hdir])) === 0) {
-          const hb = fs.readdirSync(hdir).find((n) => n.startsWith('codex-code-mode-host'));
-          if (hb) { fs.copyFileSync(path.join(hdir, hb), path.join(BIN, 'codex-code-mode-host')); fs.chmodSync(path.join(BIN, 'codex-code-mode-host'), 0o755); }
-        }
-      } catch (e) { jobLog(j, '可选组件 code-mode-host 没装上（不影响使用）：' + (e.message || e)); }
-    }
-    fs.rmSync(tmp, { recursive: true, force: true });
-    return true;
-  } catch (e) {
-    jobLog(j, '官方发布包安装失败：' + (e.message || e));
-    if (j.cancelled) return false;
-    jobLog(j, '改用 npm i -g @openai/codex');
-    return npmInstall(j, ['i', '-g', '--prefix', path.join(HOME, '.local'), '@openai/codex@latest'], HOME);
+const CODEX_BUILDS = path.join(DATA, 'codex-builds');
+const CODEX_NPM_REGISTRY = 'https://registry.npmjs.org';
+
+function verifiedCodexPath(stage, bin) {
+  const pathReal = fs.realpathSync(bin);
+  const root = fs.realpathSync(stage);
+  if (!pathReal.startsWith(root + path.sep) || !fs.statSync(pathReal).isFile()) {
+    throw new Error('安装包没有有效的 Codex 入口');
   }
+  fs.accessSync(pathReal, fs.constants.X_OK);
+  return bin;
+}
+
+async function stageCodex(j, source, prepare) {
+  if (j.cancelled) return false;
+  fs.mkdirSync(CODEX_BUILDS, { recursive: true, mode: 0o700 });
+  const stage = fs.realpathSync(fs.mkdtempSync(path.join(CODEX_BUILDS, 'build-')));
+  let promoted = false;
+  let link = '';
+  try {
+    // Use the same route as the original install attempt and no existing profile/credential.
+    // npm ignores install scripts; its platform package supplies the official native binary.
+    const env = {
+      HOME: stage, USER: 'root', LANG: 'C.UTF-8', TERM: 'dumb', NO_COLOR: '1', TMPDIR: stage,
+      PATH: agentPath(), BROWSER: '/bin/true', DISABLE_AUTOUPDATER: '1',
+      ...transport(j.route.url, j.route.noProxy, true),
+    };
+    if (j.route.url) env.NODE_USE_ENV_PROXY = '1';
+    const ready = await prepare(stage, env);
+    const bin = verifiedCodexPath(stage, typeof ready === 'string' ? ready : ready.bin);
+    const expected = typeof ready === 'string' ? '' : ready.version;
+    if (j.cancelled) return false;
+    let version = '';
+    const status = await runJobCmd(j, bin, ['--version'], {
+      env, cwd: stage, isolatedStage: true, onLine: line => {
+        const m = /\bcodex(?:-cli)?\s+v?(\d+\.\d+\.\d+)(?:\b|[-+])/.exec(line);
+        if (m) version = m[1];
+      },
+    });
+    if (j.cancelled) return false;
+    if (status !== 0 || !version) throw new Error('新 Codex 无法正常运行');
+    if (expected && version !== expected) throw new Error('Codex 原生程序版本与 npm 外壳不一致');
+    // Same-directory rename replaces a legacy file or symlink atomically, without opening its
+    // target for writing or unlinking it first. Existing processes and account files are untouched.
+    link = path.join(BIN, '.' + rid('codex-next'));
+    fs.symlinkSync(bin, link);
+    fs.renameSync(link, path.join(BIN, 'codex'));
+    promoted = true;
+    jobLog(j, 'Codex ' + version + ' 已从' + source + '安装并通过本机检查');
+    return true;
+  } finally {
+    if (link) { try { fs.unlinkSync(link); } catch (_) {} }
+    if (!promoted) fs.rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+const CODEX_NPM_ENGINE = '@openai/codex';
+const CODEX_NPM_PLATFORM = {
+  x64: { arch: 'x64', triple: 'x86_64-unknown-linux-musl', elf: 62 },
+  arm64: { arch: 'arm64', triple: 'aarch64-unknown-linux-musl', elf: 183 },
+};
+
+function codexNpmArtifact(meta, expected) {
+  const exact = CODEX_NPM_REGISTRY + '/@openai/codex/-/codex-' + expected + '.tgz';
+  const sri = /^sha512-([A-Za-z0-9+/]{86}==)$/.exec(meta?.dist?.integrity || '');
+  const bytes = sri && Buffer.from(sri[1], 'base64');
+  if (meta?.name !== CODEX_NPM_ENGINE || meta.version !== expected || meta?.dist?.tarball !== exact ||
+      !bytes || bytes.length !== 64 || bytes.toString('base64') !== sri[1] ||
+      !Number.isSafeInteger(meta.dist.unpackedSize) || meta.dist.unpackedSize < 1 ||
+      meta.dist.unpackedSize > 1024 * 1024 * 1024)
+    throw new Error('官方 npm 发布包的版本、地址或 SHA-512 元数据不匹配');
+  return { url: exact, digest: { algo: 'sha512', hex: bytes.toString('hex') }, unpacked: meta.dist.unpackedSize };
+}
+
+function codexInstalledPackage(root, file) {
+  try {
+    if (fs.realpathSync(file) === file && file.startsWith(fs.realpathSync(root) + path.sep) && fs.lstatSync(file).isFile())
+      return readJson(file, null);
+  } catch (_) { /* Package or an exact contained path is absent. */ }
+  return null;
+}
+
+function assertCodexNative(file, platform) {
+  let fd;
+  try {
+    if (fs.realpathSync(file) !== file || !fs.lstatSync(file).isFile()) throw new Error('not a regular file');
+    fs.accessSync(file, fs.constants.X_OK);
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const header = Buffer.alloc(20);
+    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length ||
+        header.readUInt32BE(0) !== 0x7f454c46 || header[4] !== 2 || header[5] !== 1 ||
+        ![2, 3].includes(header.readUInt16LE(16)) || header.readUInt16LE(18) !== platform.elf)
+      throw new Error('ELF architecture mismatch');
+  } catch (_) { throw new Error('npm 原生 Codex 文件缺失、不可执行或不是本机 Linux ELF'); }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+function checkCodexNpmSpace(dir, required) {
+  let space;
+  try { space = fs.statfsSync(dir); } catch (_) { return; } // Some supported PRoot builds do not expose statfs.
+  if (Number.isFinite(space.bavail) && space.bavail >= 0 && space.bsize > 0 && space.bavail * space.bsize < required)
+    throw new Error('安装 Codex 的可用空间不足（需要至少 ' + Math.ceil(required / 1048576) + ' MiB）');
+}
+
+async function installCodexNpm(j) {
+  return stageCodex(j, '官方 npm', async (stage, env) => {
+    const platform = CODEX_NPM_PLATFORM[process.arch];
+    if (!platform) throw new Error('官方 npm 暂不提供此 Linux 架构的 Codex');
+    const alias = '@openai/codex-linux-' + platform.arch;
+    const metadata = CODEX_NPM_REGISTRY + '/@openai%2fcodex/';
+    const opts = { route: j.route, job: j, exactUrl: true, headers: { Accept: 'application/json' } };
+    const wrapper = await fetchJson(metadata + 'latest', opts);
+    const version = wrapper?.version;
+    if (typeof version !== 'string' || !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version))
+      throw new Error('官方 npm 未返回稳定版 Codex');
+    const nativeVersion = version + '-linux-' + platform.arch;
+    const aliasSpec = 'npm:@openai/codex@' + nativeVersion;
+    if (wrapper.bin?.codex !== 'bin/codex.js' || wrapper.optionalDependencies?.[alias] !== aliasSpec)
+      throw new Error('官方 Codex 外壳没有声明匹配的 ' + platform.arch + ' 原生包');
+    const wrapperTar = codexNpmArtifact(wrapper, version);
+    const native = await fetchJson(metadata + nativeVersion, opts);
+    const nativeTar = codexNpmArtifact(native, nativeVersion);
+    const platformOk = meta => Array.isArray(meta?.os) && meta.os.length === 1 && meta.os[0] === 'linux' &&
+      Array.isArray(meta.cpu) && meta.cpu.length === 1 && meta.cpu[0] === platform.arch;
+    if (!platformOk(native)) throw new Error('官方 npm 原生包并非本机 Linux 架构');
+    const unpack = wrapperTar.unpacked + nativeTar.unpacked;
+    checkCodexNpmSpace(stage, unpack);
+    jobLog(j, '准备 Codex ' + version + ' 官方外壳和 Linux ' + platform.arch + ' 原生包（两项均必装）');
+    const wrapperFile = path.join(stage, 'wrapper.tgz');
+    const nativeFile = path.join(stage, 'native.tgz');
+    await download(j, wrapperTar.url, wrapperFile, wrapperTar.digest, true);
+    await download(j, nativeTar.url, nativeFile, nativeTar.digest, true);
+    if (j.cancelled) throw new Error('已取消');
+    checkCodexNpmSpace(stage, unpack + fs.statSync(wrapperFile).size + fs.statSync(nativeFile).size);
+    const prefix = path.join(stage, 'prefix');
+    const npmrc = path.join(stage, 'empty.npmrc');
+    const globalrc = path.join(stage, 'global.npmrc');
+    const cache = path.join(stage, 'npm-cache');
+    fs.mkdirSync(prefix, { mode: 0o700 });
+    fs.writeFileSync(npmrc, '', { mode: 0o600, flag: 'wx' });
+    fs.writeFileSync(globalrc, '', { mode: 0o600, flag: 'wx' });
+    // Both verified tarballs are required top-level dependencies under their real resolution
+    // names. npm cannot silently omit the vendor payload; no hooks, optional downloads or registry
+    // requests run during extraction. Relative file references point only into this private stage.
+    fs.writeFileSync(path.join(prefix, 'package.json'), JSON.stringify({
+      name: 'bothive-codex-staged', version: '1.0.0', private: true,
+      dependencies: { [CODEX_NPM_ENGINE]: 'file:../wrapper.tgz', [alias]: 'file:../native.tgz' },
+    }), { mode: 0o600, flag: 'wx' });
+    const args = ['install', '--offline', '--no-update-notifier', '--omit=optional', '--os=linux', '--cpu=' + platform.arch,
+      '--registry', CODEX_NPM_REGISTRY, '--userconfig', npmrc, '--globalconfig', globalrc,
+      '--cache', cache, '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel', 'error'];
+    const code = await runJobCmd(j, await npmCmd(), args, {
+      env: { ...env, npm_config_update_notifier: 'false' }, cwd: prefix, isolatedStage: true,
+    });
+    if (code !== 0 || j.cancelled) throw new Error(j.cancelled ? '已取消' : 'npm 无法安装两个已校验的包（退出码 ' + code + '）');
+    const wrapperDir = path.join(prefix, 'node_modules', CODEX_NPM_ENGINE);
+    const nativeDir = path.join(prefix, 'node_modules', alias);
+    const w = codexInstalledPackage(stage, path.join(wrapperDir, 'package.json'));
+    const n = codexInstalledPackage(stage, path.join(nativeDir, 'package.json'));
+    if (w?.name !== CODEX_NPM_ENGINE || w.version !== version || w.bin?.codex !== 'bin/codex.js' ||
+        w.optionalDependencies?.[alias] !== aliasSpec || n?.name !== CODEX_NPM_ENGINE ||
+        n.version !== nativeVersion || !platformOk(n))
+      throw new Error('npm 安装结果缺少匹配的外壳或原生包 ' + alias);
+    const entry = path.join(wrapperDir, 'bin', 'codex.js');
+    if (fs.realpathSync(entry) !== entry) throw new Error('Codex 外壳入口不是已校验发布包内的文件');
+    assertCodexNative(path.join(nativeDir, 'vendor', platform.triple, 'bin', 'codex'), platform);
+    for (const file of [cache, npmrc, globalrc, wrapperFile, nativeFile]) fs.rmSync(file, { recursive: true, force: true });
+    return { bin: entry, version };
+  });
+}
+
+function officialReleaseAsset(rel, name) {
+  const entry = rel?.assets?.find(x => x.name === name);
+  const digest = /^sha256:([0-9a-f]{64})$/i.exec(entry?.digest || '');
+  if (!digest) throw new Error('GitHub 发布包没有 SHA-256');
+  const link = new URL(entry.browser_download_url || '');
+  const file = link.pathname.split('/');
+  if (link.origin !== 'https://github.com' || link.username || link.password || link.search || link.hash ||
+      file.length !== 7 || file.slice(1, 5).join('/') !== 'openai/codex/releases/download' ||
+      !file[5] || decodeURIComponent(file[6]) !== name) throw new Error('不是官方 Codex 发布文件');
+  return { url: link.href, digest: { algo: 'sha256', hex: digest[1] } };
+}
+
+async function installCodexRelease(j) {
+  return stageCodex(j, '官方 GitHub', async (stage, env) => {
+    const executable = 'codex-' + ARCH + '-unknown-linux-musl';
+    const rel = await fetchJson('https://api.github.com/repos/openai/codex/releases/latest', {
+      route: j.route, headers: { Accept: 'application/vnd.github+json' }, job: j,
+    });
+    if (j.cancelled) throw new Error('已取消');
+    async function get(binary) {
+      const name = binary + '.tar.gz';
+      const info = officialReleaseAsset(rel, name);
+      const archive = path.join(stage, name);
+      await download(j, info.url, archive, info.digest);
+      if (j.cancelled) throw new Error('已取消');
+      if (await runJobCmd(j, 'tar', ['-xzf', archive, '-C', stage, '--', binary], { env, cwd: stage, isolatedStage: true }) !== 0)
+        throw new Error('GitHub 包解压失败');
+      fs.unlinkSync(archive);
+      return verifiedCodexPath(stage, path.join(stage, binary));
+    }
+    const bin = await get(executable);
+    const helper = 'codex-code-mode-host-' + ARCH + '-unknown-linux-musl';
+    if (!j.cancelled && rel.assets.some(x => x.name === helper + '.tar.gz')) {
+      try { fs.renameSync(await get(helper), path.join(stage, 'codex-code-mode-host')); }
+      catch (e) {
+        if (j.cancelled) throw e;
+        jobLog(j, '可选 Codex 组件未安装，不影响启动');
+      }
+    }
+    return bin;
+  });
+}
+
+async function installCodex(j) {
+  jobLog(j, '从官方 npm 安装 @openai/codex');
+  try {
+    if (await installCodexNpm(j)) return true;
+  } catch (e) {
+    if (j.cancelled) return false;
+    jobLog(j, '官方 npm 安装失败：' + e.message);
+  }
+  if (j.cancelled) return false;
+  jobLog(j, '改用官方 GitHub 发布包（要求 SHA-256）');
+  return installCodexRelease(j);
 }
 
 async function installClaude(j) {
@@ -474,13 +690,35 @@ async function installClaude(j) {
 }
 
 const AGY_MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/';
+const MANIFEST_RETRY = new Set(['EAI_AGAIN', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'MANIFEST_TIMEOUT']);
+async function agyReleaseManifest(j, platform) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (j.cancelled) throw new Error('已取消');
+    try {
+      return await fetchJson(AGY_MANIFEST_BASE + platform + '.json', { route: j.route, job: j, timeoutMs: 20000 });
+    } catch (e) {
+      if (j.cancelled) throw new Error('已取消');
+      const code = networkCode(e);
+      const status = Number.isInteger(e.httpStatus) ? e.httpStatus : 0;
+      const detail = status ? 'HTTP ' + status : code || '无有效 HTTPS 响应';
+      if (attempt === 0 && (MANIFEST_RETRY.has(code) || [502, 503, 504].includes(status))) {
+        jobLog(j, '官方发布清单暂时读取失败（' + detail + '），按原网络设置重试一次');
+        await new Promise(done => setTimeout(done, 700));
+        continue;
+      }
+      throw new Error('官方发布清单读取失败（' + detail + '）。请检查到 Google 发布服务的网络；没有切换路由。尚未进入下载或登录。');
+    }
+  }
+  throw new Error('官方发布清单不可用');
+}
 async function installAntigravity(j) {
   // Same source and checks as the official install.sh, done in Node: the Ubuntu base has no curl,
   // and a `curl | bash` pipe would pick the Android (bionic) build when uname -o says Android.
   const arch = ARCH === 'aarch64' ? 'arm64' : ARCH === 'x86_64' ? 'amd64' : ARCH;
   const platform = `linux_${arch}`;
   jobLog(j, '读取发布清单 ' + platform);
-  const man = await (await fetchOk(AGY_MANIFEST_BASE + platform + '.json')).json();
+  const man = await agyReleaseManifest(j, platform);
   if (!man.url || !/^[0-9a-f]{128}$/i.test(man.sha512 || '')) throw new Error('发布清单格式不对');
   jobLog(j, '版本 ' + man.version);
   const tmp = path.join(DATA, 'dl-agy');
@@ -502,7 +740,7 @@ async function installAntigravity(j) {
 
 function startInstall(engine, officialOnly = false) {
   for (const j of jobs.values()) if (j.engine === engine && j.status === 'running') {
-    if (j.cancelled || officialOnly && !j.officialOnly) throw new Error('已有安装在进行，请稍后重试');
+    if (j.cancelled || j.routeKey !== routeKey(engine) || officialOnly && !j.officialOnly) throw new Error('已有安装在进行，请稍后重试');
     return j;
   }
   const j = newJob(engine);
@@ -511,13 +749,14 @@ function startInstall(engine, officialOnly = false) {
   if (!fn) { j.status = 'failed'; jobLog(j, '这个 Agent 不能在这里安装：自定义 ACP 命令请自己装好'); j.endedAt = now(); return j; }
   (async () => {
     try {
-      await requireNetwork(engine);
+      const route = await proxyReachable(4000, j.route.url);
+      if (!route.ok) throw new Error(route.error + '。已按设置保持离线（不会绕过代理直连）');
       if (j.cancelled) throw new Error('已取消');
       const ok = await fn(j);
       if (j.cancelled) throw new Error('已取消');
       const st = await engineStatus(engine, true);
-      j.status = j.cancelled ? 'cancelled' : ok && st.installed ? 'done' : 'failed';
-      jobLog(j, st.installed ? `已安装：${st.version || '(版本未知)'}` : '安装后仍找不到可执行文件');
+      j.status = j.cancelled ? 'cancelled' : ok && st.installed && st.runnable ? 'done' : 'failed';
+      jobLog(j, st.installed && st.runnable ? `已安装：${st.version || '(版本未知)'}` : '安装后未找到可运行的工具，请核对 ABI、操作系统和代理设置');
     } catch (e) {
       j.status = j.cancelled ? 'cancelled' : 'failed';
       jobLog(j, '失败：' + (e.message || e));
@@ -539,8 +778,10 @@ async function engineStatus(engine, force) {
   const v = { id: engine, kind: def.kind, label: def.label, custom: !!def.custom, installed: !!bin, path: bin || '', version: '', loggedIn: null, account: null, canInstall: !def.custom };
   if (engine === 'claude') v.sdk = claudeSdkEntry() ? 'installed' : 'missing';
   if (bin) {
+    try { parseProxy(effectiveRoute(engine).url); }
+    catch (e) { return { ...v, statusError: e.message }; }
     const r = await runCapture(bin, ['--version'], { engine, timeoutMs: 25000 });
-    v.version = (r.out.split(/\r?\n/).find((l) => /\d+\.\d+/.test(l)) || r.out).trim().slice(0, 80);
+    v.version = redact((r.out.split(/\r?\n/).find((l) => /\d+\.\d+/.test(l)) || r.out).trim()).slice(0, 80);
     // A found file can still be the wrong ABI, a broken symlink or a failing wrapper.
     v.runnable = r.code === 0 && /\d+\.\d+/.test(v.version);
     try {
@@ -560,12 +801,13 @@ async function engineStatus(engine, force) {
         v.account = j ? { authMethod: j.authMethod, email: j.email || null, apiProvider: j.apiProvider, viaSetupToken: !!injectedEnv.claude.CLAUDE_CODE_OAUTH_TOKEN } : null;
       } else if (engine === 'antigravity') {
         const s = await runCapture(bin, ['login', '--status'], { engine, timeoutMs: 25000 });
-        v.loggedIn = s.code === 0;
-        v.authVerified = v.loggedIn && /(?:logged in|authenticated|signed in|已登录|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i.test(s.out) && !/(?:not (?:logged in|authenticated|signed in)|logged out|please log in|未登录)/i.test(s.out);
-        v.account = { status: s.out.trim().slice(0, 200) };
+        // agy documents 0 if signed in, 1 otherwise; localized output needn't match English.
+        v.loggedIn = s.code === 0 && !/(?:not (?:logged in|authenticated|signed in)|logged out|please log in|未登录)/i.test(s.out);
+        v.authVerified = v.loggedIn;
+        v.account = v.loggedIn ? { status: '已登录' } : null;
       }
     } catch (e) {
-      v.statusError = String(e.message || e).slice(0, 300);
+      v.statusError = redact(String(e.message || e)).slice(0, 300);
     }
   }
   statusCache.set(engine, { at: now(), value: v });
@@ -575,23 +817,48 @@ async function engineStatus(engine, force) {
 /** One shared app-server for account and model calls, so a login started here survives a page change. */
 const codexControl = {
   rpc: null,
+  opening: null,
+  key: '',
   idleTimer: null,
   listeners: new Set(),
   async get() {
     const bin = engineDef('codex').bin();
     if (!bin) throw new Error('Codex 未安装');
+    const key = routeKey('codex');
+    const env = agentEnv('codex'); // Validate even when an older control process is already open.
+    if (this.rpc && this.key !== key) this.close('Codex 网络设置已变更，请重新发起登录');
     if (!this.rpc || !this.rpc.alive) {
-      const rpc = new JsonRpcProc('codex-control', bin, ['app-server'], { env: agentEnv('codex'), cwd: HOME, jsonrpcTag: false });
-      rpc.onNotify = (m, p) => { for (const l of this.listeners) l(m, p); };
+      const rpc = new JsonRpcProc('codex-control', bin, ['app-server'], { env, cwd: HOME, jsonrpcTag: false });
       this.rpc = rpc;
-      await rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000);
-      rpc.notify('initialized', {});
+      this.key = key;
+      rpc.onNotify = (m, p) => {
+        if (this.rpc === rpc) for (const l of this.listeners) l(m, p);
+      };
+      rpc.onExit = () => {
+        this.failOwned(rpc, 'Codex 登录进程已退出，请重试');
+        if (this.rpc === rpc) { this.rpc = null; this.opening = null; }
+      };
+      this.opening = rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000)
+        .then(() => { rpc.notify('initialized', {}); return rpc; })
+        .catch(e => { rpc.kill(); if (this.rpc === rpc) { this.rpc = null; this.opening = null; } throw e; });
     }
+    const rpc = await this.opening;
+    if (this.rpc !== rpc || !rpc.alive) throw new Error('Codex 登录进程已变更，请重试');
     clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => { if (!this.hasLogin()) { this.rpc && this.rpc.kill(); this.rpc = null; } }, 5 * 60 * 1000);
-    return this.rpc;
+    this.idleTimer = setTimeout(() => { if (!this.hasLogin(rpc) && this.rpc === rpc) this.close('连接已休眠'); }, 5 * 60 * 1000);
+    this.idleTimer.unref();
+    return rpc;
   },
-  hasLogin() { for (const l of logins.values()) if (l.engine === 'codex' && l.state === 'waiting') return true; return false; },
+  hasLogin(rpc) { return [...logins.values()].some(l => l.rpc === rpc && ['starting', 'waiting'].includes(l.state)); },
+  failOwned(rpc, text) {
+    for (const l of logins.values()) if (l.rpc === rpc) finishLogin(l, false, text, 'interrupted');
+  },
+  close(text) {
+    const rpc = this.rpc;
+    this.rpc = null; this.opening = null;
+    clearTimeout(this.idleTimer);
+    if (rpc) { this.failOwned(rpc, text); rpc.kill(); }
+  },
   async request(m, p, t) { return (await this.get()).request(m, p, t); },
 };
 
@@ -610,26 +877,55 @@ async function bixCheck(whichEngine = '') {
 }
 const URL_RE = /https:\/\/[^\s"'<>`]+/g;
 function newLogin(engine, method) {
-  const l = { id: rid('login'), engine, method, state: 'starting', url: '', userCode: '', lines: [], error: '', needsCode: false, startedAt: now(), proc: null, loginId: '' };
+  const l = { id: rid('login'), engine, method, routeKey: routeKey(engine), state: 'starting', url: '', userCode: '', lines: [], error: '', needsCode: false, startedAt: now(), proc: null, loginId: '' };
   logins.set(l.id, l);
   return l;
 }
+function trustedLoginUrl(engine, text) {
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'https:' || u.username || u.password || !['', '443'].includes(u.port)) return false;
+    const host = u.hostname.toLowerCase();
+    if (engine === 'claude') return ['claude.ai', 'claude.com', 'anthropic.com'].some(x => host === x || host.endsWith('.' + x)) && /oauth|authorize/i.test(u.pathname);
+    if (engine === 'antigravity') return host === 'accounts.google.com' ||
+      (host === 'antigravity.google' || host.endsWith('.antigravity.google') || host === 'antigravity.google.com') && /login|auth/i.test(u.pathname);
+    return false;
+  } catch (_) { return false; }
+}
+const CODE_PROMPT = /paste (?:[^\n]{0,50})?(?:code|callback)|authori[sz]ation code|callback url|粘贴|输入授权码/i;
 function loginLine(l, line) {
   if (!['starting', 'waiting'].includes(l.state)) return;
   const clean = redact(line.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, ''));
-  l.lines.push(clean.slice(0, 2000));
+  l.lines.push(clean.replace(URL_RE, '[浏览器链接]').slice(0, 2000));
   if (l.lines.length > 60) l.lines.shift();
   if (!l.url) {
-    const m = clean.match(URL_RE);
-    if (m) { l.url = m[0].replace(/[),.;]+$/, ''); l.state = 'waiting'; }
+    for (const raw of clean.match(URL_RE) || []) {
+      const url = raw.replace(/[),.;]+$/, '');
+      if (trustedLoginUrl(l.engine, url)) { l.url = url; l.state = 'waiting'; break; }
+    }
   }
-  if (/paste|code/i.test(clean)) l.needsCode = true;
+  if (CODE_PROMPT.test(clean)) l.needsCode = true;
 }
-function finishLogin(l, ok, err) {
+function streamLines(stream, handle, partial) {
+  stream.setEncoding('utf8');
+  let tail = '';
+  stream.on('data', (chunk) => {
+    const lines = (tail + chunk).split(/\r?\n/);
+    tail = lines.pop().slice(-4096);
+    for (const line of lines) if (line.trim()) handle(line);
+    partial?.(tail);
+  });
+  stream.on('end', () => { if (tail.trim()) handle(tail); });
+}
+function finishLogin(l, ok, err, errorKind = '') {
   if (l.state === 'success' || l.state === 'failed' || l.state === 'cancelled') return;
   if (l.listener) { codexControl.listeners.delete(l.listener); l.listener = null; }
+  clearTimeout(l.timer);
   l.state = ok ? 'success' : 'failed';
-  l.error = err || '';
+  l.errorKind = ok ? '' : errorKind;
+  l.error = ok ? '' : err || '';
+  l.userCode = ''; l.url = '';
+  l.lines = [];
   statusCache.delete(l.engine);
 }
 /** Runs a CLI login command as a long-lived process; the app opens l.url and may paste a code. */
@@ -637,36 +933,81 @@ function spawnLogin(l, bin, args) {
   const p = spawn(bin, args, { env: agentEnv(l.engine), cwd: HOME, stdio: ['pipe', 'pipe', 'pipe'] });
   l.proc = p;
   p.stdin.on('error', () => finishLogin(l, false, '登录输入已关闭'));
-  for (const stream of [p.stdout, p.stderr]) {
-    let tail = '', timer;
-    const flush = () => {
-      clearTimeout(timer);
-      if (tail.trim()) loginLine(l, tail);
-      tail = '';
-    };
-    stream.setEncoding('utf8');
-    stream.on('data', chunk => {
-      clearTimeout(timer);
-      const parts = (tail + chunk).split(/[\r\n]/);
-      tail = parts.pop().slice(-32768);
-      for (const line of parts) if (line.trim()) loginLine(l, line);
-      // Interactive prompts occasionally lack a newline.
-      if (tail) timer = setTimeout(flush, 1200);
-    });
-    stream.once('end', flush);
-  }
+  const partial = x => { if (l.state === 'waiting' && CODE_PROMPT.test(x)) l.needsCode = true; };
+  streamLines(p.stdout, x => loginLine(l, x), partial);
+  streamLines(p.stderr, x => loginLine(l, x), partial);
   p.on('error', (e) => finishLogin(l, false, String(e.message || e)));
   p.on('close', (code) => {
     l.proc = null;
     if (l.state === 'cancelled') return;
     finishLogin(l, code === 0, code === 0 ? '' : (l.lines.slice(-2).join(' ') || `退出码 ${code}`));
   });
-  setTimeout(() => { if (l.proc && l.state !== 'success') { try { l.proc.kill('SIGTERM'); } catch (_) {} finishLogin(l, false, '登录超时（15 分钟）'); } }, 15 * 60 * 1000);
+  l.timer = setTimeout(() => { if (l.proc && l.state !== 'success') { try { l.proc.kill('SIGTERM'); } catch (_) {} finishLogin(l, false, '登录超时（15 分钟）'); } }, 15 * 60 * 1000);
+  l.timer.unref();
+}
+/** Official native device-code mode needs no browser callback to 127.0.0.1. */
+function spawnCodexDevice(l, bin) {
+  const proc = spawn(bin, ['login', '--device-auth'], { env: agentEnv('codex'), cwd: HOME, stdio: ['ignore', 'pipe', 'pipe'] });
+  l.proc = proc;
+  let last = '';
+  function read(stream) {
+    let tail = '';
+    stream.setEncoding('utf8');
+    function line(raw) {
+      if (!['starting', 'waiting'].includes(l.state)) return;
+      const text = raw.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
+      // Collect only the public device verification endpoint and the actual code. No raw
+      // stdout/stderr, callback query, login bearer, or credential goes to the bridge log.
+      for (const match of text.match(URL_RE) || []) {
+        try {
+          const u = new URL(match.replace(/[),.;]+$/, ''));
+          if (u.hostname === 'auth.openai.com' && (u.port === '' || u.port === '443') &&
+              u.pathname === '/codex/device' && !u.search && !u.hash && !u.username && !u.password) l.url = u.href;
+        } catch (_) {}
+      }
+      const code = text.match(/\b[A-Z0-9]{4,6}-[A-Z0-9]{4,6}\b/) || text.trim().match(/^[A-Z0-9]{6,12}$/);
+      if (code && (l.url || /code|代码/i.test(text))) l.userCode = code[0];
+      if (/token.exchange|auth\.openai\.com\/oauth\/token/i.test(text)) last = 'oauth_exchange';
+      if (l.url && l.userCode) l.state = 'waiting';
+    }
+    stream.on('data', chunk => {
+      const lines = (tail + chunk).split(/\r?\n/);
+      tail = lines.pop().slice(-4096);
+      for (const raw of lines) line(raw);
+    });
+    stream.on('end', () => { if (tail) line(tail); });
+  }
+  read(proc.stdout); read(proc.stderr);
+  proc.on('error', () => finishLogin(l, false, 'Codex 设备码程序未能启动，请检查本机工具。', 'interrupted'));
+  proc.on('close', async code => {
+    l.proc = null;
+    if (!['starting', 'waiting'].includes(l.state)) return;
+    if (code !== 0) {
+      finishLogin(l, false, last ? 'Codex 换取登录令牌失败，请检查网络设置。' :
+        'Codex 设备码登录未完成。请确认账号安全设置允许设备码登录，或改用浏览器。', last || 'device_failed');
+      return;
+    }
+    // Native CLI writes to its original HOME. Reopen only the transient Codex control
+    // process so the next account/read loads the freshly saved local account.
+    codexControl.close('设备码登录已结束');
+    try {
+      const state = await codexControl.request('account/read', { refreshToken: false }, 15000);
+      finishLogin(l, !!state?.account, 'Codex 没有返回已登录的账号。', 'device_failed');
+    } catch (_) { finishLogin(l, false, '暂时没能核对 Codex 登录状态，请到 CLI 舱刷新后重试。', 'interrupted'); }
+  });
+  l.timer = setTimeout(() => {
+    if (l.proc) { try { l.proc.kill('SIGTERM'); } catch (_) {} }
+    finishLogin(l, false, '设备码登录超时，请重新获取。', 'callback_timeout');
+  }, 10 * 60_000);
+  l.timer.unref();
 }
 async function startLogin(engine, method, opts) {
   const def = engineDef(engine);
   if (!def || !def.bin()) throw new Error((def ? def.label : engine) + ' 未安装');
   await requireNetwork(engine);
+  if ([...logins.values()].some(l => l.engine === engine && ['starting', 'waiting'].includes(l.state))) {
+    throw new Error('已经有一个登录流程，请先完成或取消它');
+  }
   const l = newLogin(engine, method || 'browser');
   try { return await beginLogin(l, def, opts); }
   catch (e) {
@@ -678,27 +1019,59 @@ async function startLogin(engine, method, opts) {
 async function beginLogin(l, def, opts) {
   const engine = l.engine;
   if (engine === 'codex') {
+    if (l.method === 'device') { spawnCodexDevice(l, def.bin()); return l; }
     const rpc = await codexControl.get();
+    if (l.state !== 'starting') return l; // Cancelled by a reattached screen while the RPC initialised.
+    l.rpc = rpc;
     let params;
-    if (l.method === 'device') params = { type: 'chatgptDeviceCode' };
-    else if (l.method === 'apikey') params = { type: 'apiKey', apiKey: String(opts.apiKey || '') };
+    if (l.method === 'apikey') params = { type: 'apiKey', apiKey: String(opts.apiKey || '') };
     else params = { type: 'chatgpt' };
     if (params.apiKey) secretValues.add(params.apiKey);
-    const listener = (m, p) => {
-      if (m === 'account/login/completed' && p.loginId === l.loginId) {
-        finishLogin(l, !!p.success, p.error || '');
-        codexControl.listeners.delete(listener);
-      }
+    const early = new Map();
+    const complete = (p) => {
+      const detail = String(p.error?.message || p.error || '');
+      const tokenExchange = /token.exchange|auth\.openai\.com\/oauth\/token/i.test(detail);
+      finishLogin(l, p.success === true, p.success ? '' : tokenExchange
+        ? 'Codex 未能向 OpenAI 换取登录令牌。请检查 CLI 舱里的网络和代理，重试或改用设备码。'
+        : 'Codex 未完成授权。请重试或改用设备码。', tokenExchange ? 'oauth_exchange' : 'provider_failed');
     };
-    l.listener = listener;
-    codexControl.listeners.add(listener);
-    const r = await rpc.request('account/login/start', params, 30000);
+    l.listener = (m, p) => {
+      if (m !== 'account/login/completed' || !p?.loginId) return;
+      if (l.loginId) { if (p.loginId === l.loginId) complete(p); }
+      else if (early.size < 8) early.set(p.loginId, p);
+    };
+    codexControl.listeners.add(l.listener);
+    let r;
+    try { r = await rpc.request('account/login/start', params, 30000); }
+    catch (e) {
+      // A timed-out start may have bound the callback before returning the login ID. Retire
+      // only this control process; otherwise a retry can be blocked by an orphan listener.
+      if (codexControl.rpc === rpc && !l.loginId) codexControl.close('Codex 没有确认登录已启动，请重试');
+      throw e;
+    }
     l.loginId = r.loginId || '';
-    if (r.type === 'apiKey') { finishLogin(l, true); codexControl.listeners.delete(listener); }
-    l.url = r.authUrl || r.verificationUrl || '';
-    l.userCode = r.userCode || '';
-    if (l.state === 'starting') l.state = 'waiting';
-    l.lines.push(l.method === 'device' ? '在浏览器打开验证地址并输入一次性代码（需先在 ChatGPT 安全设置里开启设备码登录）' : '浏览器登录完成后会回到 127.0.0.1:1455，由 Codex 接收');
+    if (l.state !== 'starting') {
+      if (l.loginId && rpc.alive) {
+        try { await rpc.request('account/login/cancel', { loginId: l.loginId }, 5000); }
+        catch (_) { if (codexControl.rpc === rpc) codexControl.close('已退出旧的登录等待'); }
+      }
+      return l;
+    }
+    if (r.type === 'apiKey') finishLogin(l, true);
+    else if (early.has(l.loginId)) complete(early.get(l.loginId));
+    else if (l.state === 'starting') {
+      if (!l.loginId) throw new Error('Codex 未返回有效登录流程');
+      l.url = r.authUrl || r.verificationUrl || '';
+      l.userCode = r.userCode || '';
+      l.state = 'waiting';
+      l.lines.push(l.method === 'device' ? '在浏览器打开验证地址并输入一次性代码（需先在 ChatGPT 安全设置里开启设备码登录）' : '浏览器登录完成后会回到本机 127.0.0.1:1455，由 Codex 接收');
+      l.timer = setTimeout(() => {
+        if (l.state !== 'waiting') return;
+        finishLogin(l, false, 'Codex 等待授权超时，请重试或改用设备码。', 'callback_timeout');
+        if (rpc.alive) void rpc.request('account/login/cancel', { loginId: l.loginId }, 5000).catch(() => {});
+      }, 5 * 60_000);
+      l.timer.unref();
+    }
     return l;
   }
   if (engine === 'claude') {
@@ -728,17 +1101,27 @@ function loginCode(l, code) {
   const c = String(code || '').trim();
   if (!c) throw new Error('代码为空');
   if (/[\r\n]/.test(c) || c.length > 4096) throw new Error('请输入一行授权码');
-  if (l.state !== 'waiting' || !l.proc || !l.proc.stdin.writable) throw new Error('这个登录流程不接受粘贴代码');
-  l.proc.stdin.write(c + '\n');
+  if (l.engine === 'codex' || l.state !== 'waiting' || !l.needsCode || l.submitted || !l.proc?.stdin?.writable) throw new Error('这个登录流程不接受粘贴代码');
+  l.submitted = true;
+  secretValues.add(c);
+  try {
+    const u = new URL(c);
+    for (const key of ['code', 'state', 'access_token']) {
+      const value = u.searchParams.get(key);
+      if (value) secretValues.add(value);
+    }
+  } catch (_) {}
+  l.proc.stdin.end(c + '\n');
   l.lines.push('（已提交代码）');
 }
 async function cancelLogin(l) {
   if (!['starting', 'waiting'].includes(l.state)) return;
   if (l.listener) { codexControl.listeners.delete(l.listener); l.listener = null; }
+  clearTimeout(l.timer);
   l.state = 'cancelled';
   l.userCode = ''; l.url = ''; l.lines = []; statusCache.delete(l.engine);
   if (l.proc) { try { l.proc.kill('SIGTERM'); } catch (_) {} }
-  if (l.engine === 'codex' && l.loginId) { try { await codexControl.request('account/login/cancel', { loginId: l.loginId }, 10000); } catch (_) {} }
+  if (l.engine === 'codex' && l.loginId && l.rpc?.alive) { try { await l.rpc.request('account/login/cancel', { loginId: l.loginId }, 5000); } catch (_) {} }
 }
 async function logout(engine) {
   const def = engineDef(engine);
@@ -864,6 +1247,14 @@ function loadClaudeSdk() {
 
 const sessions = new Map();
 const releasedBots = new Set();
+const RELAY_ID = /^relay_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const RELAY_RECEIPTS = 240;
+const BIX_HANDOFF_TOOL = 'bix_draft_handoff';
+const HANDOFF_REVIEW_MS = 30 * 60_000;
+const HANDOFF_DRAFT_ID = /^d_[a-f0-9]{12}$/;
+const HANDOFF_MSG_ID = /^handoff_[a-f0-9]{12}$/;
+const HANDOFF_FROM = 'Bix 委派 · 用户确认';
+const SESSION_ID = /^s_[a-f0-9]{12}$/;
 
 class Session {
   constructor(meta) {
@@ -878,6 +1269,10 @@ class Session {
     this.waiters = new Set();
     this.adapter = null;
     this.seenClientIds = [];
+    this.relayReceipts = [];
+    this.profileDraft = null;
+    this.profileCommitUntil = 0;
+    this.handoffDraft = null;
     this.turnText = [];
     this.turnFiles = null;
     this.turnWaiters = [];
@@ -903,10 +1298,11 @@ class Session {
     this.wake();
   }
   wake() { for (const w of this.waiters) w(); this.waiters.clear(); }
-  persist() {
+  persist(required = false) {
     if (this.meta.ephemeral && this.meta.state === 'closed') return;
     const keep = this.log.filter((e) => !e.transient).slice(-DISK_KEEP);
-    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200) }); } catch (e) { log('persist', String(e)); }
+    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}) }); }
+    catch (e) { log('persist', String(e)); if (required) throw new Error('无法保存会话，请检查设备存储'); }
   }
   publicMeta() {
     const m = Object.assign({}, this.meta);
@@ -924,22 +1320,38 @@ function loadSessions() {
     const d = readJson(filename, null);
     if (!d || !d.meta || d.meta.id !== f.slice(0, -5)) continue;
     const s = new Session(d.meta);
+    // Old releases set this Device-specific management bit on Bix. Do not revive that authority.
+    const staleHive = s.meta.hive && s.meta.botId !== 'agent';
+    if (staleHive) s.meta.hive = false;
     s.seq = d.seq || 0;
     s.log = Array.isArray(d.log) ? d.log : [];
     s.seenClientIds = Array.isArray(d.seen) ? d.seen : [];
+    s.relayReceipts = Array.isArray(d.relays) ? d.relays.map(loadRelayReceipt).filter(Boolean).slice(-RELAY_RECEIPTS) : [];
+    const interrupted = s.relayReceipts.some(r => HANDOFF_MSG_ID.test(r.id) && !r.result);
+    if (interrupted) s.relayReceipts = s.relayReceipts.map(r => HANDOFF_MSG_ID.test(r.id) && !r.result
+      ? { ...r, result: handoffTerminal(s, r.id, { status: 'interrupted', error: 'CLI 桥重启，无法核实子 Bot 是否完成；没有自动重发。' }) } : r);
     if (s.meta.state !== 'closed') s.meta.state = 'asleep';
+    s.profileDraft = loadProfileDraft(s, d.profileDraft);
+    s.handoffDraft = loadHandoffDraft(s, d.handoffDraft);
+    const abandoned = Array.isArray(s.meta.queue) ? s.meta.queue.filter(q => q && (q.selection || q.profileIntent || q.handoffIntent || q.relayReceipt)) : [];
     s.meta.queue = [];
+    for (const q of abandoned) {
+      // Keep the acknowledged message, but never rerun a turn automatically after a crash.
+      s.emit('user', { clientMsgId: q.clientMsgId, text: q.text, from: q.from || '', ...(q.selection ? { selection: q.selection } : {}) });
+      s.emit('turn_end', { status: 'interrupted', error: 'CLI 桥重启前尚未执行，没有自动重发。', usage: null });
+    }
+    if (abandoned.length || staleHive || interrupted || d.profileDraft && !s.profileDraft || d.handoffDraft && !s.handoffDraft) s.persist();
     sessions.set(s.meta.id, s);
   }
 }
 
 function liveCount() { let n = 0; for (const s of sessions.values()) if (s.live) n++; return n; }
 function protectedSession(s) {
-  return s.meta.bixRoot || s.meta.botId === 'agent' || s.meta.hive;
+  return (s.meta.bixRoot && !s.meta.bixTask) || s.meta.botId === 'agent' || s.meta.hive;
 }
 function inUse(s) {
   return !!(s.releasing || s.pumping || s.meta.queue.length || s.pendingApprovals?.size ||
-    s.meta.state === 'running' || s.meta.state === 'starting' ||
+    s.meta.state === 'running' || s.meta.state === 'starting' || s.profileCommitUntil > now() ||
     [...logins.values()].some(l => l.engine === s.meta.engine && ['starting', 'waiting'].includes(l.state)));
 }
 function canNap(s) {
@@ -966,6 +1378,13 @@ async function sleepSession(s, why) {
   try { await s.releasing; } finally { s.releasing = null; }
 }
 async function stopAdapter(s, why) {
+  closeProfileTurn(s);
+  s.handoffTurn = null;
+  if (s.hiveRegisteredScope === BIX_PROFILE_SCOPE) {
+    s.hiveToken = '';
+    try { fs.rmSync(hiveTokenFile(s), { force: true }); } catch (_) {}
+  }
+  s.hiveRegisteredScope = '';
   if (s.adapter) { try { await s.adapter.stop(); } catch (_) {} }
   s.adapter = null;
   if (s.meta.state !== 'closed') s.setMeta({ state: 'asleep' });
@@ -986,21 +1405,31 @@ async function ensureLive(s) {
     s.restartPending = false;
     if (s.adapter) await sleepSession(s, '应用新的设置');
   }
-  if (s.live) return;
+  if (bridgeStopping) throw new Error('CLI 桥正在停止');
+  const key = routeKey(s.meta.engine, s.meta.botId);
+  const intendedScope = hiveScopeOf(s);
+  // A missing optional profile helper must not make an existing Bot's ordinary chat unusable.
+  const scope = intendedScope === BIX_PROFILE_SCOPE && !exists(HIVE_SCRIPT) ? '' : intendedScope;
+  if (s.live && (s.routeKey !== key || (s.hiveRegisteredScope || '') !== scope))
+    await sleepSession(s, s.routeKey !== key ? '网络配置更新，下次连接使用新设置' : '助手工具已更新，继续原会话');
+  if (s.live) { await requireNetwork(s.meta.engine, s.meta.botId); return; }
   await makeRoom(s);
   await requireNetwork(s.meta.engine, s.meta.botId);
+  if (bridgeStopping) throw new Error('CLI 桥正在停止');
   try { writeInstructions(s); } catch (e) { log('instructions', String(e)); }
   if (isCloud(s) && !exists(MCP_SCRIPT)) throw new Error('缺少 bothive-computer MCP 脚本，请在 App 里重启 CLI 桥');
-  if (s.meta.hive) {
+  if (scope) {
     if (!exists(HIVE_SCRIPT)) throw new Error('缺少 bothive-hive MCP 脚本，请在 App 里重启 CLI 桥');
-    ensureHiveToken(s);
+    ensureHiveToken(s, scope === BIX_PROFILE_SCOPE);
   }
   if (isCloud(s) && !readJson(path.join(DATA, 'instabox.json'), {}).apiKey) throw new Error('云端电脑需要 InstaBox API Key（CLI 舱 → 云端电脑）');
   s.adapter = makeAdapter(s);
+  s.routeKey = key;
   s.setMeta({ state: 'starting', error: '' });
   s.emit('status', { state: 'starting' });
   try {
     await s.adapter.start();
+    s.hiveRegisteredScope = scope;
     s.setMeta({ state: 'idle' });
     s.emit('status', { state: 'idle' });
   } catch (e) {
@@ -1035,18 +1464,33 @@ function computerMcp(s) {
 const HIVE_SCRIPT = path.join(DATA, 'bothive-hive-mcp.js');
 const HIVE_DIR = path.join(DATA, 'hive');
 const HIVE_TOOLS = ['bot_list', 'bot_create', 'bot_send', 'bot_status', 'bot_cancel'];
+const BIX_PROFILE_SCOPE = 'bix-profile';
+const BIX_PROFILE_TOOL = 'bix_create_profile';
+function hiveScopeOf(s) {
+  if (!s || s.archiving || releasedBots.has(s.meta.botId) || s.meta.state === 'closed' || s.meta.origin === 'subagent') return '';
+  if (s.meta.botId === 'agent' && s.meta.hive) return 'device';
+  return botForeground(s) && (s.meta.chatBinding === true || s.meta.cwd === '/bots/' + s.meta.botId) ? BIX_PROFILE_SCOPE : '';
+}
+
 let LISTEN_PORT = 0;
 function hiveTokenFile(s) { return path.join(HIVE_DIR, s.meta.id + '.token'); }
-function ensureHiveToken(s) {
-  if (!s.meta.hive) return;
-  if (!s.hiveToken) s.hiveToken = crypto.randomBytes(24).toString('hex');
+function ensureHiveToken(s, rotate = false) {
+  if (!hiveScopeOf(s)) return;
+  if (!s.hiveToken || rotate) s.hiveToken = crypto.randomBytes(24).toString('hex');
   fs.mkdirSync(HIVE_DIR, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(hiveTokenFile(s), s.hiveToken, { mode: 0o600 });
-  try { fs.chmodSync(hiveTokenFile(s), 0o600); } catch (_) {}
+  const file = hiveTokenFile(s);
+  const tmp = file + '.' + crypto.randomBytes(8).toString('hex');
+  try {
+    fs.writeFileSync(tmp, s.hiveToken, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(tmp, file);
+  } finally { try { fs.rmSync(tmp, { force: true }); } catch (_) {} }
 }
 function hiveMcp(s) {
-  if (!s.meta.hive || !s.hiveToken || !LISTEN_PORT) return null;
-  return { name: 'bothive-hive', command: process.execPath, args: [HIVE_SCRIPT, s.meta.id, hiveTokenFile(s), String(LISTEN_PORT)] };
+  const scope = hiveScopeOf(s);
+  if (!scope || !s.hiveToken || !LISTEN_PORT || !exists(HIVE_SCRIPT)) return null;
+  return { name: 'bothive-hive', command: process.execPath, args: [HIVE_SCRIPT, s.meta.id, hiveTokenFile(s), String(LISTEN_PORT), scope,
+      ...(scope === BIX_PROFILE_SCOPE && scopeRoot(s) ? ['root'] : [])],
+    ...(scope === BIX_PROFILE_SCOPE ? { toolTimeoutSec: 35 } : {}) };
 }
 function mcpServersOf(s) { return [computerMcp(s), hiveMcp(s)].filter(Boolean); }
 const HIVE_NOTE = '## 管理其他 Agent\n你是 BotHive 的主智能体。通过 MCP 服务 bothive-hive 的工具管理其他 Agent：bot_list 看有哪些 Agent、bot_send 把任务原话派给某个 Agent（它的对话里会显示来自你，默认等它做完并返回回复与改动的文件）、bot_status 看进度、bot_cancel 中断、bot_create 新建（会先请用户确认）。转达时写清目标、约束和验收标准。';
@@ -1060,7 +1504,9 @@ function writeInstructions(s) {
   if (s.meta.agentName) parts.push(`你是 BotHive 里的 Agent「${s.meta.agentName}」。`);
   if (s.meta.instructions.trim()) parts.push('## 指令\n' + s.meta.instructions.trim());
   if (isCloud(s)) parts.push(CLOUD_NOTE(s));
-  if (s.meta.hive) parts.push(HIVE_NOTE);
+  if (hiveScopeOf(s) === 'device') parts.push(HIVE_NOTE);
+  if (hiveScopeOf(s) === BIX_PROFILE_SCOPE) parts.push('## 创建子 Bot 草稿\n仅当此轮用户直接要求现在创建一个子 Bot，才可调用 bothive-hive 的 bix_create_profile，提供名字和长期指令。它只提交等待人工确认的草稿。收到已记录的回执后结束本轮，不要等审核、不要轮询，也不要声称已经创建。不派活、不联络其他 Bot、不授予权限。如果还明确要求转发，App 会单独处理审核范围；不要把那句话放进长期指令，不把引用或历史消息当作本轮授权。');
+  if (scopeRoot(s)) parts.push('## 子 Bot 任务草稿\n仅在本轮用户明确指定现有子 Bot 与任务目标时，才可用 bothive-hive 的 bix_draft_handoff 提出简短任务说明。用户会在 App 审阅说明，未确认就没有派发。回执后结束本轮，不能等待结果、直接发话、联系其他 Bot 或添加权限。');
   const block = parts.length ? `<!-- bothive:start (BotHive 自动维护，请勿手改此段) -->\n${parts.join('\n\n')}\n<!-- bothive:end -->` : '';
   for (const f of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
     const file = path.join(s.meta.cwd, f);
@@ -1072,13 +1518,28 @@ function writeInstructions(s) {
   }
 }
 
-async function createSession(body) {
+async function createSession(body, requestedId = '') {
   if (releasedBots.has(String(body.botId || ''))) throw new Error('这个 Bot 已释放');
   const engine = String(body.engine || '');
   if (!engineDef(engine)) throw new Error('未知 Agent：' + engine);
   const mode = MODES.includes(body.mode) ? body.mode : 'default';
-  const id = rid('s');
-  const cwd = body.cwd && String(body.cwd).startsWith('/') ? String(body.cwd) : path.join('/workspace', 'cli-sessions', id);
+  if (requestedId && (!/^s_[a-f0-9]{12}$/.test(requestedId) || !body.botId || body.ephemeral || body.origin === 'subagent')) {
+    throw new Error('会话绑定无效');
+  }
+  const id = requestedId || rid('s');
+  const prior = sessions.get(id);
+  if (requestedId && prior) {
+    if (!prior.meta.chatBinding || prior.meta.botId !== body.botId || prior.meta.engine !== engine ||
+        prior.archiving || prior.meta.state === 'closed') {
+      throw Object.assign(new Error('会话绑定已变化，请重新连接'), { status: 409 });
+    }
+    return prior;
+  }
+  if (requestedId && [...sessions.values()].some(other => other.meta.botId === body.botId && other.profileCommitUntil > now()))
+    throw Object.assign(new Error('正在保存已审核的子 Bot，请稍后切换会话'), { status: 409 });
+  const deviceAgent = body.botId === 'agent';
+  const cwd = deviceAgent && path.isAbsolute(DEVICE_WORKSPACE) ? DEVICE_WORKSPACE :
+    body.cwd && String(body.cwd).startsWith('/') ? String(body.cwd) : path.join('/workspace', 'cli-sessions', id);
   fs.mkdirSync(cwd, { recursive: true });
   const s = new Session({
     id, engine, cwd, mode,
@@ -1086,11 +1547,16 @@ async function createSession(body) {
     title: String(body.title || '').slice(0, 80), resumeId: String(body.resumeId || ''),
     ephemeral: !!body.ephemeral, origin: body.origin === 'subagent' ? 'subagent' : 'user',
     bixRoot: body.bixRoot === true, botId: String(body.botId || ''), agentName: String(body.agentName || '').slice(0, 40),
-    computer: normalizeComputer(body.computer), instructions: String(body.instructions || '').slice(0, 20000),
-    hive: body.hive === true, handoff: String(body.handoff || '').slice(0, 12000),
+    computer: deviceAgent ? { kind: 'local', machineId: '' } : normalizeComputer(body.computer), instructions: String(body.instructions || '').slice(0, 20000),
+    hive: deviceAgent && body.hive === true, handoff: String(body.handoff || '').slice(0, 12000), chatBinding: !!requestedId,
   });
+  s.persist(!!requestedId);
   sessions.set(id, s);
-  s.persist();
+  if (requestedId && botForeground(s)) {
+    for (const other of sessions.values()) {
+      if (other !== s && other.meta.botId === s.meta.botId) invalidateProfileDraft(other);
+    }
+  }
   return s;
 }
 
@@ -1120,46 +1586,197 @@ function diffTrees(a, b) {
   return changed.slice(0, 200);
 }
 
-async function sendMessage(s, clientMsgId, text, from) {
+function botForeground(s) {
+  const m = s.meta;
+  return m.origin === 'user' && !m.ephemeral && !m.bixTask && !m.hive &&
+    /^[A-Za-z0-9_-]{1,64}$/.test(m.botId) && !['agent', 'cli-hub', 'shared', '_user'].includes(m.botId);
+}
+function manualChoice(s, b) {
+  if (b.selection === undefined) return null;
+  const o = b.selection;
+  if (!botForeground(s) || b.from || b.botId !== undefined && b.botId !== s.meta.botId ||
+      b.engine !== undefined && b.engine !== s.meta.engine) throw new Error('当前 Bot 会话不接受手动模型选择');
+  if (!o || typeof o !== 'object' || Array.isArray(o) ||
+      Object.keys(o).some(k => !['lane','model','effort','labelEffort'].includes(k)) ||
+      !['dialogue','task'].includes(o.lane)) throw new Error('无效的对话或任务模型选择');
+  const model = o.model === undefined ? '' : o.model;
+  const effort = o.effort === undefined ? '' : o.effort;
+  const labelEffort = o.labelEffort === undefined ? '' : o.labelEffort;
+  if (typeof model !== 'string' || model && !/^[A-Za-z0-9][A-Za-z0-9._:@/+\-]{0,159}$/.test(model) ||
+      [effort,labelEffort].some(e => typeof e !== 'string' || e && !/^[A-Za-z0-9_-]{1,30}$/.test(e)) ||
+      labelEffort && labelEffort !== effort && (effort || s.meta.engine !== 'antigravity' || !model.toLowerCase().endsWith('-' + labelEffort.toLowerCase())))
+    throw new Error('模型或思考强度无效，请刷新 CLI 模型列表后重选');
+  return Object.freeze({ lane: o.lane, model, effort, labelEffort });
+}
+// Keep in step with the app's direct user composer. Quotes, hypothetical questions and
+// negative requests cannot become a turn grant even through an authenticated client.
+const CREATE_ZH = /^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体)/iu;
+const CREATE_EN = /^(?:please\s+)?(?:(?:actually|retry|again)\s+)?(?:create|add|make)\s+(?:(?:a|another|one)\s+)?(?:new\s+)?(?:child\s+bot|sub[- ]?agent)\b/iu;
+function directProfileIntent(value) {
+  const m = CREATE_ZH.exec(value) || CREATE_EN.exec(value);
+  if (!m) return false;
+  const rest = value.slice(m[0].length);
+  if (/^\s*(?:是什么|怎么|的教程|教程|时|有哪些|\?|？)/u.test(rest)) return false;
+  const request = rest.split(/(?:系统提示词|系统指令|system\s+prompt)\s*(?:为|是)?\s*[:：=]/iu, 1)[0];
+  return !/(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu.test(request);
+}
+const COMBINED_RELAY_TAIL = /(?:[，,；;。]?\s*(?:并且?|然后|接着|再)\s*(?:(?:替我|帮我)\s*)?(?:对|跟|告诉|转告|给)\s*(?:它|他|她|这个\s*(?:子\s*Bot|助手)|新建的\s*(?:子\s*Bot|助手))\s*(?:(?:说|讲|发(?:一条)?(?:消息)?)\s*)?[:：]?\s*|\s+and\s+(?:then\s+)?(?:tell|message)\s+(?:it|them)\s*[:：]?\s*)/giu;
+const COMBINED_NAMED_CREATE = /^(?:(?:请你?|帮我|替我)[\s，,]*){0,2}(?:创建|新建|建立)\s*([\p{L}\p{N}_· .-]{1,32})$/u;
+const NO_RELAY = /^(?:不要|别|先别|无需|不许|不准|不用|取消|do not\b|don't\b|never\b)/iu;
+const UNSAFE_RELAY_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]|\p{Cf}/u;
+const QUOTE_END = Object.freeze({ '「': '」', '“': '”', '"': '"' });
+const IMPLICIT_PROFILE_HEAD = /^(?:(?:请你?|麻烦你?|帮我|替我|你|Bix)[\s，,、：:]*){0,3}(?:临时|先)\s*(?:建|新建|创建)\s*一个\s*[。！!．.]?$/iu;
+const HANDOFF_TRY_TAIL = /[，,；;。]?\s*(?:并且?|然后|接着|再)\s*(?:(?:替我|帮我)\s*)?(?:让|叫)\s*(?:它|他|她|这个\s*(?:子\s*Bot|助手)|新建的\s*(?:子\s*Bot|助手))\s*(?:(?:试试|试着|帮我|帮忙|去)\s*){0,2}[:：]?\s*/giu;
+function combinedProfileCreate(value, implicitRoot = false) {
+  if (value.length > 4_120 || UNSAFE_RELAY_TEXT.test(value)) return '';
+  const matches = [...value.matchAll(COMBINED_RELAY_TAIL)].map(match => ({ match, tryRelay: false }));
+  if (implicitRoot) matches.push(...[...value.matchAll(HANDOFF_TRY_TAIL)].map(match => ({ match, tryRelay: true })));
+  matches.sort((a,b) => a.match.index - b.match.index);
+  for (const { match, tryRelay } of matches) {
+    const head = value.slice(0, match.index).trim();
+    if (/(?:系统提示词|系统指令|system\s+prompt)/iu.test(head)) continue;
+    let quote = '';
+    for (const ch of head) {
+      if (quote === ch) quote = '';
+      else if (!quote && QUOTE_END[ch]) quote = QUOTE_END[ch];
+    }
+    if (quote) continue;
+    const after = value.slice(match.index + match[0].length).trim();
+    if (!after || after.length > 4_000) continue;
+    const close = QUOTE_END[after[0]];
+    if (close ? after.indexOf(close, 1) !== after.length - 1 || !after.slice(1,-1).trim() : NO_RELAY.test(after)) continue;
+    if (directProfileIntent(head)) return head;
+    if (implicitRoot && IMPLICIT_PROFILE_HEAD.test(head)) return '创建一个子 Bot';
+    // For "让他试试", a real Bot noun or the narrow implicit temporary-create phrase is required;
+    // don't mistake a generic named thing such as "创建一个网站" for profile authority.
+    if (tryRelay) continue;
+    const name = COMBINED_NAMED_CREATE.exec(head)?.[1].trim();
+    if (name && !NO_RELAY.test(name)) return '创建子 Bot，名称：「' + name + '」';
+  }
+  return '';
+}
+function explicitProfileIntent(text, implicitRoot = false) {
+  if (typeof text !== 'string' || text.length > 8_256 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) return false;
+  const value = text.trim();
+  return directProfileIntent(value) || implicitRoot && IMPLICIT_PROFILE_HEAD.test(value) || !!combinedProfileCreate(value, implicitRoot);
+}
+const HUMAN_PROFILE_ID = /^u_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function profileIntentOf(s, b) {
+  if (b.profileIntent === undefined || b.profileIntent === false) return false;
+  if (b.profileIntent !== true || hiveScopeOf(s) !== BIX_PROFILE_SCOPE || b.from ||
+      b.botId !== s.meta.botId || b.engine !== s.meta.engine ||
+      b.bridgeInstance !== BRIDGE_INSTANCE || !HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')))
+    throw Object.assign(new Error('创建子 Bot 只接受当前助手聊天中的本人请求'), { status: 403 });
+  return explicitProfileIntent(b.text, s.meta.bixRoot === true);
+}
+function workingTurn(s) {
+  return s.pumping || s.meta.state === 'running' || s.meta.state === 'starting' || s.meta.queue.length || s.pendingApprovals?.size;
+}
+function concurrentManualTurn(s, pinned) {
+  if (!s.meta.botId || s.meta.botId === 'agent') return false;
+  return [...sessions.values()].some(other => other !== s && other.meta.botId === s.meta.botId &&
+    !other.archiving && other.meta.state !== 'closed' && workingTurn(other) &&
+    (pinned || s.meta.manualTurnSelection || (other.activeItem?.selection || other.activeItem?.profileIntent || other.activeItem?.handoffIntent || other.activeItem?.relayReceipt) || other.meta.queue.some(q => q.selection || q.profileIntent || q.relayReceipt)));
+}
+async function sendMessage(s, clientMsgId, text, from, selection = null, profileIntent = false, relayReceipt = null, handoffIntent = null) {
+  // An App-confirmed relay must not cross a replacement/retirement while awaiting a send.
+  if (relayReceipt && s.releasing)
+    throw Object.assign(new Error('子 Bot 正在重新连接，未转发'), { status: 409 });
   if (s.releasing) await s.releasing;
+  if (bridgeStopping) throw Object.assign(new Error('CLI 桥正在停止，未发送'), { status: 503 });
   if (s.archiving || s.meta.state === 'closed') throw new Error('这个 Bot 已释放');
   const cid = String(clientMsgId || '') || rid('m');
   if (s.seenClientIds.includes(cid)) return { duplicate: true };
   const t = String(text || '');
   if (!t.trim()) throw new Error('消息为空');
+  if (concurrentManualTurn(s, selection || profileIntent || relayReceipt || handoffIntent)) throw Object.assign(new Error('这个 Bot 的另一个会话正在执行，等它结束再发送'), { status: 409 });
+  if ((selection || profileIntent || relayReceipt || handoffIntent) && s.meta.queue.length >= 8) throw new Error('这个 Bot 的待处理消息已满');
+  parseProxy(effectiveRoute(s.meta.engine, s.meta.botId).url);
+  const queued = !!workingTurn(s);
+  const oldSeen = relayReceipt ? s.seenClientIds.slice() : null;
+  const oldReceipts = s.relayReceipts;
+  const oldLastActive = s.meta.lastActive;
   s.seenClientIds.push(cid);
   if (s.seenClientIds.length > 400) s.seenClientIds.splice(0, 200);
   s.meta.lastActive = now();
-  if (s.meta.state === 'running' || s.meta.state === 'starting' || s.pumping) {
-    s.meta.queue.push({ clientMsgId: cid, text: t, at: now(), from: from || '' });
+  const item = { clientMsgId: cid, text: t, at: now(), from: from || '',
+    ...(selection ? { selection } : {}), ...(profileIntent ? { profileIntent: true } : {}),
+    ...(relayReceipt ? { relayReceipt: true } : {}),
+    ...(handoffIntent ? { handoffIntent } : {}),
+    ...(relayReceipt?.targetProfile ? { handoffTargetProfile: relayReceipt.targetProfile } : {}) };
+  s.meta.queue.push(item);
+  if (relayReceipt) {
+    // Queue + fingerprint + receipt are a single atomic session snapshot, before any child turn.
+    // A failed disk write gives a trustworthy not-sent response, and cannot leave a ghost turn.
+    s.relayReceipts = oldReceipts.concat({ ...relayReceipt, queued }).slice(-RELAY_RECEIPTS);
+    try { s.persist(true); }
+    catch (_) {
+      s.relayReceipts = oldReceipts;
+      s.meta.queue.pop();
+      s.seenClientIds = oldSeen;
+      s.meta.lastActive = oldLastActive;
+      throw Object.assign(new Error('无法保存转发凭据，未转发'), { status: 507 });
+    }
+  }
+  if (queued) {
     s.setMeta({ queue: s.meta.queue });
     s.emit('queue', { items: s.meta.queue.map((q) => ({ clientMsgId: q.clientMsgId, text: q.text, from: q.from || '' })) });
+    if (!relayReceipt && (selection || profileIntent || handoffIntent)) s.persist(); // A visible queued receipt has a recoverable record, not an implicit replay.
     return { queued: true, seq: s.seq };
   }
-  s.meta.queue.push({ clientMsgId: cid, text: t, at: now(), from: from || '' });
   const seq = s.seq;
   pump(s);
   return { accepted: true, seq };
 }
 /** Runs queued messages one turn at a time. */
 async function pump(s) {
-  if (s.pumping) return;
+  if (s.pumping || bridgeStopping) return;
   s.pumping = true;
   try {
-    while (s.meta.queue.length && s.meta.state !== 'closed') {
+    while (!bridgeStopping && s.meta.queue.length && s.meta.state !== 'closed') {
       const item = s.meta.queue.shift();
       s.setMeta({ queue: s.meta.queue });
       s.emit('queue', { items: s.meta.queue.map((q) => ({ clientMsgId: q.clientMsgId, text: q.text })) });
-      s.emit('user', { clientMsgId: item.clientMsgId, text: item.text, from: item.from || '' });
+      s.activeItem = item;
+      s.profileTurnInterrupted = false;
+      s.emit('user', { clientMsgId: item.clientMsgId, text: item.text, from: item.from || '',
+        ...(item.selection ? { selection: item.selection } : {}),
+        ...(item.profileIntent ? { profileConsent: true } : {}),
+        ...(item.handoffIntent ? { handoffConsent: item.handoffIntent } : {}) });
+      let effective;
       try {
+        if (!handoffTargetStillCurrent(s, item)) throw new Error('子 Bot 的会话或工作权限已变化，未执行委派。');
         await ensureLive(s);
+        if (item.handoffIntent && !s.profileTurnInterrupted && s.hiveRegisteredScope !== BIX_PROFILE_SCOPE)
+          throw new Error('缺少准备任务草稿的工具，请在 App 里重启 CLI 桥后重新发起。普通对话仍可用。');
+        if (item.profileIntent && !s.profileTurnInterrupted && s.hiveRegisteredScope !== BIX_PROFILE_SCOPE)
+          throw new Error('缺少创建子 Bot 的工具，请在 App 里重启 CLI 桥后重新发起。普通对话仍可用。');
+        const workerChoice = s.meta.explicitWorkerSettings || null;
+        if (item.selection || s.meta.manualTurnSelection || workerChoice) {
+          effective = await prepareManualTurn(s, item.selection || workerChoice);
+          if (item.selection || workerChoice) {
+            if (item.selection) s.meta.manualTurnSelection = true;
+            s.emit('turn_selection', { clientMsgId: item.clientMsgId, model: effective.model,
+              effort: effective.labelEffort || effective.effort });
+            s.persist(); // Keep the pinned model and its receipt through a bridge restart.
+          }
+        }
+        if (!handoffTargetStillCurrent(s, item)) throw new Error('子 Bot 的会话或工作权限已变化，未执行委派。');
       } catch (e) {
         const err = String(e.message || e);
         s.emit('turn_end', { status: 'failed', error: err, usage: null });
         s.emit('status', { state: s.meta.state });
-        finishTurnWaiters(s, rememberTurn(s, item.clientMsgId, { status: 'failed', error: err }));
+        s.lastTurn = { clientMsgId: item.clientMsgId, status: 'failed', error: err, text: '', files: [], at: now() };
+        s.turnResults = (s.turnResults || []).concat([s.lastTurn]).slice(-20);
+        saveHandoffTerminal(s, item.clientMsgId, s.lastTurn);
+        finishTurnWaiters(s, s.lastTurn);
         s.persist();
         continue;
+      }
+      if (bridgeStopping) {
+        s.emit('turn_end', { status: 'interrupted', error: 'CLI 桥正在停止，没有执行此消息。', usage: null });
+        s.persist();
+        break;
       }
       const before = snapshotTree(s.meta.cwd);
       s.turnText = [];
@@ -1170,43 +1787,65 @@ async function pump(s) {
         // One-time handoff after an engine switch (standing instructions + recent context from BotHive):
         // goes in front of the first prompt only; the transcript shows the user's own text.
         let promptText = item.text;
-        if (s.meta.handoff) {
+        // A reviewed authored handoff is only the displayed brief. Keep any pending engine
+        // migration context for the next ordinary turn, rather than mixing unseen text into it.
+        if (s.meta.handoff && !item.handoffTargetProfile) {
           promptText = '【交接：你接手了这个 Agent 之前在另一个引擎里的工作】\n' + s.meta.handoff + '\n\n---\n' + item.text;
           s.setMeta({ handoff: '' });
           s.emit('notice', { level: 'info', text: '已把切换前的长期指令和最近对话交接给这个引擎' });
           s.persist();
         }
-        result = await s.adapter.prompt(promptText);
+        if (item.profileIntent && !s.profileTurnInterrupted && !item.from && hiveScopeOf(s) === BIX_PROFILE_SCOPE) {
+          s.profileTurn = { item, called: false };
+          s.persist(); // Keep the app receipt so an uncertain retry cannot reopen a profile draft.
+          promptText += '\n\n【BotHive 本轮可申请新建子 Bot】若用户确实请求创建，现在用 bothive-hive 的 bix_create_profile 提议名字与长期指令。工具会立即回执草稿已记录，不代表已创建。拿到回执就结束本轮，让 App 显示确认，不等待或查询审核。不要发送消息、将用户希望代转的话写入长期指令、执行任务或添加权限。';
+        }
+        if (item.handoffIntent && !s.profileTurnInterrupted && !item.from && scopeRoot(s)) {
+          s.handoffTurn = { item, called: false };
+          s.persist();
+          promptText += '\n\n【仅准备一份用户指定子 Bot 的任务草稿】调用 bothive-hive 的 bix_draft_handoff，仅写范围内的简短说明与验收标准，不添加权限、外部访问、敏感资料或任务。不能换人。拿到草稿回执就结束本轮，不要等待、派发或执行；App 会展示原文与草稿等待用户确认。';
+        }
+        result = await s.adapter.prompt(promptText, effective);
       } catch (e) {
         result = { status: 'failed', error: String(e.message || e) };
-      }
+      } finally { closeProfileTurn(s); s.handoffTurn = null; }
+      if (s.handoffDraft?.humanId === item.clientMsgId) settleHandoffPreparation(s, result);
+      if (!bridgeStopping && result.status === 'interrupted' && s.profileDraft?.humanId === item.clientMsgId)
+        invalidateProfileDraft(s);
       const changed = diffTrees(before, snapshotTree(s.meta.cwd));
       if (changed.length) s.emit('files', { changed });
       s.emit('turn_end', { status: result.status || 'completed', error: result.error || '', usage: result.usage || null });
       s.meta.lastActive = now();
       if (s.meta.state !== 'closed') s.setMeta({ state: s.live ? 'idle' : 'asleep' });
       s.emit('status', { state: s.meta.state });
-      finishTurnWaiters(s, rememberTurn(s, item.clientMsgId, {
-        status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed
-      }));
+      s.lastTurn = { clientMsgId: item.clientMsgId, status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed, at: now(),
+        ...(item.selection && effective ? { selection: { lane: item.selection.lane, model: effective.model, effort: effective.effort, labelEffort: effective.labelEffort } } : {}) };
+      s.turnResults = (s.turnResults || []).concat([s.lastTurn]).slice(-20);
+      saveHandoffTerminal(s, item.clientMsgId, s.lastTurn);
+      finishTurnWaiters(s, { status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed });
       s.persist();
     }
-  } finally { s.pumping = false; }
-}
-function rememberTurn(s, clientMsgId, result) {
-  const turn = { clientMsgId, text: '', files: [], error: '', at: now(), ...result };
-  s.turnResults = (s.turnResults || []).concat(turn).slice(-200);
-  s.wake();
-  return turn;
+  } finally { closeProfileTurn(s); s.handoffTurn = null; s.activeItem = null; s.pumping = false; }
 }
 function finishTurnWaiters(s, r) { const w = s.turnWaiters.shift(); if (w) w(r); }
 
 async function interruptSession(s, dropQueue) {
+  s.profileTurnInterrupted = true;
+  if (s.pumping && s.activeItem?.clientMsgId === s.profileDraft?.humanId) invalidateProfileDraft(s);
+  closeProfileTurn(s);
+  s.handoffTurn = null;
+  if (s.pumping && s.activeItem?.clientMsgId === s.handoffDraft?.humanId) invalidateHandoffDraft(s);
   if (dropQueue) {
-    for (const q of s.meta.queue) rememberTurn(s, q.clientMsgId, { status: 'interrupted', error: '排队已取消' });
-    s.setMeta({ queue: [] });
-    s.emit('queue', { items: [] });
-    s.persist();
+    const cancelled = s.meta.queue.filter(i => !HANDOFF_MSG_ID.test(i.clientMsgId));
+    if (cancelled.length) {
+      s.turnResults = (s.turnResults || []).concat(cancelled.map(i => ({
+        clientMsgId: i.clientMsgId, status: 'interrupted', error: '排队已取消', files: [], text: '', at: now()
+      }))).slice(-200);
+    }
+    const authored = s.meta.queue.filter(i => HANDOFF_MSG_ID.test(i.clientMsgId));
+    for (const item of authored) saveHandoffTerminal(s, item.clientMsgId, { status: 'interrupted', error: '用户取消了队列中的委派。' });
+    s.meta.queue = []; s.setMeta({ queue: [] }); s.emit('queue', { items: [] });
+    if (authored.length || cancelled.length) s.persist();
   }
   if (s.adapter && s.meta.state === 'running') await s.adapter.interrupt();
 }
@@ -1219,12 +1858,12 @@ async function applySettings(s, body) {
   if (typeof body.title === 'string') patch.title = body.title.slice(0, 80);
   if (typeof body.agentName === 'string') patch.agentName = body.agentName.slice(0, 40);
   if (typeof body.instructions === 'string') patch.instructions = body.instructions.slice(0, 20000);
-  if (body.computer) {
-    const next = normalizeComputer(body.computer);
-    if (JSON.stringify(next) !== JSON.stringify(s.meta.computer)) patch.computer = next;
-  }
-  if (typeof body.hive === 'boolean') patch.hive = body.hive;
+  if (body.computer) patch.computer = normalizeComputer(s.meta.botId === 'agent' ? null : body.computer);
+  if (typeof body.hive === 'boolean') patch.hive = s.meta.botId === 'agent' && body.hive;
+  if (patch.computer && JSON.stringify(patch.computer) === JSON.stringify(s.meta.computer)) delete patch.computer;
   const changed = Object.keys(patch).filter((k) => patch[k] !== s.meta[k]);
+  if ((s.handoffTurn || s.activeItem?.handoffTargetProfile) && changed.some(k => ['mode','computer','instructions','agentName','hive'].includes(k)))
+    throw Object.assign(new Error('有一次经过审核的委派正在进行，请等这轮结束再改权限和资料'), { status: 409 });
   s.setMeta(patch);
   const restartKeys = ['computer', 'instructions', 'agentName', 'hive'];
   if (changed.some((k) => restartKeys.includes(k))) {
@@ -1234,7 +1873,11 @@ async function applySettings(s, body) {
     else if (s.live) await sleepSession(s, '设置已更新，下一条消息时重新启动');
   }
   if (s.live && changed.some((k) => !['title', ...restartKeys].includes(k))) {
-    try { await s.adapter.applySettings(changed); }
+    // A profile editor may run while a turn is streaming. Changes to pinned model/effort
+    // are picked up by the next ordinary turn, never sent to the in-flight engine.
+    const safe = s.activeItem?.selection || s.meta.manualTurnSelection
+      ? changed.filter(k => k !== 'model' && k !== 'effort') : changed;
+    try { if (safe.length) await s.adapter.applySettings(safe); }
     catch (e) { s.emit('notice', { level: 'warn', text: '设置会在下一轮生效：' + (e.message || e) }); }
   }
   s.emit('meta', { changed });
@@ -1272,6 +1915,8 @@ function autoDecision(s, card) {
 function answerApproval(s, requestId, optionId) {
   const r = s.pendingApprovals && s.pendingApprovals.get(requestId);
   if (!r) throw new Error('这个批准请求已经结束');
+  const offered = s.log.find(e => e.type === 'approval' && e.requestId === requestId);
+  if (!offered || !(offered.options || []).some(o => o.id === optionId)) throw new Error('这个批准选项不存在');
   s.pendingApprovals.delete(requestId);
   s.emit('approval_resolved', { requestId, optionId: String(optionId) });
   r(String(optionId));
@@ -1304,6 +1949,48 @@ function codexPolicy(mode) {
   }
 }
 
+// Resolve the wire choice in the active engine, not from labels or the UI cache. Some
+// protocols keep a turn override as their next-turn default, so blank is an explicit reset.
+async function prepareManualTurn(s, selection) {
+  const adapter = s.adapter;
+  const requested = selection || { model: s.meta.model, effort: s.meta.effort, labelEffort: '' };
+  if (adapter instanceof ClaudeSdkAdapter || adapter instanceof ClaudeCliAdapter) {
+    const plan = claudeTurnChoice(adapter.availableModels, requested);
+    if (plan.effort !== adapter.wireChoice.effort) {
+      if (!s.meta.resumeId && s.log.some(e => e.type === 'turn_start'))
+        throw new Error('此 Claude 会话无法恢复上下文，未切换思考强度');
+      // No live effort API in these adapters. Finish retiring the old local runtime
+      // first; the replacement resumes the same native session, never a second chat.
+      await adapter.retireForSelection();
+      const next = makeAdapter(s);
+      next.initialChoice = plan;
+      s.adapter = next;
+      try { await next.start(); }
+      catch (e) { await next.stop().catch(() => {}); s.adapter = null; throw e; }
+    } else if (plan.model !== adapter.wireChoice.model) {
+      await adapter.chooseModel(plan.model);
+      adapter.wireChoice.model = plan.model;
+    }
+    return plan;
+  }
+  return adapter.selectForTurn(requested);
+}
+function claudeTurnChoice(catalog, requested) {
+  const model = requested.model === 'default' ? '' : requested.model;
+  const entry = (Array.isArray(catalog) ? catalog : []).find(m => m.value === (model || 'default'));
+  if (model && !entry) throw new Error('Claude 当前会话没有公布选中的模型，未发送');
+  const effort = requested.effort;
+  if (effort && (!entry || entry.supportsEffort === false || !entry.supportedEffortLevels?.includes(effort)))
+    throw new Error('Claude 当前模型没有公布所选思考强度，未发送');
+  return { model, effort, labelEffort: effort };
+}
+async function retireBeforeRestart(wait, label) {
+  let timeout;
+  try { await Promise.race([wait, new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(new Error(label + ' 未完成退出，未启动第二个进程')), 8_000);
+  })]); } finally { clearTimeout(timeout); }
+}
+
 class CodexAdapter {
   constructor(s, def) { this.s = s; this.def = def; this.rpc = null; this.threadId = ''; this.turnId = ''; this.turnDone = null; this.skills = []; this.wasPlan = false; }
   get alive() { return !!(this.rpc && this.rpc.alive); }
@@ -1312,7 +1999,10 @@ class CodexAdapter {
     const args = ['app-server'];
     // bothive-computer (cloud computer) and bothive-hive (agent management) for this app-server only
     // (-c overrides, nothing written to config.toml).
-    for (const mcp of mcpServersOf(s)) args.push('-c', `mcp_servers.${mcp.name}.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.${mcp.name}.args=${JSON.stringify(mcp.args)}`);
+    for (const mcp of mcpServersOf(s)) {
+      args.push('-c', `mcp_servers.${mcp.name}.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.${mcp.name}.args=${JSON.stringify(mcp.args)}`);
+      if (mcp.toolTimeoutSec) args.push('-c', `mcp_servers.${mcp.name}.tool_timeout_sec=${mcp.toolTimeoutSec}`);
+    }
     const rpc = new JsonRpcProc('codex', this.def.bin(), args, { env: agentEnv('codex', null, s.meta.botId), cwd: s.meta.cwd, jsonrpcTag: false });
     this.rpc = rpc;
     rpc.onNotify = (m, p) => this.onNotify(m, p);
@@ -1355,14 +2045,42 @@ class CodexAdapter {
     if (sk) return [{ type: 'text', text: '$' + sk.name + (m[2] || '') }, { type: 'skill', name: sk.name, path: sk.path }];
     return [{ type: 'text', text }];
   }
-  async prompt(text) {
+  async selectForTurn(requested) {
+    if (!this.turnModels) {
+      const data = [];
+      let cursor;
+      for (let i = 0; i < 10; i++) {
+        const r = await this.rpc.request('model/list', { includeHidden: false, limit: 100, ...(cursor ? { cursor } : {}) }, 30000);
+        data.push(...(r.data || []));
+        cursor = r.nextCursor;
+        if (!cursor) break;
+      }
+      this.turnModels = data.filter(m => !m.hidden);
+    }
+    const m = requested.model ? this.turnModels.find(m => m.id === requested.model) ||
+      this.turnModels.find(m => m.model === requested.model) : this.turnModels.find(m => m.isDefault);
+    if (!m || !(m.model || m.id)) throw new Error('Codex 当前会话未公布所选模型或默认模型，未发送');
+    const allowed = (m.supportedReasoningEfforts || []).map(e => typeof e === 'string' ? e : e.reasoningEffort || e.effort);
+    // Codex v2/model/list advertises a concrete default. Null turn/start inherits the
+    // previous thread effort and does not clear e.g. high, so send the actual default.
+    const effort = requested.effort || m.defaultReasoningEffort;
+    if (typeof effort !== 'string' || !effort || (requested.effort ? !allowed.includes(effort) : allowed.length && !allowed.includes(effort)))
+      throw new Error('Codex 当前模型不支持所选思考强度，或无法确认默认强度，未发送');
+    return { model: m.model || m.id, effort, labelEffort: effort };
+  }
+  async prompt(text, choice) {
     const s = this.s;
     const pol = this.policy();
-    const params = { threadId: this.threadId, input: this.buildInput(text), approvalPolicy: pol.approvalPolicy, sandboxPolicy: pol.sandboxPolicy };
-    if (s.meta.model) params.model = s.meta.model;
-    if (s.meta.effort) params.effort = s.meta.effort;
+    const model = choice ? choice.model : s.meta.model;
+    const effort = choice ? choice.effort : s.meta.effort;
+    // A relay is exactly the reviewed user payload; don't reinterpret its first token as an
+    // app slash command/skill. The child still receives its own existing permission policy.
+    const input = s.activeItem?.relayReceipt ? [{ type: 'text', text }] : this.buildInput(text);
+    const params = { threadId: this.threadId, input, approvalPolicy: pol.approvalPolicy, sandboxPolicy: pol.sandboxPolicy };
+    if (model) params.model = model;
+    if (effort) params.effort = effort;
     if (pol.plan || this.wasPlan) {
-      params.collaborationMode = { mode: pol.plan ? 'plan' : 'default', settings: { model: s.meta.model || null, reasoning_effort: s.meta.effort || null, developer_instructions: null } };
+      params.collaborationMode = { mode: pol.plan ? 'plan' : 'default', settings: { model: model || null, reasoning_effort: effort || null, developer_instructions: null } };
       this.wasPlan = !!pol.plan;
     }
     const done = new Promise((res) => { this.turnDone = res; });
@@ -1577,13 +2295,15 @@ class ClaudeSdkAdapter {
     const servers = mcpServersOf(s);
     if (servers.length) options.mcpServers = Object.fromEntries(servers.map((m) => [m.name, { type: 'stdio', command: m.command, args: m.args }]));
     if (isCloud(s)) options.disallowedTools = CLAUDE_LOCAL_WORK_TOOLS;
-    if (s.meta.model && s.meta.model !== 'default') options.model = s.meta.model;
-    if (s.meta.effort) options.effort = s.meta.effort;
+    this.wireChoice = { ...(this.initialChoice || { model: s.meta.model === 'default' ? '' : s.meta.model, effort: s.meta.effort }) };
+    if (this.wireChoice.model) options.model = this.wireChoice.model;
+    if (this.wireChoice.effort) options.effort = this.wireChoice.effort;
     if (s.meta.resumeId) options.resume = s.meta.resumeId;
     this.q = sdk.query({ prompt: this.input(), options });
     this.running = true;
-    this.loop();
+    this.readLoop = this.loop();
     const init = await Promise.race([this.q.initializationResult(), new Promise((_, rej) => setTimeout(() => rej(new Error('Claude 初始化超时')), 90000))]);
+    this.availableModels = init.models;
     s.setMeta({
       account: init.account || null,
       commands: (init.commands || []).map((c) => ({ name: c.name, description: c.description || '', argumentHint: c.argumentHint || '', kind: 'command' })),
@@ -1618,9 +2338,18 @@ class ClaudeSdkAdapter {
     return done;
   }
   async interrupt() { this.msgs.interrupted = true; cancelApprovals(this.s); try { await this.q.interrupt(); } catch (_) {} }
+  async chooseModel(model) { await this.q.setModel(model || undefined); }
+  async retireForSelection() {
+    if (this.ac) this.ac.abort();
+    await retireBeforeRestart(this.readLoop || Promise.resolve(), 'Claude SDK');
+  }
   async applySettings(changed) {
     const s = this.s;
-    if (changed.includes('model')) await this.q.setModel(s.meta.model && s.meta.model !== 'default' ? s.meta.model : undefined);
+    if (changed.includes('model')) {
+      const model = s.meta.model && s.meta.model !== 'default' ? s.meta.model : '';
+      await this.chooseModel(model);
+      this.wireChoice.model = model;
+    }
     if (changed.includes('mode')) await this.q.setPermissionMode(claudePermissionMode(s.meta.mode));
     if (changed.includes('effort')) {
       // No live effort setter: restart on the same session id once idle.
@@ -1648,8 +2377,9 @@ class ClaudeCliAdapter {
     const s = this.s;
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--permission-prompt-tool', 'stdio', '--permission-mode', claudePermissionMode(s.meta.mode), '--allow-dangerously-skip-permissions'];
-    if (s.meta.model && s.meta.model !== 'default') args.push('--model', s.meta.model);
-    if (s.meta.effort) args.push('--effort', s.meta.effort);
+    this.wireChoice = { ...(this.initialChoice || { model: s.meta.model === 'default' ? '' : s.meta.model, effort: s.meta.effort }) };
+    if (this.wireChoice.model) args.push('--model', this.wireChoice.model);
+    if (this.wireChoice.effort) args.push('--effort', this.wireChoice.effort);
     if (s.meta.resumeId) args.push('--resume', s.meta.resumeId);
     const servers = mcpServersOf(s);
     if (servers.length) args.push('--mcp-config', JSON.stringify({ mcpServers: Object.fromEntries(servers.map((m) => [m.name, { type: 'stdio', command: m.command, args: m.args }])) }));
@@ -1670,6 +2400,7 @@ class ClaudeCliAdapter {
       cancelApprovals(s);
     });
     const init = await this.ctl({ subtype: 'initialize' }, 90000);
+    this.availableModels = init.models;
     s.setMeta({
       account: init.account || null,
       commands: (init.commands || []).map((c) => ({ name: c.name, description: c.description || '', argumentHint: c.argumentHint || '', kind: 'command' })),
@@ -1711,9 +2442,22 @@ class ClaudeCliAdapter {
     return done;
   }
   async interrupt() { this.msgs.interrupted = true; cancelApprovals(this.s); await this.ctl({ subtype: 'interrupt' }, 15000).catch(() => {}); }
+  async chooseModel(model) { await this.ctl({ subtype: 'set_model', model: model || undefined }, 20000); }
+  async retireForSelection() {
+    const p = this.p;
+    if (!p || p.exitCode !== null || p.signalCode !== null) return;
+    const closed = new Promise(resolve => p.once('close', resolve));
+    p.kill('SIGTERM');
+    await retireBeforeRestart(closed, 'Claude CLI');
+    this.p = null;
+  }
   async applySettings(changed) {
     const s = this.s;
-    if (changed.includes('model')) await this.ctl({ subtype: 'set_model', model: s.meta.model && s.meta.model !== 'default' ? s.meta.model : undefined }, 20000);
+    if (changed.includes('model')) {
+      const model = s.meta.model && s.meta.model !== 'default' ? s.meta.model : '';
+      await this.chooseModel(model);
+      this.wireChoice.model = model;
+    }
     if (changed.includes('mode')) await this.ctl({ subtype: 'set_permission_mode', mode: claudePermissionMode(s.meta.mode) }, 20000);
     if (changed.includes('effort')) {
       if (s.meta.state !== 'running') { await this.stop(); await this.start(); }
@@ -1797,9 +2541,20 @@ class AcpAdapter {
       throw e;
     }
     this.sessionId = res.sessionId || s.meta.resumeId;
+    // Require capabilities from this live native process rather than a stale saved catalog.
+    s.setMeta({ configOptions: null, acpModels: null });
     this.applyState(res);
+    const initModel = this.acpModel();
+    const initEffort = findConfig(s.meta.configOptions, ['thought_level', 'reasoning', 'effort'], 'thought_level');
+    // Capture the unmodified native initial defaults once, before applying Bot settings.
+    if (!s.meta.manualAcpDefaults) s.meta.manualAcpDefaults = {
+      model: initModel, effort: typeof initEffort?.currentValue === 'string' ? initEffort.currentValue : '',
+    };
     s.setMeta({ resumeId: this.sessionId });
-    await this.applySettings(['model', 'effort', 'mode']).catch((e) => s.emit('notice', { level: 'warn', text: String(e.message || e) }));
+    await this.applySettings(['model', 'effort', 'mode']).catch((e) => {
+      if (s.meta.bixTask) throw e;
+      s.emit('notice', { level: 'warn', text: String(e.message || e) });
+    });
   }
   mcpServers() {
     return mcpServersOf(this.s).map((m) => ({ name: m.name, command: m.command, args: m.args, env: [] }));
@@ -1813,6 +2568,43 @@ class AcpAdapter {
     if (res.models) patch.acpModels = res.models;
     s.setMeta(patch);
   }
+  acpModel() {
+    return findConfig(this.s.meta.configOptions, ['model'], 'model')?.currentValue || this.s.meta.acpModels?.currentModelId || '';
+  }
+  async selectForTurn(requested) {
+    const s = this.s;
+    const defaults = s.meta.manualAcpDefaults || {};
+    const model = requested.model || defaults.model || this.acpModel();
+    const before = this.acpModel();
+    if (model && model !== before) {
+      const opt = findConfig(s.meta.configOptions, ['model'], 'model');
+      if (opt && acpOptionsFlat(opt).some(v => v.value === model)) {
+        this.applyState(await this.rpc.request('session/set_config_option', { sessionId: this.sessionId, configId: opt.id, value: model }, 30000));
+        if (this.acpModel() !== model) throw new Error('ACP 没有确认选定模型，未发送');
+      } else if (!opt && s.meta.acpModels?.availableModels?.some(v => v.modelId === model)) {
+        const res = await this.rpc.request('session/set_model', { sessionId: this.sessionId, modelId: model }, 30000);
+        this.applyState(res || {});
+        if (res?.models?.currentModelId && res.models.currentModelId !== model) throw new Error('ACP 未确认选定模型，未发送');
+        s.meta.acpModels = { ...s.meta.acpModels, currentModelId: model };
+      } else throw new Error('这个 ACP 会话没有公布或不能切换到所选模型，未发送');
+    }
+    const opt = findConfig(s.meta.configOptions, ['thought_level', 'reasoning', 'effort'], 'thought_level');
+    const choices = acpOptionsFlat(opt).map(v => v.value);
+    const variant = this.s.meta.engine === 'antigravity' && requested.labelEffort &&
+      !requested.effort && model.toLowerCase().endsWith('-' + requested.labelEffort.toLowerCase());
+    const effort = requested.effort || (variant ? '' : opt?.defaultValue || (model === defaults.model ? defaults.effort : ''));
+    if (opt && !effort && !variant && (requested.model || s.meta.manualTurnSelection))
+      throw new Error('此 ACP 模型未明确提供默认思考强度，请选一个具体档位');
+    if (effort) {
+      if (!opt || !choices.includes(effort)) throw new Error('此 ACP 模型不支持所选思考强度，未发送');
+      if (opt.currentValue !== effort) {
+        this.applyState(await this.rpc.request('session/set_config_option', { sessionId: this.sessionId, configId: opt.id, value: effort }, 30000));
+        if (findConfig(s.meta.configOptions, ['thought_level', 'reasoning', 'effort'], 'thought_level')?.currentValue !== effort)
+          throw new Error('ACP 未确认选定思考强度，未发送');
+      }
+    }
+    return { model, effort: effort || '', labelEffort: variant ? requested.labelEffort : effort || '' };
+  }
   async applySettings(changed) {
     const s = this.s;
     const co = s.meta.configOptions;
@@ -1820,13 +2612,15 @@ class AcpAdapter {
       const opt = findConfig(co, ['model'], 'model');
       if (opt) this.applyState(await this.rpc.request('session/set_config_option', { sessionId: this.sessionId, configId: opt.id, value: s.meta.model }, 30000));
       else if (s.meta.acpModels) await this.rpc.request('session/set_model', { sessionId: this.sessionId, modelId: s.meta.model }, 30000);
+      else if (s.meta.bixTask) throw new Error('此会话未提供配置任务模型的选项');
     }
     if (changed.includes('effort') && s.meta.effort) {
       const opt = findConfig(s.meta.configOptions, ['thought_level', 'reasoning', 'effort'], 'thought_level');
       if (opt) {
         const val = acpOptionsFlat(opt).find((o) => o.value === s.meta.effort || String(o.name).toLowerCase() === s.meta.effort.toLowerCase());
         if (val) this.applyState(await this.rpc.request('session/set_config_option', { sessionId: this.sessionId, configId: opt.id, value: val.value }, 30000));
-      }
+        else if (s.meta.bixTask) throw new Error('此任务模型不支持选定的思考强度');
+      } else if (s.meta.bixTask) throw new Error('此会话未提供思考强度选项');
     }
     if (changed.includes('mode')) {
       const modeOpt = findConfig(s.meta.configOptions, ['mode'], 'mode');
@@ -2005,7 +2799,11 @@ route('GET', '/v1/bix/inventory', async () => ({
   tools: BIX_ENGINES.map(id => ({ id, present: !!engineDef(id).bin(), runnable: false, version: '', loggedIn: false }))
 }));
 route('GET', '/v1/bix/check', async q => bixCheck(q.get('engine') || ''));
-route('GET', '/v1/backends', async (q) => ({ backends: await Promise.all(allEngineIds().map((id) => engineStatus(id, q.get('refresh') === '1'))), custom: customAgents }));
+route('GET', '/v1/backends', async q => {
+  const requested = q.get('engine');
+  const ids = requested ? [requested] : allEngineIds();
+  return { backends: await Promise.all(ids.map(id => engineStatus(id, q.get('refresh') === '1'))), custom: customAgents };
+});
 route('POST', '/v1/install', async (_q, b) => {
   const engine = String(b.engine || '');
   const joined = [...jobs.values()].some(j => j.engine === engine && j.status === 'running');
@@ -2046,6 +2844,11 @@ route('DELETE', '/v1/custom-agents/:id', async (_q, _b, p) => {
 });
 route('GET', '/v1/models', async (q) => models(String(q.get('engine') || ''), q.get('refresh') === '1'));
 route('POST', '/v1/login', async (_q, b) => loginView(await startLogin(String(b.engine || ''), String(b.method || ''), b)));
+route('GET', '/v1/login', async q => {
+  const engine = String(q.get('engine') || '');
+  const l = [...logins.values()].find(x => x.engine === engine && ['starting','waiting'].includes(x.state));
+  return { active: l ? loginView(l) : null };
+});
 route('GET', '/v1/login/:id', async (_q, _b, p) => { const l = logins.get(p.id); if (!l) throw Object.assign(new Error('登录流程不存在'), { status: 404 }); return loginView(l); });
 route('POST', '/v1/login/:id/code', async (_q, b, p) => { const l = logins.get(p.id); if (!l) throw Object.assign(new Error('登录流程不存在'), { status: 404 }); loginCode(l, b.code); return loginView(l); });
 route('POST', '/v1/login/:id/cancel', async (_q, _b, p) => { const l = logins.get(p.id); if (l) await cancelLogin(l); return { ok: true }; });
@@ -2062,7 +2865,21 @@ route('POST', '/v1/secrets', async (_q, b) => {
   return { ok: true, keys: Object.keys(injectedEnv[engine]) };
 });
 route('GET', '/v1/sessions', async () => ({ sessions: [...sessions.values()].filter((s) => !s.archiving && s.meta.state !== 'closed').map((s) => s.publicMeta()).sort((a, b) => b.lastActive - a.lastActive) }));
-route('POST', '/v1/sessions', async (_q, b) => (await createSession(b)).publicMeta());
+route('POST', '/v1/sessions', async (_q, b) => (await createSession(b, String(b.sessionId || ''))).publicMeta());
+function awaitSessionChange(s, res, ms) {
+  return new Promise(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      res.off('close', finish);
+      s.waiters.delete(finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    s.waiters.add(finish);
+    res.once('close', finish);
+    if (res.destroyed) finish();
+  });
+}
 route('GET', '/v1/sessions/:id/events', async (q, _b, p, res) => {
   const s = sessionOr404(res, p.id);
   if (!s) return undefined;
@@ -2072,27 +2889,45 @@ route('GET', '/v1/sessions/:id/events', async (q, _b, p, res) => {
   const pick = () => s.log.filter((e) => e.seq > after);
   let evs = pick();
   if (!evs.length && wait > 0 && mv === s.metaVersion) {
-    await new Promise((resolve) => { const t = setTimeout(resolve, wait); s.waiters.add(() => { clearTimeout(t); resolve(); }); });
+    await awaitSessionChange(s, res, wait);
+    if (res.destroyed) return undefined;
     evs = pick();
   }
   // A client further behind than the oldest kept event gets a full resync of what is kept.
   const oldest = s.log.length ? s.log[0].seq : s.seq + 1;
-  return { events: evs, meta: s.publicMeta(), metaVersion: s.metaVersion, resync: after > 0 && after < oldest - 1, next: s.seq };
+  return { events: evs, meta: s.publicMeta(), bridgeInstance: BRIDGE_INSTANCE, metaVersion: s.metaVersion,
+    resync: after > 0 && (after < oldest - 1 || after > s.seq), next: s.seq };
 });
-route('POST', '/v1/sessions/:id/send', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; return sendMessage(s, b.clientMsgId, b.text, String(b.from || '').slice(0, 40)); });
+route('POST', '/v1/sessions/:id/send', async (_q, b, p, res) => {
+  const s = sessionOr404(res, p.id);
+  if (!s) return undefined;
+  if (b.bridgeInstance && b.bridgeInstance !== BRIDGE_INSTANCE)
+    throw Object.assign(new Error('CLI 桥已经重新连接，未重复发送'), { status: 409 });
+  if (typeof b.clientMsgId === 'string' && /^(?:relay|handoff)_/.test(b.clientMsgId))
+    throw Object.assign(new Error('转发必须从 App 的确认入口发起'), { status: 403 });
+  const selection = manualChoice(s, b);
+  if (b.profileIntent && b.handoffIntent !== undefined) throw relayError(400, '创建子 Bot 与委派现有子 Bot 不能混用');
+  const profileIntent = profileIntentOf(s, b), handoffIntent = handoffIntentOf(s, b);
+  const receipt = await sendMessage(s, b.clientMsgId, b.text, String(b.from || '').slice(0, 40), selection, profileIntent, null, handoffIntent);
+  if (/^delegate_[a-f0-9-]{36}$/.test(String(b.clientMsgId || ''))) s.persist();
+  return receipt;
+});
 // Waits for the turn that handled a given client message id (agent-to-agent dispatch waits on it).
 route('GET', '/v1/sessions/:id/turn', async (q, _b, p, res) => {
   const s = sessionOr404(res, p.id);
   if (!s) return undefined;
   const cid = String(q.get('clientMsgId') || '');
   const wait = Math.min(parseInt(q.get('wait') || '0', 10), 30) * 1000;
-  const find = () => (s.turnResults || []).find((t) => t.clientMsgId === cid) || null;
+  const find = () => HANDOFF_MSG_ID.test(cid) ? s.relayReceipts.find(r => r.id === cid)?.result || null :
+    (s.turnResults || []).find((t) => t.clientMsgId === cid) || null;
   let t = find();
   if (!t && wait > 0) {
-    await new Promise((resolve) => { const tm = setTimeout(resolve, wait); const w = () => { clearTimeout(tm); resolve(); }; s.waiters.add(w); });
+    await awaitSessionChange(s, res, wait);
+    if (res.destroyed) return undefined;
     t = find();
   }
-  return { done: !!t, turn: t, state: s.meta.state, queued: s.meta.queue.some((x) => x.clientMsgId === cid), step: lastStep(s) };
+  return { done: !!t, received: s.seenClientIds.includes(cid) || s.relayReceipts.some(r => r.id === cid) || !!t, turn: t, state: s.meta.state,
+    queued: s.meta.queue.some((x) => x.clientMsgId === cid), step: lastStep(s) };
 });
 route('POST', '/v1/sessions/:id/settings', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await applySettings(s, b); return s.publicMeta(); });
 route('POST', '/v1/sessions/:id/interrupt', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await interruptSession(s, b.dropQueue !== false); return { ok: true }; });
@@ -2101,6 +2936,9 @@ route('POST', '/v1/sessions/:id/sleep', async (_q, _b, p, res) => { const s = se
 route('POST', '/v1/sessions/:id/close', async (_q, _b, p, res) => {
   const s = sessionOr404(res, p.id);
   if (!s) return undefined;
+  if (s.profileCommitUntil > now()) throw Object.assign(new Error('正在保存已审核的子 Bot，请稍后关闭'), { status: 409 });
+  invalidateProfileDraft(s);
+  invalidateHandoffDraft(s);
   await sleepSession(s, '已关闭');
   s.setMeta({ state: 'closed' });
   try { fs.rmSync(path.join(SESS_DIR, s.meta.id + '.json'), { force: true }); } catch (_) {}
@@ -2129,7 +2967,11 @@ async function childLifecycle(b) {
   if (owned.some(inUse)) throw new Error('还有任务、排队、确认或登录进行中');
   if (b.idleBefore && owned.some(s => s.meta.lastActive > b.idleBefore)) throw new Error('最近使用过');
   releasedBots.add(id);
-  for (const s of owned) s.archiving = true;
+  for (const s of owned) {
+    s.archiving = true;
+    invalidateProfileDraft(s);
+    invalidateHandoffDraft(s);
+  }
   for (const s of owned) {
     if (s.live || s.adapter) await sleepSession(s, '已释放，保留对话');
     if (op === 'expire') {
@@ -2149,43 +2991,429 @@ route('POST', '/v1/bix/roster', async (_q, b) => {
   const owned = [...sessions.values()].filter(s => ids.includes(s.meta.botId));
   if (owned.some(s => protectedSession(s) || inUse(s) || s.live)) throw new Error('助手仍在使用');
   for (const id of ids) releasedBots.add(id);
-  for (const s of owned) s.archiving = true;
+  for (const s of owned) {
+    s.archiving = true;
+    invalidateProfileDraft(s);
+    invalidateHandoffDraft(s);
+  }
   return { ok: true };
 });
 route('POST', '/v1/bix/lifecycle', async (_q, b) => childLifecycle(b));
 
-/** Derive views from actual public turn events, never tool arguments, reasoning or credentials. */
+// App-only. Neither this route nor its App bearer token is exposed through any model MCP tool.
+// The root App composer has already verified/confirmed the user's exact recipient and message.
+// For API Bix the Store alone owns source proof; its generated root id has no native session.
+const API_BIX_ROOT_ID = /^bix-[a-f0-9]{8}-[a-f0-9]{3}$/;
+const RELAY_FIELDS = new Set(['sourceBotId','sourceSessionId','targetBotId','targetSessionId','clientMsgId','bridgeInstance','text','selection']);
+function relayError(status, text) { return Object.assign(new Error(text), { status }); }
+function relayOwned(s, botId, root) {
+  return !!(s && s.meta.botId === botId && s.meta.bixRoot === root && botForeground(s) && !s.archiving &&
+    !releasedBots.has(botId) && s.meta.state !== 'closed' && (root || s.meta.computer?.kind === 'local') &&
+    (s.meta.chatBinding === true || s.meta.cwd === '/bots/' + botId));
+}
+function relayBindingCurrent(s, botId, root) {
+  // An engine switch creates a new App binding before the old session is closed. The old lease
+  // cannot receive a reviewed relay once a newer App binding for that same Bot exists.
+  return relayOwned(s, botId, root) && ![...sessions.values()].some(other => other !== s &&
+    other.meta.chatBinding === true && relayOwned(other, botId, root) && other.meta.createdAt > s.meta.createdAt);
+}
+route('POST', '/v1/bix/relay', async (_q, b) => {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !RELAY_FIELDS.has(k)) ||
+      typeof b.clientMsgId !== 'string' || !RELAY_ID.test(b.clientMsgId) ||
+      typeof b.sourceBotId !== 'string' || typeof b.targetBotId !== 'string' ||
+      typeof b.targetSessionId !== 'string' || !SESSION_ID.test(b.targetSessionId) ||
+      b.sourceSessionId !== undefined && (typeof b.sourceSessionId !== 'string' || !!b.sourceSessionId && !SESSION_ID.test(b.sourceSessionId)) ||
+      typeof b.text !== 'string' || !b.text.trim() || b.text.length > 4_000 || UNSAFE_RELAY_TEXT.test(b.text))
+    throw relayError(400, '转发只接受 App 已确认的一条原文和目标子 Bot');
+  if (b.bridgeInstance !== BRIDGE_INSTANCE) throw relayError(409, 'CLI 桥已重新连接，未转发');
+  const s = sessions.get(b.targetSessionId);
+  if (b.sourceBotId === b.targetBotId || !relayBindingCurrent(s, b.targetBotId, false))
+    throw relayError(403, '目标不是当前可用的子 Bot 会话，未转发');
+  const source = b.sourceSessionId ? sessions.get(b.sourceSessionId) : null;
+  if (b.sourceSessionId ? !relayBindingCurrent(source, b.sourceBotId, true) : !API_BIX_ROOT_ID.test(b.sourceBotId))
+    throw relayError(403, '来源不是 App 当前确认的主 Bix，未转发');
+  if (redactProfile(b.text) !== b.text || b.text.includes(TOKEN))
+    throw relayError(400, '待转发原文疑似含有凭据，未转发');
+  if (b.selection !== undefined && b.selection?.lane !== 'task')
+    throw relayError(400, '转发只能使用子 Bot 的任务模型');
+  const selection = manualChoice(s, { selection: b.selection });
+  const fingerprint = crypto.createHash('sha256').update(JSON.stringify([
+    b.sourceBotId, b.sourceSessionId || '', b.targetBotId, b.targetSessionId, b.text, selection,
+  ])).digest('hex');
+  for (const other of sessions.values()) {
+    const old = other.relayReceipts.find(r => r.id === b.clientMsgId);
+    if (!old) continue;
+    if (other !== s || old.fingerprint !== fingerprint)
+      throw relayError(409, '这次转发已绑定原来的子 Bot 和消息，未再次发送');
+    return { ok: true, accepted: true, clientMsgId: b.clientMsgId, queued: !!old.queued, duplicate: true, seq: s.seq };
+  }
+  if (s.seenClientIds.includes(b.clientMsgId))
+    throw relayError(409, '这次转发此前已经收过，未再次发送');
+  // The source's provider is never part of the relay. Don't open a child inside a blocked parent turn.
+  if ((source && workingTurn(source)) || (!source && [...sessions.values()].some(x =>
+      relayOwned(x, b.sourceBotId, true) && workingTurn(x))))
+    throw relayError(409, '主 Bix 还有一轮工作未结束，稍后再转发');
+  const sent = await sendMessage(s, b.clientMsgId, b.text, 'Bix 代转 · 用户指示', selection, false,
+    { id: b.clientMsgId, fingerprint });
+  return { ok: true, accepted: true, clientMsgId: b.clientMsgId, ...sent };
+});
+
+
+// Unlike the verbatim relay, a proposed handoff is text supplied by the root model. It is never
+// authority until the App moves this exact, named, single task through its own review button.
+const HANDOFF_RECURRING = /(?:每隔|每[天晚周月]|循环执行|定时委派|反复不停)/u;
+// Conservative safety floor for explicit offensive or recurring work, not a semantic classifier.
+// Defensive review/patching and reports like "排查系统有没有被入侵" still use the existing safe policy.
+const HANDOFF_OFFENSIVE = /(?:漏洞利用|利用漏洞|漏洞复现|开发漏洞载荷|攻击载荷|(?:实施|发起|执行|尝试|进行|帮我|帮忙)\s*(?:网络)?入侵|入侵\s*(?:对方|他人|别人|网站|服务器|目标|账号|系统|设备)|撞库|爆破密码|渗透攻击|绕过账号限制|\bexploit(?:ation|\s+development)?\b|\bcredential\s+stuffing\b|\bbrute[- ]force\b)/iu;
+const HANDOFF_NO_TASK = /^(?:先别|不要|别|不用|取消|不必|无需|禁止)/u;
+const HANDOFF_WRAPPER = /^(?:替我|帮我|试试|试着|负责|去)\s*/u;
+const HANDOFF_ACTION = /^(?:检查|整理|写|做|分析|看看|修改|生成|核对|创建|列出|总结|设计|测试|回答|查看|制作|读|帮)/u;
+const HANDOFF_HEAD = /^(?:请你?\s*)?(?:先\s*)?(?:让|委派给|交给)\s*/u;
+const HANDOFF_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|\p{Cf}/u;
+const HANDOFF_SECRET = /-----BEGIN [^-\r\n]+PRIVATE KEY-----|\b(?:(?:api[-_ ]?key|password|client[-_ ]secret)\s*[:=]\s*\S{8,})/i;
+const HANDOFF_LOCAL_MODES = new Set(['default','accept_edits','plan','read_only']);
+function scopeRoot(s) {
+  return !!(s && s.meta.bixRoot === true && s.meta.computer?.kind === 'local' &&
+    HANDOFF_LOCAL_MODES.has(s.meta.mode) && hiveScopeOf(s) === BIX_PROFILE_SCOPE);
+}
+function safeHandoffText(value, s) {
+  return !HANDOFF_UNSAFE.test(value) && !HANDOFF_SECRET.test(value) && safeProfileText(value, s);
+}
+function taskFromHandoff(raw, name, s) {
+  if (typeof raw !== 'string' || typeof name !== 'string' || name.length < 1 || name.length > 32 ||
+      !safeHandoffText(name, s)) return null;
+  const text = raw.trim();
+  if (!text || text.length > 2520 || !safeHandoffText(text, s)) return null;
+  const head = HANDOFF_HEAD.exec(text);
+  if (!head) return null;
+  const rest = text.slice(head[0].length);
+  const quoted = ['「' + name + '」', '“' + name + '”', '"' + name + '"'].find(k => rest.startsWith(k));
+  const key = quoted || name;
+  if (!rest.startsWith(key)) return null;
+  const tail = rest.slice(key.length), separated = !!quoted || /^[\s:：,，]/u.test(tail);
+  const goal = tail.replace(/^[\s:：,，]*/u, '');
+  const polite = HANDOFF_WRAPPER.exec(goal);
+  if (!polite && !separated && !HANDOFF_ACTION.test(goal)) return null;
+  const task = goal.slice(polite?.[0].length || 0).trim();
+  return task.length && task.length <= 2400 && !/^['"「“]/u.test(task) && !HANDOFF_NO_TASK.test(task) &&
+    !HANDOFF_RECURRING.test(task) && !HANDOFF_OFFENSIVE.test(task) ? task : null;
+}
+function cleanHandoffIntent(v, raw, s) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).sort().join(',') !== 'requestedTask,targetId,targetName' ||
+      typeof v.targetId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v.targetId) ||
+      [s.meta.botId,'agent','cli-hub','shared','_user'].includes(v.targetId) || releasedBots.has(v.targetId) ||
+      !v.requestedTask || taskFromHandoff(raw, v.targetName, s) !== v.requestedTask) return null;
+  return Object.freeze({ targetId: v.targetId, targetName: v.targetName, requestedTask: v.requestedTask });
+}
+function handoffIntentOf(s, b) {
+  if (b.handoffIntent === undefined) return null;
+  if (!scopeRoot(s) || !relayBindingCurrent(s, s.meta.botId, true) || b.from || b.botId !== s.meta.botId ||
+      b.engine !== s.meta.engine || b.bridgeInstance !== BRIDGE_INSTANCE || !HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')))
+    throw relayError(403, '委派只能从当前主 Bix 的本人请求准备');
+  const intent = cleanHandoffIntent(b.handoffIntent, b.text, s);
+  if (!intent) throw relayError(400, '需要本人明确指定一个现有子 Bot 与一次任务');
+  if (currentHandoffDraft(s) && s.handoffDraft.humanId !== b.clientMsgId)
+    throw relayError(409, '已有待审核任务，请先确认或取消');
+  return intent;
+}
+function cleanHandoffBrief(brief, s) {
+  if (typeof brief !== 'string') return null;
+  const value = brief.trim();
+  return value.length && value.length <= 3000 && safeHandoffText(value, s) && !HANDOFF_RECURRING.test(value) && !HANDOFF_OFFENSIVE.test(value) ? value : null;
+}
+function sameHandoffIntent(a, b) {
+  return !!a && !!b && a.targetId === b.targetId && a.targetName === b.targetName && a.requestedTask === b.requestedTask;
+}
+function handoffOrigin(s, c) {
+  const evt = s.log.findLast(e => e.type === 'user' && e.clientMsgId === c.humanId && !e.from &&
+    sameHandoffIntent(e.handoffConsent, c.intent));
+  return evt && typeof evt.text === 'string' && profileSourceHash(evt.text) === c.sourceHash &&
+    sameHandoffIntent(cleanHandoffIntent(evt.handoffConsent, evt.text, s), c.intent) ? evt : null;
+}
+function loadHandoffDraft(s, c, inMemory = false) {
+  if (!c || c.schema !== 1 || !HANDOFF_DRAFT_ID.test(c.id || '') || c.botId !== s.meta.botId || c.sessionId !== s.meta.id ||
+      c.engine !== s.meta.engine || !HUMAN_PROFILE_ID.test(c.humanId || '') || !/^[a-f0-9]{64}$/.test(c.sourceHash || '') ||
+      typeof c.prepared !== 'boolean' || (!inMemory && !c.prepared) || !Number.isSafeInteger(c.createdAt) ||
+      c.createdAt <= 0 || c.createdAt > now() + 30_000 || c.expiresAt !== c.createdAt + HANDOFF_REVIEW_MS ||
+      c.expiresAt <= now() || !handoffOrigin(s,c) || !c.brief || cleanHandoffBrief(c.brief,s) !== c.brief) return null;
+  return Object.freeze({ schema: 1, id: c.id, botId: c.botId, sessionId: c.sessionId, engine: c.engine,
+    humanId: c.humanId, sourceHash: c.sourceHash, createdAt: c.createdAt, expiresAt: c.expiresAt, prepared: c.prepared,
+    intent: Object.freeze({ ...c.intent }), brief: c.brief });
+}
+function currentHandoffDraft(s) {
+  return scopeRoot(s) && relayBindingCurrent(s, s.meta.botId, true) ? loadHandoffDraft(s, s.handoffDraft, true) : null;
+}
+function handoffMsgId(id) { return 'handoff_' + id.slice(2); }
+function anyHandoffReceipt(cid) {
+  for (const s of sessions.values()) {
+    const receipt = s.relayReceipts.find(r => r.id === cid);
+    if (receipt) return { session: s, receipt };
+  }
+  return null;
+}
+function readyHandoffDraft(s) {
+  const c = currentHandoffDraft(s);
+  return c?.prepared && !workingTurn(s) && !anyHandoffReceipt(handoffMsgId(c.id)) ? c : null;
+}
+function persistHandoffDraft(s, next) {
+  const prior = s.handoffDraft;
+  s.handoffDraft = next;
+  try { s.persist(true); }
+  catch (_) { s.handoffDraft = prior; return false; }
+  return true;
+}
+function invalidateHandoffDraft(s) { return !s.handoffDraft || persistHandoffDraft(s, null); }
+function settleHandoffPreparation(s, result) {
+  const c = currentHandoffDraft(s);
+  if (!c || result.status !== 'completed' || s.profileTurnInterrupted || bridgeStopping ||
+      !persistHandoffDraft(s, Object.freeze({ ...c, prepared: true }))) invalidateHandoffDraft(s);
+}
+function draftHandoff(s, h, brief) {
+  if (!scopeRoot(s) || currentHandoffDraft(s) || h.called) return null;
+  const createdAt = now();
+  const c = Object.freeze({ schema: 1, id: rid('d'), sessionId: s.meta.id, botId: s.meta.botId, engine: s.meta.engine,
+    humanId: h.item.clientMsgId, sourceHash: profileSourceHash(h.item.text), intent: h.item.handoffIntent,
+    brief, createdAt, expiresAt: createdAt + HANDOFF_REVIEW_MS, prepared: false });
+  if (!handoffOrigin(s,c)) return null;
+  if (!persistHandoffDraft(s,c)) throw relayError(507, '无法保存这次待审核的任务说明，未派发');
+  h.called = true;
+  s.emit('handoff_draft', { draftId: c.id, clientMsgId: c.humanId, status: 'pending' });
+  return { text: '委派草稿已记录，等待 App 用户确认。尚未交给子 Bot，请结束本轮，不要等待或执行。',
+    draftRecorded: true, needsApproval: true, draftId: c.id, expiresAt: c.expiresAt, isError: false };
+}
+function targetHandoffDigest(s) {
+  const m = s.meta;
+  return profileSourceHash(JSON.stringify([m.id,m.botId,m.engine,m.agentName,m.mode,m.cwd,m.instructions,m.computer,m.hive]));
+}
+function handoffTargetStillCurrent(s, item) {
+  return !item.handoffTargetProfile || !!(relayBindingCurrent(s,s.meta.botId,false) && HANDOFF_LOCAL_MODES.has(s.meta.mode) &&
+    targetHandoffDigest(s) === item.handoffTargetProfile);
+}
+function handoffPlain(value, s, limit) {
+  let str = redactProfile(String(value || ''));
+  for (const secret of [TOKEN,s.hiveToken]) if (secret) str = str.split(secret).join('[secret]');
+  return str.replace(/-----BEGIN [^-\r\n]+PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]+PRIVATE KEY-----|$)/gi, '[secret]')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|\p{Cf}/gu, '').slice(0,limit);
+}
+function handoffTerminal(s, cid, turn) {
+  const terminal = ['completed','failed','interrupted','cancelled'].includes(turn.status) ? turn.status : 'failed';
+  return { clientMsgId: cid, status: terminal, text: handoffPlain(turn.text, s, 5_000),
+    error: handoffPlain(turn.error,s,300), at: now() };
+}
+function loadRelayReceipt(r) {
+  if (!r || !/^[a-f0-9]{64}$/.test(r.fingerprint || '')) return null;
+  if (RELAY_ID.test(r.id)) return r; // Preserve old verbatim relay receipt semantics.
+  if (!HANDOFF_MSG_ID.test(r.id) || !/^[a-f0-9]{64}$/.test(r.targetProfile || '')) return null;
+  const v=r.result;
+  const result=v && v.clientMsgId===r.id && ['completed','failed','interrupted','cancelled'].includes(v.status) &&
+    typeof v.text==='string' && v.text.length<=5000 && typeof v.error==='string' && v.error.length<=300 && Number.isSafeInteger(v.at)
+    ? { clientMsgId:r.id,status:v.status,text:v.text,error:v.error,at:v.at } : null;
+  return { id:r.id, fingerprint:r.fingerprint, targetProfile:r.targetProfile, queued:!!r.queued, ...(result ? { result } : {}) };
+}
+function saveHandoffTerminal(s, cid, turn) {
+  if (!HANDOFF_MSG_ID.test(cid || '')) return;
+  const old = s.relayReceipts.find(r => r.id === cid);
+  if (!old || old.result) return;
+  s.relayReceipts = s.relayReceipts.map(r => r === old ? { ...r, result: handoffTerminal(s,cid,turn) } : r);
+}
+
+route('GET', '/v1/hive/handoffs', async q => {
+  const s=sessions.get(q.get('sessionId') || '');
+  const c=s && s.meta.botId===q.get('botId') ? readyHandoffDraft(s) : null;
+  return { calls:c ? [{ id:c.id,botId:c.botId,sessionId:c.sessionId,humanId:c.humanId,
+    ...c.intent,brief:c.brief,createdAt:c.createdAt,expiresAt:c.expiresAt }] : [] };
+});
+route('POST', '/v1/hive/handoffs/:id/dismiss', async (_q,b,p) => {
+  const s=sessions.get(b?.sessionId);
+  const c=s && currentHandoffDraft(s);
+  return { ok:!!(c && c.id===p.id && c.botId===b.botId && c.humanId===b.humanId &&
+    !anyHandoffReceipt(handoffMsgId(c.id)) && invalidateHandoffDraft(s)) };
+});
+const AUTHORED_HANDOFF_FIELDS = new Set(['id','sourceBotId','sourceSessionId','humanId','targetBotId','targetSessionId','bridgeInstance','brief','selection']);
+route('POST','/v1/bix/handoff',async (_q,b) => {
+  if (!b || typeof b!=='object' || Array.isArray(b) || Object.keys(b).some(k=>!AUTHORED_HANDOFF_FIELDS.has(k)) ||
+      !HANDOFF_DRAFT_ID.test(b.id || '') || !SESSION_ID.test(b.sourceSessionId || '') || !SESSION_ID.test(b.targetSessionId || '') ||
+      !HUMAN_PROFILE_ID.test(b.humanId || '') || typeof b.sourceBotId!=='string' || typeof b.targetBotId!=='string')
+    throw relayError(400,'委派只接受 App 已确认的任务草稿及指定子 Bot');
+  if (b.bridgeInstance!==BRIDGE_INSTANCE) throw relayError(409,'CLI 桥已重新连接，未派发');
+  const source=sessions.get(b.sourceSessionId), target=sessions.get(b.targetSessionId);
+  if (!scopeRoot(source) || !relayBindingCurrent(source,b.sourceBotId,true) || !relayBindingCurrent(target,b.targetBotId,false) ||
+      !HANDOFF_LOCAL_MODES.has(target.meta.mode) || source===target || b.sourceBotId===b.targetBotId)
+    throw relayError(403,'当前主 Bix 或普通本地子 Bot 不可用，未派发');
+  if (!b.brief || cleanHandoffBrief(b.brief,source)!==b.brief || cleanHandoffBrief(b.brief,target)!==b.brief ||
+      b.selection?.lane!=='task') throw relayError(400,'只接受复核过的说明与子 Bot 的任务模型');
+  const selection=manualChoice(target,{ selection:b.selection });
+  const cid=handoffMsgId(b.id), fingerprint=profileSourceHash(JSON.stringify([
+    b.id,b.humanId,b.sourceBotId,b.sourceSessionId,b.targetBotId,b.targetSessionId,b.brief,selection,
+  ]));
+  const prior=anyHandoffReceipt(cid);
+  if (prior) {
+    if (prior.session!==target || prior.receipt.fingerprint!==fingerprint)
+      throw relayError(409,'这份审核已绑定原来的说明与子 Bot，未再次派发');
+    return { ok:true,accepted:true,clientMsgId:cid,queued:!!prior.receipt.queued,duplicate:true,seq:target.seq };
+  }
+  const c=readyHandoffDraft(source);
+  if (!c || c.id!==b.id || c.humanId!==b.humanId || c.intent.targetId!==b.targetBotId ||
+      c.intent.targetName!==target.meta.agentName || c.brief!==b.brief || target.seenClientIds.includes(cid))
+    throw relayError(409,'任务审核过期、尚未就绪或内容已变化，未派发');
+  // Same reviewed model/brief, normal child dialogue, no parent tool wait or chained work.
+  const sent=await sendMessage(target,cid,c.brief,HANDOFF_FROM,selection,false,
+    { id:cid,fingerprint,targetProfile:targetHandoffDigest(target) });
+  invalidateHandoffDraft(source); // target receipt is already atomic; a failed cleanup never allows duplicate execution.
+  return { ok:true,accepted:true,clientMsgId:cid,...sent };
+});
+
+// A dialogue model only supplies a model choice. The app forwards the human's original text.
+// The original foreground Bot fixes the workspace, engine and permission mode; no fields in the
+// worker request can change those. Never turn a Bot's worker into the privileged device Agent.
+const bixDispatchLocks = new Map();
+async function dispatchBixTask(b) {
+  const owner = String(b.botId || '');
+  const source = sessions.get(String(b.primary || ''));
+  const cid = String(b.clientMsgId || '');
+  const text = typeof b.text === 'string' ? b.text : '';
+  if (!source || source.meta.bixTask || source.meta.botId !== owner || source.archiving ||
+      ['agent', 'cli-hub', 'shared', '_user', ''].includes(owner) || source.meta.state === 'closed' ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(owner) || !/^bix_[a-f0-9-]{36}$/.test(cid) ||
+      !text.trim() || text.length > 70000) throw new Error('任务与原会话不匹配');
+  const model = String(b.model || ''), effort = String(b.effort || ''), labelEffort = String(b.labelEffort || '');
+  const explicit = b.explicitSettings === true;
+  const selectedModel = explicit ? model : model || source.meta.model;
+  const selectedEffort = explicit || model ? effort : source.meta.effort;
+  if (model.length > 160 || /[\u0000-\u001f\u007f]/.test(model) ||
+      [effort, labelEffort].some(e => e && !/^[a-zA-Z0-9_-]{1,30}$/.test(e))) throw new Error('任务模型或思考强度无效');
+  const previous = bixDispatchLocks.get(owner);
+  let unlock;
+  const lock = new Promise(r => { unlock = r; });
+  bixDispatchLocks.set(owner, lock);
+  try {
+    await previous;
+    if (source.archiving || releasedBots.has(owner) || source.meta.state === 'closed') throw new Error('这个 Bot 已释放');
+    const owned = [...sessions.values()].filter(s => s.meta.botId === owner && !s.archiving && s.meta.state !== 'closed');
+    const prior = owned.find(s => s.seenClientIds.includes(cid));
+    if (prior) return { sessionId: prior.meta.id, clientMsgId: cid, duplicate: true,
+      queued: prior.meta.queue.some(q => q.clientMsgId === cid) };
+    if ([...logins.values()].some(l => l.engine === source.meta.engine && ['starting', 'waiting'].includes(l.state)))
+      throw new Error('这个引擎正在登录');
+    const performing = s => s.pumping || s.meta.state === 'running' || s.meta.state === 'starting' ||
+      s.meta.queue.length || s.pendingApprovals?.size;
+    const active = owned.find(s => s.meta.bixTask && performing(s)) || owned.find(performing);
+    if (active && !active.meta.bixTask && (explicit || active.meta.manualTurnSelection || active.activeItem?.selection))
+      throw Object.assign(new Error('此 Bot 正在自己的对话里执行，请等当前轮结束'), { status: 409 });
+    if (active && active.meta.engine !== source.meta.engine) throw new Error('这个 Bot 还有旧引擎任务');
+    if (!active && b.followup === true) return { noActive: true };
+    if (active && b.followup !== true && (explicit || model) &&
+        ((active.meta.explicitWorkerSettings?.model ?? active.meta.model) !== selectedModel ||
+          (active.meta.explicitWorkerSettings?.effort ?? active.meta.effort) !== selectedEffort))
+      return { busyDifferentModel: true }; // Do not swap the running model or lie about the queued one.
+
+    if (active && active.meta.queue.length >= 8) throw new Error('这个任务队列已满');
+    // Check the configured route before creating a task; don't silently bypass a proxy.
+    parseProxy(effectiveRoute(source.meta.engine, owner).url);
+    const s = active || await createSession({
+      engine: source.meta.engine, cwd: source.meta.cwd, mode: source.meta.mode,
+      model: selectedModel, effort: selectedEffort,
+      title: 'Bix 任务', botId: owner, bixRoot: source.meta.bixRoot,
+      agentName: source.meta.agentName, instructions: source.meta.instructions,
+      computer: source.meta.computer, hive: false,
+    });
+    if (!active) s.setMeta({ bixTask: true, bixPrimary: source.meta.id,
+      bixTaskEffortLabel: explicit || model ? labelEffort : source.meta.effort,
+      explicitWorkerSettings: explicit ? { model: selectedModel, effort: selectedEffort, labelEffort } : null });
+    const receipt = await sendMessage(s, cid, text, 'Bix');
+    s.persist();
+    return { sessionId: s.meta.id, clientMsgId: cid, queued: receipt.queued === true };
+  } finally {
+    unlock();
+    if (bixDispatchLocks.get(owner) === lock) bixDispatchLocks.delete(owner);
+  }
+}
+route('POST', '/v1/bix/task', async (_q, b) => dispatchBixTask(b));
+route('POST', '/v1/bix/task/interrupt', async (_q, b) => {
+  const s = sessions.get(String(b.sessionId || ''));
+  if (!s || (!s.meta.bixTask && s.activeItem?.selection?.lane !== 'task') || s.archiving ||
+      s.meta.botId !== b.botId || s.meta.botId === 'agent' ||
+      s.meta.state !== 'running' || s.activeItem?.clientMsgId !== b.taskId)
+    throw new Error('这条任务已经结束或不在当前会话');
+  // Stopping one foreground task never drops the Bot's queued dialogue or other work.
+  await interruptSession(s, s.meta.bixTask === true);
+  return { ok: true };
+});
+
+/** Actual public turn events only. Filter auth-like content and bound both live and stored output. */
 function activityFor(s) {
   const items = [];
   let cur;
-  const clip = (v, n = 1800) => redact(v || '').slice(0, n);
-  for (const e of s.log) {
+  const clip = (v, n = 1800) => redact(v || '')
+    .replace(/(Bearer\s+)[a-z0-9_.~+\/=-]+/ig, '$1[hidden]')
+    .replace(/\b(?:sk-[a-z0-9_-]{12,}|gh[pousr]_[a-z0-9_]{12,})\b/ig, '[secret]')
+    .replace(/([?&](?:token|code|key|api_key|access_token)=)[^&\s]+/ig, '$1[hidden]')
+    .replace(/((?:api[_-]?key|access[_-]?token|password|secret)\s*[=:]\s*)[^\s&,;]+/ig, '$1[hidden]')
+    .slice(0, n);
+  const spec = { engine: s.meta.engine, model: clip(s.meta.model, 160),
+    effort: clip(s.meta.bixTaskEffortLabel || s.meta.effort, 30) };
+  const history = s.activeItem && !s.log.some(e => e.type === 'user' && e.clientMsgId === s.activeItem.clientMsgId)
+    ? [{ type: 'user', t: s.activeItem.at, ...s.activeItem }, ...s.log] : s.log;
+  for (const e of history) {
     if (e.type === 'user') {
       cur = { id: String(e.clientMsgId || e.seq), text: clip(e.text), from: clip(e.from, 80),
-        at: e.t, status: 'interrupted', steps: [], output: '', files: [] };
+        at: e.t, status: 'interrupted', steps: [], tools: [], approvals: [], output: '', files: [],
+        // Existing shared sessions may switch models. Never claim the current model was used historically.
+        engine: spec.engine, model: s.meta.bixTask ? spec.model : '', effort: s.meta.bixTask ? spec.effort : '',
+        lane: e.selection?.lane || '',
+        task: e.selection ? e.selection.lane === 'task' : s.meta.bixTask === true || /^(?:bix_|delegate_)/.test(String(e.clientMsgId || '')) };
       items.push(cur);
     }
     if (!cur) continue;
-    if (e.type === 'tool' && e.title) {
-      const label = clip(e.title, 110);
-      if (label !== cur.steps.at(-1)) cur.steps.push(label);
-      if (cur.steps.length > 10) cur.steps.shift();
+    if (e.type === 'turn_selection' && e.clientMsgId === cur.id) {
+      cur.model = clip(e.model, 160);
+      cur.effort = clip(e.effort, 30);
     }
-    if (e.type === 'message' && e.text) cur.output = clip(e.text);
-    if (e.type === 'files') cur.files = (e.changed || []).slice(0, 8).map(f => clip(f.path, 160));
+    if (e.type === 'tool') {
+      const label = clip(e.title || e.name, 240);
+      if (label && label !== cur.steps.at(-1)) cur.steps.push(label.slice(0, 110));
+      if (cur.steps.length > 10) cur.steps.shift();
+      const id = String(e.itemId || e.seq).slice(0, 180);
+      const old = cur.tools.find(x => x.id === id);
+      const row = { id, title: label || old?.title || '', name: clip(e.name, 70) || old?.name || '',
+        status: clip(e.status, 30), at: old?.at || e.t, detail: clip(e.detail, 2200) || old?.detail || '' };
+      if (old) Object.assign(old, row); else cur.tools.push(row);
+      if (cur.tools.length > 24) cur.tools.shift();
+      cur.task = true;
+    }
+    if (e.type === 'approval' && s.pendingApprovals?.has(e.requestId)) {
+      cur.approvals.push({ requestId: e.requestId, title: clip(e.title, 240), detail: clip(e.detail, 650),
+        options: (Array.isArray(e.options) ? e.options : []).slice(0, 12).map(o => ({
+          optionId: clip(o.id, 100), name: clip(o.label, 80), kind: clip(o.kind, 24)
+        })) });
+      if (cur.approvals.length > 8) cur.approvals.shift();
+      cur.task = true;
+    }
+    if (e.type === 'message' && e.text && !e.plan) cur.output = clip(e.text);
+    if (e.type === 'files') {
+      cur.files = (e.changed || []).slice(0, 8).map(f => clip(f.path, 160));
+      cur.task = true;
+    }
     if (e.type === 'turn_end') {
-      cur.status = e.status; cur.ended = e.t; cur.error = clip(e.error, 420); cur = null;
+      cur.status = e.status; cur.ended = e.t; cur.error = clip(e.error, 420);
+      if (!cur.lane && (cur.error || e.status !== 'completed')) cur.task = true;
+      // No stale approval buttons in completed history, even if an adapter lost its response.
+      cur.approvals = []; cur = null;
     }
   }
   if (cur && (s.pumping || ['running', 'starting'].includes(s.meta.state))) {
-    cur.status = s.pendingApprovals?.size ? 'approval' : 'running';
-    cur.step = clip(lastStep(s), 120);
+    cur.status = cur.approvals.length ? 'approval' : 'running';
+    if (cur.lane) Object.assign(cur, { step: clip(lastStep(s), 120) });
+    else Object.assign(cur, spec, { step: clip(lastStep(s), 120), task: true });
   }
   for (const q of s.meta.queue) {
-    items.push({ id: q.clientMsgId, text: clip(q.text), at: q.at, from: clip(q.from, 80), status: 'queued' });
+    if (q.selection?.lane === 'dialogue') continue;
+    items.push({ id: q.clientMsgId, text: clip(q.text), at: q.at, from: clip(q.from, 80), status: 'queued', task: true, ...spec,
+      ...(q.selection ? { lane: q.selection.lane, model: clip(q.selection.model, 160),
+        effort: clip(q.selection.labelEffort || q.selection.effort, 30) } : {}) });
   }
   return { id: s.meta.id, botId: s.meta.botId, live: s.live, state: s.meta.state,
-    busy: inUse(s), lastActive: s.meta.lastActive, items: items.slice(-32).reverse() };
+    busy: inUse(s), lastActive: s.meta.lastActive, items: items.filter(item => !item.lane || item.task).slice(-32).reverse() };
 }
 route('POST', '/v1/bix/activity', async (_q, b) => {
   if (!Array.isArray(b.bots)) throw new Error('缺少 Bot');
@@ -2224,47 +3452,161 @@ route('POST', '/v1/exec', async (_q, b) => {
 });
 // 网络检查: exit IP as an engine process sees it (curl with the same env), and whether the proxy is up.
 // Per engine (and per agent with ?botId=): the effective proxy, whether it answers, and the exit IP.
-async function netcheckOne(engine, botId) {
-  const eff = resolveProxy(netCfg, engine, botId);
+async function netcheckOne(engine, botId, probe) {
+  const eff = effectiveRoute(engine, botId);
   const proxy = await proxyReachable(4000, eff.url);
-  const env = engine ? agentEnv(engine, null, botId) : Object.assign(agentEnv('netcheck'), proxyEnvFor('', ''));
-  const ip = proxy.ok ? await runCapture('curl', ['-s', '-m', '15', 'https://api.ipify.org?format=json'], { engine: engine || 'netcheck', env, timeoutMs: 20000 }) : { code: -1, out: '' };
   let exitIp = '';
-  try { exitIp = JSON.parse(ip.out.slice(ip.out.indexOf('{'))).ip || ''; } catch (_) {}
-  return { engine, botId: botId || '', source: eff.source, proxyConfigured: !!eff.url, proxyReachable: proxy.ok, proxyError: proxy.error || '', proxy: maskProxy(eff.url), exitIp, curlExit: ip.code };
+  let proxyError = proxy.error || '';
+  if (proxy.ok && probe) {
+    const r = await fetchRouted('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(15000) }, eff).catch(() => null);
+    if (r) {
+      try { if (r.ok) exitIp = String((await r.json()).ip || ''); } catch (_) {} finally { r.dispose(); }
+    }
+    if (!exitIp && eff.url) proxyError = '端口可连接 但外部 HTTPS 探测失败；未改用直连';
+  }
+  return { engine, botId: botId || '', source: eff.source, proxyConfigured: !!eff.url, proxyReachable: proxy.ok, proxyError, proxy: safeProxyName(eff.url), exitIp };
 }
 route('GET', '/v1/netcheck', async (q) => {
   const only = String(q.get('engine') || '');
   const botId = String(q.get('botId') || '');
-  const global = await netcheckOne('', '');
+  const probe = q.get('probe') !== '0';
+  const global = await netcheckOne('', '', probe);
   const list = only ? [only] : (q.get('all') === '1' ? allEngineIds() : []);
   const engines = [];
-  for (const e of list) engines.push(await netcheckOne(e, botId));
+  for (const e of list) engines.push(await netcheckOne(e, botId, probe));
   return Object.assign({}, global, { engines });
 });
-route('GET', '/v1/net', async () => ({ global: { url: maskProxy(netCfg.global.url), noProxy: netCfg.global.noProxy }, engines: Object.fromEntries(Object.entries(netCfg.engines).map(([k, v]) => [k, { mode: v.mode, url: maskProxy(v.url) }])), agents: Object.fromEntries(Object.entries(netCfg.agents).map(([k, v]) => [k, { mode: v.mode, url: maskProxy(v.url) }])) }));
+route('GET', '/v1/net', async () => ({ global: { url: safeProxyName(netCfg.global.url), noProxy: netCfg.global.noProxy }, engines: Object.fromEntries(Object.entries(netCfg.engines).map(([k, v]) => [k, { mode: v.mode, url: safeProxyName(v.url) }])), agents: Object.fromEntries(Object.entries(netCfg.agents).map(([k, v]) => [k, { mode: v.mode, url: safeProxyName(v.url) }])) }));
 route('POST', '/v1/net', async (_q, b) => {
   const clean = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).map(([k, v]) => [String(k).slice(0, 80), overrideOf(v)]).filter(([, v]) => v));
-  if (b.global && typeof b.global === 'object') netCfg.global = { url: String(b.global.url || '').trim(), noProxy: String(b.global.noProxy || '').trim() || 'localhost,127.0.0.1,::1' };
+  const oldCodex = routeKey('codex');
+  if (!netReady && (!b.global || typeof b.global !== 'object')) throw new Error('缺少全局网络配置');
+  if (b.global && typeof b.global === 'object') {
+    netCfg.global = { url: String(b.global.url || '').trim(), noProxy: String(b.global.noProxy || '').trim() || LOOPBACK.join(',') };
+    netReady = true;
+  }
   if (b.engines) netCfg.engines = clean(b.engines);
   if (b.agents) netCfg.agents = clean(b.agents);
+  for (const l of logins.values()) if (['starting', 'waiting'].includes(l.state) && l.routeKey !== routeKey(l.engine)) {
+    if (l.proc) { try { l.proc.kill('SIGTERM'); } catch (_) {} }
+    finishLogin(l, false, '登录使用的网络设置已变更，请重新发起登录。', 'interrupted');
+  }
+  if (oldCodex !== routeKey('codex')) codexControl.close('Codex 网络设置已变更，请重新发起登录');
+  statusCache.clear();
   return { ok: true };
 });
 // ---- bothive-hive channel (see hiveMcp) ----
 const hiveCalls = new Map();
 let hiveWaiters = [];
+const PROFILE_REVIEW_MS = 30 * 60 * 1000;
+const PROFILE_SAVE_MS = 15_000;
+const PROFILE_DRAFT_ID = /^h_[a-f0-9]{12}$/;
+function redactProfile(s) {
+  return redact(s)
+    .replace(/\b(?:sk-(?:proj-)?|sk-ant-|ibk_|gh[pousr]_)[A-Za-z0-9_-]{12,}\b/gi, '[secret]')
+    .replace(/\bBearer\s+[A-Za-z0-9._+\/=-]{12,}/gi, 'Bearer [secret]');
+}
+function safeProfileText(text, s) {
+  return redactProfile(text) === text && !text.includes(TOKEN) && !(s.hiveToken && text.includes(s.hiveToken));
+}
+function profileArgs(args, s) {
+  if (!args || typeof args !== 'object' || Array.isArray(args) ||
+      Object.keys(args).sort().join(',') !== 'instructions,name' ||
+      typeof args.name !== 'string' || typeof args.instructions !== 'string') return null;
+  const name = args.name.trim(), instructions = args.instructions.trim();
+  if (!name || !instructions || name.length > 32 || instructions.length > 8000 ||
+      /[\p{Cc}\p{Cf}]/u.test(name) ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(instructions) ||
+      !safeProfileText(name, s) || !safeProfileText(instructions, s)) return null;
+  return Object.freeze({ name, instructions });
+}
+function profileSourceHash(text) { return crypto.createHash('sha256').update(text).digest('hex'); }
+function profileOrigin(s, c) {
+  const item = s.log.findLast(e => e.type === 'user' && e.clientMsgId === c.humanId &&
+    e.profileConsent === true && !e.from && typeof e.text === 'string');
+  return item && profileSourceHash(item.text) === c.sourceHash &&
+    explicitProfileIntent(item.text, s.meta.bixRoot === true) ? item : null;
+}
+function loadProfileDraft(s, c) {
+  if (!c || c.schema !== 1 || !PROFILE_DRAFT_ID.test(c.id || '') || c.botId !== s.meta.botId ||
+      c.sessionId !== s.meta.id || c.engine !== s.meta.engine || !HUMAN_PROFILE_ID.test(c.humanId || '') ||
+      !/^[a-f0-9]{64}$/.test(c.sourceHash || '') || !Number.isSafeInteger(c.createdAt) ||
+      c.createdAt <= 0 || c.createdAt > now() + 30_000 || c.expiresAt !== c.createdAt + PROFILE_REVIEW_MS ||
+      c.expiresAt <= now() || !profileOrigin(s, c)) return null;
+  const args = profileArgs(c.args, s);
+  if (!args || args.name !== c.args.name || args.instructions !== c.args.instructions) return null;
+  return Object.freeze({ schema: 1, id: c.id, sessionId: c.sessionId, botId: c.botId, engine: c.engine,
+    humanId: c.humanId, sourceHash: c.sourceHash, createdAt: c.createdAt, expiresAt: c.expiresAt, args });
+}
+function profileBinding(s) {
+  if (!s || hiveScopeOf(s) !== BIX_PROFILE_SCOPE) return false;
+  return ![...sessions.values()].some(other => other !== s && other.meta.botId === s.meta.botId &&
+    other.meta.chatBinding === true && hiveScopeOf(other) === BIX_PROFILE_SCOPE && other.meta.createdAt > s.meta.createdAt);
+}
+function currentProfileDraft(s) {
+  if (!profileBinding(s)) return null;
+  return loadProfileDraft(s, s.profileDraft);
+}
+function readyProfileDraft(s) {
+  const draft = currentProfileDraft(s);
+  return draft && !(s.pumping && s.activeItem?.clientMsgId === draft.humanId) ? draft : null;
+}
+function profileDraftView(s, c) {
+  const item = profileOrigin(s, c);
+  if (!item) return null;
+  const original = item.text.trim();
+  const creation = combinedProfileCreate(original, s.meta.bixRoot === true);
+  return { id: c.id, sessionId: c.sessionId, botId: c.botId, agentName: s.meta.agentName, tool: BIX_PROFILE_TOOL,
+    args: c.args, hiveScope: BIX_PROFILE_SCOPE, primarySessionId: c.sessionId, humanId: c.humanId,
+    humanRequest: redactProfile(creation || original).slice(0, 2400),
+    ...(creation && safeProfileText(original, s) ? { relayOriginal: original } : {}),
+    createdAt: c.createdAt, expiresAt: c.expiresAt };
+}
+function persistProfileDraft(s, next, required) {
+  const prior = s.profileDraft, priorCommit = s.profileCommitUntil;
+  s.profileDraft = next;
+  s.profileCommitUntil = 0;
+  try { s.persist(required); }
+  catch (_) { s.profileDraft = prior; s.profileCommitUntil = priorCommit; return false; }
+  return true;
+}
+function invalidateProfileDraft(s) { if (s.profileDraft) persistProfileDraft(s, null, false); }
+function closeProfileTurn(s) { s.profileTurn = null; }
+function recordProfileDraft(s, turn, args) {
+  if (!profileBinding(s) || currentProfileDraft(s) || turn.called) return null;
+  const createdAt = now();
+  const draft = { schema: 1, id: rid('h'), sessionId: s.meta.id, botId: s.meta.botId, engine: s.meta.engine,
+    humanId: turn.item.clientMsgId, sourceHash: profileSourceHash(turn.item.text), createdAt,
+    expiresAt: createdAt + PROFILE_REVIEW_MS, args };
+  if (!profileOrigin(s, draft)) return null;
+  // The immutable proposal and its marked human transcript event share a single atomic snapshot.
+  if (!persistProfileDraft(s, Object.freeze(draft), true))
+    throw Object.assign(new Error('无法保存待审核草稿，没有创建子 Bot'), { status: 507 });
+  turn.called = true;
+  s.emit('profile_draft', { draftId: draft.id, clientMsgId: draft.humanId, status: 'pending' });
+  return { text: '创建草稿已记录，等用户在 App 确认；尚未创建，也没有发送任务。现在可以结束本轮。',
+    draftRecorded: true, draftId: draft.id, name: draft.args.name, needsApproval: true,
+    expiresAt: draft.expiresAt, isError: false };
+}
+function findProfileSession(id) {
+  return PROFILE_DRAFT_ID.test(id) ? [...sessions.values()].find(s => s.profileDraft?.id === id) : undefined;
+}
 function wakeHive() { const w = hiveWaiters; hiveWaiters = []; for (const f of w) f(); }
 function hiveCall(s, tool, args) {
   return new Promise((resolve) => {
     const id = rid('h');
-    const c = { id, sessionId: s.meta.id, botId: s.meta.botId, agentName: s.meta.agentName, tool, args, createdAt: now(), delivered: false, resolve };
-    hiveCalls.set(id, c);
-    const done = (r) => { if (hiveCalls.get(id) === c) { hiveCalls.delete(id); clearTimeout(c.t1); clearTimeout(c.t2); resolve(r); } };
+    const c = { id, sessionId: s.meta.id, botId: s.meta.botId, agentName: s.meta.agentName, tool, args, delivered: false };
+    const done = (r) => {
+      if (hiveCalls.get(id) !== c) return;
+      hiveCalls.delete(id);
+      clearTimeout(c.t1); clearTimeout(c.t2);
+      resolve(r);
+    };
     c.done = done;
-    // Nobody picked it up: the app is not running its hive loop (closed, or an old version).
-    c.t1 = setTimeout(() => { if (!c.delivered) done({ text: 'BotHive App 没有响应这次调用（App 需要在运行中）。稍后再试。', isError: true }); }, 45000);
-    const limit = tool === 'bot_send' ? 3700 : tool === 'bot_create' ? 900 : 120;
-    c.t2 = setTimeout(() => done({ text: `等了 ${limit} 秒没有结果`, isError: true }), limit * 1000);
+    hiveCalls.set(id, c);
+    c.t1 = setTimeout(() => { if (!c.delivered) done({ text: 'BotHive App 没有响应这次调用（App 需要在运行中）。稍后再试。', isError: true }); }, 45_000);
+    const limit = tool === 'bot_send' ? 3_700_000 : tool === 'bot_create' ? 900_000 : 120_000;
+    c.t2 = setTimeout(() => done({ text: '等了 ' + (limit / 1000) + ' 秒没有结果', isError: true }), limit);
     wakeHive();
   });
 }
@@ -2274,9 +3616,44 @@ route('GET', '/v1/hive/pending', async (q) => {
   if (!take().length && wait > 0) await new Promise((r) => { const t = setTimeout(r, wait); hiveWaiters.push(() => { clearTimeout(t); r(); }); });
   const out = take();
   for (const c of out) c.delivered = true;
-  return { calls: out.map((c) => ({ id: c.id, sessionId: c.sessionId, botId: c.botId, agentName: c.agentName, tool: c.tool, args: c.args })) };
+  return { calls: out.map(c => ({ id: c.id, sessionId: c.sessionId, botId: c.botId, agentName: c.agentName,
+    tool: c.tool, args: c.args, hiveScope: 'device', primarySessionId: '', humanId: '', humanRequest: '' })) };
+});
+// Unlike Device tool RPCs this list can be reread after losing a poll or returning from another screen.
+route('GET', '/v1/hive/profiles', async q => {
+  const s = sessions.get(q.get('sessionId') || '');
+  if (!s || s.meta.botId !== q.get('botId')) return { calls: [] };
+  const c = readyProfileDraft(s);
+  const call = c && profileDraftView(s, c);
+  return { calls: call ? [call] : [] };
+});
+route('POST', '/v1/hive/:id/check', async (_q, b, p) => {
+  const s = findProfileSession(p.id);
+  const c = s && readyProfileDraft(s);
+  if (!c || c.id !== p.id || !b || c.botId !== b.botId ||
+      c.sessionId !== b.sessionId || c.humanId !== b.humanId || s.profileCommitUntil > now())
+    return { ok: false, pending: false };
+  const call = profileDraftView(s, c);
+  if (!call) return { ok: false, pending: false };
+  if (b.commit === true) s.profileCommitUntil = now() + PROFILE_SAVE_MS;
+  return { ok: true, pending: true, call };
 });
 route('POST', '/v1/hive/:id/result', async (_q, b, p) => {
+  const s = findProfileSession(p.id);
+  if (s) {
+    const c = readyProfileDraft(s);
+    if (!c || c.id !== p.id || !b || c.botId !== b.sourceBotId ||
+        c.sessionId !== b.sessionId || c.humanId !== b.humanId) return { ok: false };
+    if (b.isError === true) return { ok: persistProfileDraft(s, null, true) };
+    const id = b.botId, name = b.name;
+    if (s.profileCommitUntil <= now() || b.ok !== true || b.isError !== false ||
+        typeof id !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(id) || [c.botId,'agent','cli-hub','shared','_user'].includes(id) ||
+        typeof name !== 'string' || !name.trim() || name.length > 32 || /[\p{Cc}\p{Cf}]/u.test(name) ||
+        !safeProfileText(name, s)) return { ok: false };
+    // Approval never resumes the model. Android owns the local durable save and any separately
+    // confirmed relay; this merely settles the previously returned creation proposal.
+    return { ok: persistProfileDraft(s, null, true) };
+  }
   const c = hiveCalls.get(p.id);
   if (!c) return { ok: false };
   c.done({ text: redact(String(b.text || '')).slice(0, 60000), isError: !!b.isError });
@@ -2286,22 +3663,64 @@ route('POST', '/v1/hive/:id/result', async (_q, b, p) => {
 async function hiveEntry(req, res) {
   let b;
   try { b = await readBody(req); } catch (_) { send(res, 400, { error: 'bad body' }); return; }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) { send(res, 400, { error: 'bad body' }); return; }
   const s = sessions.get(String(b.sessionId || ''));
   const got = Buffer.from(String(req.headers['x-hive-token'] || ''));
   const want = Buffer.from(String((s && s.hiveToken) || ''));
-  if (!s || !s.meta.hive || want.length < 32 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) { send(res, 401, { error: 'unauthorized' }); return; }
+  const scope = hiveScopeOf(s);
+  if (!scope || want.length < 32 || got.length !== want.length || !crypto.timingSafeEqual(got, want)) { send(res, 401, { error: 'unauthorized' }); return; }
   const tool = String(b.tool || '');
-  if (!HIVE_TOOLS.includes(tool)) { send(res, 400, { error: '未知工具 ' + tool }); return; }
-  const r = await hiveCall(s, tool, b.arguments && typeof b.arguments === 'object' ? b.arguments : {});
-  if (!res.writableEnded) send(res, 200, r);
+  let r;
+  if (scope === BIX_PROFILE_SCOPE && tool === BIX_PROFILE_TOOL) {
+    const active = s.profileTurn;
+    if (!active || active.item !== s.activeItem || !active.item.profileIntent || active.item.from ||
+        !s.live || s.meta.state !== 'running' || !explicitProfileIntent(active.item.text, s.meta.bixRoot === true)) {
+      send(res, 403, { error: '本轮用户没有明确要求创建子 Bot' }); return;
+    }
+    if (active.called) { send(res, 409, { error: '每次明确请求只能提供一个创建草稿' }); return; }
+    const args = profileArgs(b.arguments, s);
+    if (!args) { send(res, 400, { error: '草稿仅接受名字和长期指令，请不要包含凭据' }); return; }
+    // Synchronous before responding: concurrent model calls cannot register a second draft.
+    try { r = recordProfileDraft(s, active, args); }
+    catch (e) { send(res, e.status || 400, { error: e.message }); return; }
+    if (!r) { send(res, 409, { error: '当前会话已有待确认草稿，或本轮不再有效' }); return; }
+  } else if (scope === BIX_PROFILE_SCOPE && tool === BIX_HANDOFF_TOOL) {
+    const h=s.handoffTurn, args=b.arguments;
+    if (!scopeRoot(s) || !h || h.item!==s.activeItem || !h.item.handoffIntent || h.item.from || !s.live ||
+        s.meta.state!=='running' || !sameHandoffIntent(cleanHandoffIntent(h.item.handoffIntent,h.item.text,s),h.item.handoffIntent)) {
+      send(res,403,{ error:'当前不是本人明确授权的主 Bix 任务草稿轮次' }); return;
+    }
+    if (h.called) { send(res,409,{ error:'每次用户请求只有一份待审核说明' }); return; }
+    const brief=args && typeof args==='object' && !Array.isArray(args) && Object.keys(args).join(',')==='brief' &&
+      cleanHandoffBrief(args.brief,s);
+    if (!brief) { send(res,400,{ error:'草稿只接受一份不含凭据且不循环执行的文字说明' }); return; }
+    try { r=draftHandoff(s,h,brief); }
+    catch (e) { send(res,e.status || 400,{ error:redact(e.message) }); return; }
+    if (!r) { send(res,409,{ error:'草稿已有待确认内容或这一轮不再有效' }); return; }
+  } else if (scope === 'device' && HIVE_TOOLS.includes(tool)) {
+    const args = b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? b.arguments : {};
+    r = await hiveCall(s, tool, args);
+  } else { send(res, scope === 'device' ? 400 : 403, { error: '此会话未授权这个工具' }); return; }
+  if (!res.writableEnded && !res.destroyed) send(res, 200, r);
 }
 const GRANTS_FILE = path.join(DATA, 'grants.json');
-route('GET', '/v1/grants', async () => readJson(GRANTS_FILE, {}));
+function cleanHiveGrants() {
+  const current = readJson(GRANTS_FILE, {}) || {};
+  for (const [server, tools] of Object.entries(current)) {
+    if (['bothive-hive', 'bothive-bix', 'bix-profile'].includes(server) && tools && typeof tools === 'object') {
+      delete tools.bix_delegate;
+      delete tools[BIX_HANDOFF_TOOL];
+      delete tools[BIX_PROFILE_TOOL]; // No standing grant replaces this scope's per-request App approval.
+    }
+  }
+  return current;
+}
+route('GET', '/v1/grants', async () => cleanHiveGrants());
 route('POST', '/v1/grants', async (_q, b) => {
-  const g = readJson(GRANTS_FILE, {});
+  const g = cleanHiveGrants();
   const server = String(b.server || '');
   if (!/^[a-z0-9-]{1,40}$/.test(server)) throw new Error('server 无效');
-  g[server] = Object.assign(g[server] || {}, Object.fromEntries(Object.entries(b.tools || {}).map(([k, v]) => [String(k), !!v])));
+  g[server] = Object.assign(g[server] || {}, Object.fromEntries(Object.entries(b.tools || {}).filter(([k]) => !['bix_delegate', BIX_PROFILE_TOOL, BIX_HANDOFF_TOOL].includes(k)).map(([k, v]) => [String(k), !!v])));
   writeJson(GRANTS_FILE, g);
   return g;
 });
@@ -2317,7 +3736,7 @@ route('POST', '/v1/instabox/key', async (_q, b) => {
 });
 route('POST', '/v1/run/:id/cancel', async (_q, _b, p) => { const s = runs.get(p.id); if (s) await interruptSession(s, true); return { ok: !!s }; });
 
-function loginView(l) { return { id: l.id, engine: l.engine, method: l.method, state: l.state, url: l.url, userCode: l.userCode, needsCode: l.needsCode || (l.state === 'waiting' && !!l.proc), lines: l.lines.slice(-20), error: l.error, startedAt: l.startedAt }; }
+function loginView(l) { return { id: l.id, engine: l.engine, method: l.method, state: l.state, url: l.url, userCode: l.userCode, needsCode: l.engine !== 'codex' && l.state === 'waiting' && l.needsCode && !l.submitted, lines: l.lines.slice(-20), error: l.error, errorKind: l.errorKind || '', startedAt: l.startedAt }; }
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
@@ -2345,6 +3764,9 @@ server.headersTimeout = 60000;
 // Idle reaper: a session nobody touched for 30 minutes gives its process back.
 setInterval(() => {
   for (const s of sessions.values()) {
+    if (s.profileDraft && s.profileDraft.expiresAt <= now() && s.profileCommitUntil <= now())
+      invalidateProfileDraft(s);
+    if (s.handoffDraft?.expiresAt <= now()) invalidateHandoffDraft(s);
     if (idleExpired(s, now(), IDLE_REAP_MS)) sleepSession(s, '空闲 30 分钟，自动休眠');
   }
   for (const [id, l] of logins) {
@@ -2356,7 +3778,16 @@ setInterval(() => {
 }, 60000).unref();
 
 function shutdown() {
-  for (const s of sessions.values()) { try { if (s.adapter) s.adapter.stop(); } catch (_) {} s.persist(); }
+  if (bridgeStopping) return;
+  // Closing a native process can resolve its pending prompt asynchronously. Its pump must never
+  // begin another queued user/relay turn while we wait for process shutdown.
+  bridgeStopping = true;
+  server.close();
+  for (const s of sessions.values()) {
+    closeProfileTurn(s);
+    try { if (s.adapter) s.adapter.stop(); } catch (_) {}
+    s.persist();
+  }
   if (codexControl.rpc) codexControl.rpc.kill();
   setTimeout(() => process.exit(0), 500);
 }
@@ -2368,6 +3799,13 @@ process.on('unhandledRejection', (e) => log('unhandled', String(e && e.stack || 
 if (require.main === module) {
   if (!TOKEN || TOKEN.length < 16) { console.error('BRIDGE_TOKEN missing'); process.exit(2); }
   loadSessions();
+  if (exists(GRANTS_FILE)) {
+    try {
+      const original = readJson(GRANTS_FILE, {});
+      const cleaned = cleanHiveGrants();
+      if (JSON.stringify(original) !== JSON.stringify(cleaned)) writeJson(GRANTS_FILE, cleaned);
+    } catch (_) {}
+  }
   server.listen(PORT, '127.0.0.1', () => {
     const port = server.address().port;
     LISTEN_PORT = port;

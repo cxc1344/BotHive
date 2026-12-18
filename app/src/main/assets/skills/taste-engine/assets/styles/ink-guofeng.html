@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>松烟墨坊 — 国风水墨样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* STYLE: ink-guofeng — a Chinese ink-wash world: procedurally painted blue-green mountains with cun-texture strokes, a REAL brush writing calligraphy (bristle simulation on canvas),
+   a handscroll that unrolls as you scroll, one cinnabar seal that is stamped. Paper is xuan-paper grey-green, not cream. No cards, no cheap red-gold dragons. */
+:root{--xuan:#e6e3d3;--xuan2:#dcd9c6;--ink:#1a1814;--mo:#34322b;--qing:#5f8f8c;--lv:#8fae93;--cinnabar:#b5352a;--gold:#b8923a;--wash:#8a8a7c;
+  --f:"Noto Serif SC","Songti SC","STSong","Source Han Serif SC",serif;--f2:"Instrument Serif",Georgia,serif;--slow:cubic-bezier(.22,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--xuan);color:var(--ink);scroll-behavior:smooth}
+body{font:400 16px/1.9 var(--f);min-height:100svh;overflow-x:hidden}
+:focus-visible{outline:2px solid var(--cinnabar);outline-offset:4px}
+a{color:inherit;text-decoration:none}
+/* ---------- bar ---------- */
+.bar{position:absolute;inset:0 0 auto 0;z-index:30;display:flex;justify-content:space-between;align-items:center;padding:18px clamp(18px,4vw,56px);pointer-events:none}
+.bar>*{pointer-events:auto}
+.bar nav{display:flex;gap:clamp(16px,3vw,40px);font-size:14px;letter-spacing:.35em}
+.bar nav a{position:relative;padding:4px 0}
+.bar nav a::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;background:var(--ink);transform:scaleX(0);transform-origin:0 50%;transition:transform .8s var(--slow);clip-path:polygon(0 40%,20% 0,60% 60%,100% 10%,100% 100%,0 100%)}
+.bar nav a:hover::after{transform:scaleX(1)}
+.seal{--s:52px;width:var(--s);height:var(--s);display:grid;grid-template:1fr 1fr/1fr 1fr;direction:rtl;writing-mode:horizontal-tb;letter-spacing:0;text-indent:0;background:var(--cinnabar);color:var(--xuan);font:900 calc(var(--s)*.36)/1 var(--f);place-items:center;padding:4px;gap:0;filter:url(#rough);transform:rotate(-2deg)}
+.seal[hidden]{display:none}
+.seal.stamp{animation:stamp .5s cubic-bezier(.2,1.4,.4,1) backwards}
+@keyframes stamp{0%{scale:1.7;opacity:0;rotate:8deg}60%{scale:.94;opacity:1}100%{scale:1}}
+/* ---------- hero ---------- */
+.hero{position:relative;height:max(100svh,640px);overflow:hidden;isolation:isolate}
+.sky{position:absolute;inset:0;background:linear-gradient(#efece0 0%,#e6e3d3 55%,#d3d6c4 100%);z-index:-3}
+.moon{position:absolute;right:21%;top:12%;width:clamp(90px,13vw,190px);aspect-ratio:1;border-radius:50%;background:#f3e6b8;box-shadow:inset 0 0 0 2px rgb(26 24 20 / .55);filter:url(#rough);z-index:-2;animation:rise 3.2s var(--slow) .3s backwards}
+@keyframes rise{from{translate:0 80px;opacity:0}}
+.ridges{position:absolute;inset:auto 0 0 0;height:66%;z-index:-1}
+.ridges svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;will-change:transform}
+.mist{position:absolute;left:-10%;width:120%;height:22%;z-index:0;opacity:.55;pointer-events:none;animation:drift 60s linear infinite alternate}
+.mist.m2{animation-duration:90s;animation-direction:alternate-reverse;opacity:.4}
+@keyframes drift{to{translate:8% 0}}
+.hero .write{position:absolute;left:clamp(18px,5vw,90px);top:clamp(92px,17vh,170px);width:min(46vw,640px);z-index:2;pointer-events:none}
+.write canvas{display:block;width:100%;aspect-ratio:215/110}
+.write .pen{position:absolute;inset:0}
+.paint{position:absolute;inset:0;z-index:3;width:100%;height:100%;touch-action:pan-y}
+.title{position:absolute;right:clamp(18px,6vw,110px);top:clamp(90px,15vh,150px);z-index:2;writing-mode:vertical-rl;font:900 clamp(40px,5.6vw,92px)/1.15 var(--f);letter-spacing:.22em;pointer-events:none}
+.title small{display:block;font:400 clamp(13px,1.2vw,17px)/1.9 var(--f);letter-spacing:.5em;color:var(--mo);margin-right:20px}
+.title .seal{position:absolute;left:-.95em;bottom:0;--s:clamp(40px,4.4vw,64px)}
+.lead{position:absolute;left:clamp(18px,5vw,90px);bottom:clamp(30px,8vh,80px);z-index:4;max-width:30ch;font-size:15px;color:#f4f1e4;text-shadow:0 0 0 transparent}
+.lead b{display:block;font:italic 400 15px var(--f2);letter-spacing:.2em;color:#f4f1e4;margin-bottom:6px}
+.lead a{display:inline-block;margin-top:16px;padding:8px 0;border-bottom:1px solid currentColor;letter-spacing:.4em;font-size:14px;transition:letter-spacing .9s var(--slow)}
+.lead a:hover{letter-spacing:.7em}
+.hint{position:absolute;right:clamp(18px,4vw,56px);bottom:22px;z-index:4;font:italic 400 14px var(--f2);letter-spacing:.2em;color:#cfd8c8}
+/* ---------- handscroll ---------- */
+.hs{position:relative;height:420svh;background:var(--ink)}
+.hs .stage{position:sticky;top:0;height:100svh;overflow:hidden;display:grid;align-items:center}
+.hs .roll{position:absolute;top:8svh;bottom:8svh;width:clamp(26px,3.2vw,46px);z-index:6;background:linear-gradient(90deg,#2a2218,#6b5330 35%,#3a2d1b 70%,#1d170f);box-shadow:inset 0 0 0 1px rgb(0 0 0 / .5)}
+.hs .roll::before,.hs .roll::after{content:"";position:absolute;left:-4px;right:-4px;height:10px;background:#1d170f}
+.hs .roll::before{top:-8px}.hs .roll::after{bottom:-8px}
+.hs .roll.l{left:clamp(10px,3vw,48px)}.hs .roll.r{right:clamp(10px,3vw,48px)}
+.hs .paper{position:absolute;top:10svh;bottom:10svh;left:clamp(36px,6.4vw,90px);right:clamp(36px,6.4vw,90px);overflow:hidden;background:#e9e5d3}
+.hs .pan{position:absolute;inset:0 auto 0 0;height:100%;width:var(--pw,360vw);will-change:transform}
+.hs .pan svg{position:absolute;inset:0;width:100%;height:100%}
+.hs .ti{position:absolute;display:flex;flex-direction:column;align-items:center;gap:16px;font:500 clamp(17px,1.9vw,26px)/1.8 var(--f);letter-spacing:.3em;color:var(--ink);top:7%;opacity:.15;transition:opacity 1.2s var(--slow),translate 1.2s var(--slow);translate:0 14px}
+.hs .ti.on{opacity:1;translate:0 0}
+.hs .ti .v{writing-mode:vertical-rl;white-space:nowrap}.hs .ti .seal{--s:40px}
+.hs .cap{display:none}
+.hs .meter{position:absolute;left:50%;bottom:3svh;width:min(320px,50vw);height:2px;background:rgb(230 227 211 / .25);translate:-50% 0;z-index:7}
+.hs .meter i{position:absolute;inset:0;background:var(--cinnabar);transform-origin:0 50%;scale:var(--p,0) 1}
+/* ---------- ink sticks ---------- */
+.sticks{padding:clamp(70px,10vw,150px) clamp(18px,5vw,90px) clamp(70px,9vw,140px)}
+.sticks h2{font:900 clamp(34px,4.6vw,70px)/1.1 var(--f);letter-spacing:.14em;margin-bottom:10px}
+.sticks>p{color:var(--mo);max-width:36ch}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(14px,2.4vw,36px);margin-top:clamp(40px,6vw,90px)}
+.stick{position:relative;aspect-ratio:1/2.6;background:linear-gradient(100deg,#0f0e0b,#2b2923 18%,#12110e 60%,#050504);color:var(--gold);padding:clamp(14px,1.6vw,26px);display:flex;justify-content:space-between;transition:translate .9s var(--slow);overflow:hidden;isolation:isolate}
+.stick::before{content:"";position:absolute;inset:6px;border:1px solid rgb(184 146 58 / .55);z-index:-1}
+.stick::after{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(100deg,transparent,rgb(255 245 220 / .22),transparent);translate:-160% 0;skew:-18deg;transition:translate 1.4s var(--slow)}
+.stick:hover{translate:0 -14px}.stick:hover::after{translate:460% 0}
+.stick b{writing-mode:vertical-rl;font:900 clamp(26px,3.2vw,50px)/1.1 var(--f);letter-spacing:.2em}
+.stick span{writing-mode:vertical-rl;font:400 clamp(12px,1.05vw,15px)/1.8 var(--f);letter-spacing:.3em;color:#8d7640;align-self:flex-end}
+.stick i{position:absolute;left:50%;bottom:18px;translate:-50% 0;font:italic 400 15px var(--f2);color:#c5a456;writing-mode:horizontal-tb}
+.js .bleed{opacity:0;filter:blur(14px);transition:opacity 1.8s var(--slow),filter 1.8s var(--slow)}
+.js .bleed.on{opacity:1;filter:none}
+footer{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:26px clamp(18px,5vw,90px) 40px;border-top:1px solid rgb(26 24 20 / .35);font-size:13px;letter-spacing:.3em;color:var(--mo)}
+/* ---------- mobile = re-architecture ---------- */
+@media (max-width:860px){
+  .bar nav a:nth-child(n+3){display:none}.seal{--s:38px}
+  .hero{height:max(100svh,700px)}
+  .hero .write{width:calc(100% - 36px);top:84px;left:18px}
+  .title{top:calc(84px + (100vw - 36px) * .52 + 14px);right:22px;font-size:clamp(34px,10vw,52px);letter-spacing:.16em}
+  .title small{display:none}.title .seal{left:auto;right:calc(100% + .35em);bottom:0}
+  .ridges{height:56%}.moon{right:8%;top:30%;width:70px}
+  .lead{max-width:18ch;left:18px;bottom:28px}.hint{display:none}
+  .hs{height:340svh}.hs .paper{top:10svh;bottom:30svh}.hs .roll{top:8svh;bottom:28svh}.hs .ti{display:none}
+  .hs .cap{display:block;position:absolute;left:clamp(26px,6vw,60px);right:clamp(26px,6vw,60px);bottom:5svh;z-index:7;color:var(--xuan);font:500 17px/1.8 var(--f);letter-spacing:.14em;min-height:5.4em}
+  .hs .cap em{display:block;font:italic 400 14px var(--f2);color:var(--lv);letter-spacing:.2em}
+  .hs .meter{bottom:2svh}
+  .row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:18px;margin-inline:calc(-1 * clamp(18px,5vw,90px));padding-inline:clamp(18px,5vw,90px)}
+  .stick{flex:0 0 62%;scroll-snap-align:start;aspect-ratio:1/2.1}
+}
+@media (prefers-reduced-motion:reduce){.moon,.mist,.seal[hidden]{display:none}
+.seal.stamp{animation:none}.js .bleed{opacity:1;filter:none;transition:none}.hs .ti{opacity:1;translate:0 0;transition:none}*{scroll-behavior:auto}}
+.hero::after{content:"";position:absolute;inset:60% 0 0;background:linear-gradient(transparent,#102c31a8);pointer-events:none;z-index:1}
+.lead{color:#fffcec;line-height:1.8;text-shadow:0 1px 6px #102c31}.lead a{min-height:44px}.hint{color:#fffcec}
+.title{letter-spacing:.25em}.moon{box-shadow:inset 0 0 28px #a07e4640,0 0 0 1px #b09c70}
+@media(max-width:860px){.moon{right:30%;top:33%}.lead{max-width:19em}.title{background:#e6e3d35c;padding:8px 4px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".08" numOctaves="3" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4"/></filter>
+  <filter id="cloud" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".004 .03" numOctaves="4" seed="9"/><feColorMatrix values="0 0 0 0 .93  0 0 0 0 .92  0 0 0 0 .86  0 0 0 2.4 -.9"/></filter>
+</defs></svg>
+
+<header class="bar"><a class="seal" href="#top" aria-label="松烟墨坊"><span>松</span><span>烟</span><span>墨</span><span>坊</span></a><nav aria-label="导航"><a href="#top">墨</a><a href="#juan">长卷</a><a href="#pin">墨品</a><a href="#pin">订制</a></nav></header>
+
+<main>
+<section class="hero" id="top">
+  <div class="sky"></div>
+  <div class="moon" aria-hidden="true"></div>
+  <div class="ridges" id="ridges" aria-hidden="true"></div>
+  <svg class="mist" style="bottom:30%" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><rect width="1000" height="200" filter="url(#cloud)"/></svg>
+  <svg class="mist m2" style="bottom:12%" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><rect width="1000" height="200" filter="url(#cloud)"/></svg>
+  <div class="write" id="write" role="img" aria-label="毛笔书写：山水"><canvas id="ink"></canvas><canvas class="pen" id="pen"></canvas></div>
+  <h1 class="title" id="ttl"><small>徽州 · 第十一代传人<br>每年只开三窑</small>松烟墨坊<span class="seal" id="sealA" hidden><span>松</span><span>烟</span><span>墨</span><span>坊</span></span></h1>
+  <div class="lead"><b>Pine-soot ink, since 1782</b>一笔下去，山有骨，水有魂。<br><a href="#juan">展开长卷</a></div>
+  <p class="hint">拖动鼠标 · 以墨作画</p>
+  <canvas class="paint" id="paint" aria-hidden="true"></canvas>
+</section>
+
+<section class="hs" id="juan" aria-label="山水长卷">
+  <div class="stage" id="stage">
+    <div class="roll l"></div><div class="roll r"></div>
+    <div class="paper"><div class="pan" id="pan">
+      <svg id="scrollsvg" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <p class="ti" style="left:7%" data-i="0"><span class="v">取松于千仞，燃烟于小窑。</span><span class="seal"><span>一</span><span>窑</span><span>三</span><span>月</span></span></p>
+      <p class="ti" style="left:36%;top:12%" data-i="1"><span class="v">一两墨，十日胶，千锤百杵。</span></p>
+      <p class="ti" style="left:63%" data-i="2"><span class="v">纸上起山河，皆自此中来。</span></p>
+      <p class="ti" style="left:88%;top:16%" data-i="3"><span class="v">墨成，则静候三年。</span></p>
+    </div></div>
+    <p class="cap" id="cap"><em></em><span></span></p>
+    <div class="meter" aria-hidden="true"><i></i></div>
+  </div>
+</section>
+
+<section class="sticks" id="pin">
+  <h2 class="bleed">四方墨</h2>
+  <p class="bleed">每一锭都只做一百块。墨锭上的金字，是匠人逐字描上去的。</p>
+  <div class="row">
+    <a class="stick bleed" href="#"><b>空山</b><span>松烟 · 淡墨宜画<br>一锭 ¥680</span><i>I</i></a>
+    <a class="stick bleed" href="#"><b>夜航</b><span>油烟 · 浓黑宜书<br>一锭 ¥520</span><i>II</i></a>
+    <a class="stick bleed" href="#"><b>寒潭</b><span>漆烟 · 沉静古雅<br>一锭 ¥960</span><i>III</i></a>
+    <a class="stick bleed" href="#"><b>远岫</b><span>青墨 · 设色专用<br>一锭 ¥780</span><i>IV</i></a>
+  </div>
+</section>
+</main>
+<footer><span>松烟墨坊 · 徽州歙县</span><span>周一至周六 · 预约参观</span></footer>
+
+<script>
+(()=>{'use strict';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches,NS='http://www.w3.org/2000/svg';
+const $=s=>document.querySelector(s);
+/* ===== procedural ridges: midpoint displacement + cun-texture strokes ===== */
+function rnd(seed){return()=>(seed=(seed*1664525+1013904223)>>>0)/4294967296}
+function displace(r,n,rough,base,amp){const N=1<<n,p=new Float32Array(N+1);p[0]=base+(r()-.5)*amp;p[N]=base+(r()-.5)*amp;let s=amp,st=N;
+  while(st>1){const h=st>>1;for(let i=h;i<N;i+=st)p[i]=(p[i-h]+p[i+h])/2+(r()-.5)*s;s*=rough;st=h}return p}
+function ridgeLayer(svg,seed,{w,h,base,amp,fill,alpha,texture,rough=.55,n=7,peaks=false}){
+  const r=rnd(seed),p=displace(r,n,rough,base,amp),N=p.length-1;let d='M0 '+h;const pts=[];
+  for(let i=0;i<=N;i++){let y=p[i];if(peaks)y=base-Math.abs(y-base)*1.15;const x=i/N*w;pts.push([x,y]);d+=' L'+x.toFixed(1)+' '+y.toFixed(1)}d+=' L'+w+' '+h+' Z';
+  const id='g'+seed,df=svg.querySelector('defs')||svg.insertBefore(document.createElementNS(NS,'defs'),svg.firstChild);
+  const lg=document.createElementNS(NS,'linearGradient');lg.id=id;lg.setAttribute('x1',0);lg.setAttribute('y1',0);lg.setAttribute('x2',0);lg.setAttribute('y2',1);
+  lg.innerHTML=`<stop offset="0" stop-color="${fill}" stop-opacity="${alpha}"/><stop offset=".8" stop-color="${fill}" stop-opacity="${alpha*.12}"/><stop offset="1" stop-color="${fill}" stop-opacity="0"/>`;df.appendChild(lg);
+  const g=document.createElementNS(NS,'g'),pa=document.createElementNS(NS,'path');pa.setAttribute('d',d);pa.setAttribute('fill','url(#'+id+')');g.appendChild(pa);
+  if(texture){let s='';for(let k=0;k<texture;k++){const i=Math.floor(r()*N),[x,y]=pts[i],len=14+r()*34,dx=(r()-.35)*10;
+      s+=`M${(x+dx).toFixed(1)} ${(y+6+r()*(h-y)*.28).toFixed(1)}l${(dx*.4).toFixed(1)} ${len.toFixed(1)}`}
+    const t=document.createElementNS(NS,'path');t.setAttribute('d',s);t.setAttribute('stroke',fill);t.setAttribute('stroke-opacity',.28);t.setAttribute('stroke-width',1.1);t.setAttribute('fill','none');t.setAttribute('stroke-linecap','round');g.appendChild(t)}
+  svg.appendChild(g);return pts}
+const layers=[];
+function buildHero(){const box=$('#ridges');box.innerHTML='';layers.length=0;const W=1600,H=700;
+  [[11,{base:260,amp:200,fill:'#6f9d9a',alpha:.55,texture:120,peaks:true},.08],[23,{base:340,amp:210,fill:'#4f7f7c',alpha:.72,texture:180,peaks:true},.16],[37,{base:440,amp:190,fill:'#2f4a48',alpha:.86,texture:260,peaks:true},.28],[51,{base:560,amp:120,fill:'#14120f',alpha:.96,texture:140},.42]].forEach(([seed,o,k])=>{
+    const s=document.createElementNS(NS,'svg');s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.setAttribute('preserveAspectRatio','xMidYMax slice');box.appendChild(s);ridgeLayer(s,seed,{...o,w:W,h:H});layers.push([s,k])})}
+buildHero();
+function buildScroll(){const s=$('#scrollsvg'),W=3600,H=900;s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML='';
+  const bg=document.createElementNS(NS,'rect');bg.setAttribute('width',W);bg.setAttribute('height',H);bg.setAttribute('fill','#e9e5d3');s.appendChild(bg);
+  [[5,{base:420,amp:260,fill:'#7fa6a2',alpha:.55,texture:300,peaks:true,n:9}],[17,{base:540,amp:240,fill:'#547f7a',alpha:.7,texture:420,peaks:true,n:9}],[29,{base:690,amp:170,fill:'#26403d',alpha:.85,texture:420,peaks:true,n:9}],[43,{base:800,amp:90,fill:'#14120f',alpha:.92,texture:200,n:9}]].forEach(([seed,o])=>ridgeLayer(s,seed,{...o,w:W,h:H}));
+  // river strokes + a boat
+  let wv='';const r=rnd(77);for(let i=0;i<70;i++){const x=r()*W,y=830+r()*55;wv+=`M${x.toFixed(0)} ${y.toFixed(0)}h${(40+r()*120).toFixed(0)}`}
+  const w=document.createElementNS(NS,'path');w.setAttribute('d',wv);w.setAttribute('stroke','#14120f');w.setAttribute('stroke-opacity',.2);w.setAttribute('stroke-width',2);w.setAttribute('fill','none');s.appendChild(w);
+  const boat=document.createElementNS(NS,'path');boat.setAttribute('d','M1620 842c40 18 120 18 170 0l-20 14h-130zM1700 842v-70l36 54z');boat.setAttribute('fill','#14120f');s.appendChild(boat)}
+buildScroll();
+/* ===== parallax + handscroll pan ===== */
+const hero=$('#top'),pan=$('#pan'),stage=$('#stage'),hs=$('#juan'),paper=document.querySelector('.hs .paper'),tis=[...document.querySelectorAll('.ti')],cap=$('#cap'),mq=matchMedia('(max-width:860px)');
+const CAPS=[['壹','取松于千仞，燃烟于小窑。'],['贰','一两墨，十日胶，千锤百杵。'],['叁','纸上起山河，皆自此中来。'],['肆','墨成，则静候三年。']];
+let mx=0,tick=0,lastCap=-1;
+function frame(){tick=0;const y=scrollY;
+  if(y<innerHeight*1.2)layers.forEach(([s,k])=>{s.style.transform=`translate3d(${mx*k*-26}px,${y*k*.18}px,0)`});
+  const r=hs.getBoundingClientRect(),span=hs.offsetHeight-innerHeight,p=Math.min(1,Math.max(0,-r.top/span));
+  const pw=Math.max(innerWidth*3.2,3000);pan.style.setProperty('--pw',pw+'px');const vis=paper.clientWidth;pan.style.transform=`translate3d(${-p*(pw-vis)}px,0,0)`;stage.style.setProperty('--p',p);document.querySelector('.hs .meter').style.setProperty('--p',p);
+  const idx=Math.min(3,Math.floor(p*4.001));tis.forEach((t,i)=>{const cx=t.offsetLeft-p*(pw-vis);t.classList.toggle('on',cx>-vis*.1&&cx<vis*.82)});
+  if(mq.matches&&idx!==lastCap){lastCap=idx;cap.querySelector('em').textContent=CAPS[idx][0];cap.querySelector('span').textContent=CAPS[idx][1]}}
+const kick=()=>{if(!tick)tick=requestAnimationFrame(frame)};
+addEventListener('scroll',kick,{passive:true});addEventListener('resize',kick);
+hero.addEventListener('pointermove',e=>{mx=e.clientX/innerWidth-.5;kick()});frame();
+/* ===== the brush: bristle simulation along real SVG path geometry ===== */
+const STROKES=[ // 山 水  (100-unit boxes, stroke order)
+ {d:'M50 8 C49.5 30 50.5 58 50 82',ch:0},{d:'M23 38 L24 83 C44 86 68 86 90 82',ch:0},{d:'M80 36 L81 82',ch:0},
+ {d:'M50 8 L50 86 C50 94 45 95 37 90',ch:1},{d:'M16 40 C28 40 38 38 45 35 C41 58 31 73 13 85',ch:1},{d:'M72 22 C70 40 63 50 53 58',ch:1},{d:'M57 47 C65 64 78 76 92 84',ch:1}];
+const ink=$('#ink'),pen=$('#pen'),box=$('#write'),pathEls=STROKES.map(s=>{const p=document.createElementNS(NS,'path');p.setAttribute('d',s.d);return p});
+const hold=document.createElementNS(NS,'svg');hold.style.cssText='position:absolute;width:0;height:0';hold.append(...pathEls);document.body.appendChild(hold);
+const LEN=pathEls.map(p=>p.getTotalLength()),sm=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+const hash=(a,b)=>{let h=a*374761393+b*668265263;h=(h^(h>>>13))*1274126177;return((h^(h>>>16))>>>0)/4294967296};
+let ctx,pctx,S,DPR,state;
+function fit(){DPR=Math.min(devicePixelRatio||1,2);const r=box.getBoundingClientRect();[ink,pen].forEach(c=>{c.width=r.width*DPR;c.height=r.height*DPR});ctx=ink.getContext('2d');pctx=pen.getContext('2d');S=r.width/215*DPR}
+/* stroke width profile: entry press, steady body, flying-white tail */
+const wprof=u=>(1+.38*Math.exp(-Math.pow((u-.05)/.045,2)))*(u>.78?Math.max(.14,1-Math.pow((u-.78)/.22,1.4)*.86):1)*(u<.04?.6+u*10:1);
+function stamp(si,u){const P=pathEls[si],L=LEN[si],l=u*L,a=P.getPointAtLength(l),b=P.getPointAtLength(Math.min(L,l+.8)),c=P.getPointAtLength(Math.max(0,l-.8));
+  let tx=b.x-c.x,ty=b.y-c.y;const tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl;const nx=-ty,ny=tx,ox=STROKES[si].ch*110,w=9.5*wprof(u)*S,x=(a.x+ox)*S,y=a.y*S;
+  const nb=Math.max(4,Math.round(w*.7)),dry=sm(.52,1,u);ctx.fillStyle='rgba(22,19,15,.9)';
+  for(let k=0;k<nb;k++){const bristle=hash(si+1,k),o=(k/(nb-1)-.5)*w;if(bristle<dry*.92&&u>.5)continue;
+    const jx=(hash(si,k+(l|0))-.5)*.7;ctx.fillRect(x+nx*o+jx,y+ny*o,1.5*DPR+.6,1.5*DPR+.6)}
+  ctx.fillStyle='rgba(26,22,18,'+(.55*(1-dry))+')';ctx.beginPath();ctx.arc(x,y,w*.46,0,6.3);ctx.fill();return[x,y,tx,ty]}
+function drawPen(x,y,tx,ty){pctx.clearRect(0,0,pen.width,pen.height);if(x==null)return;const q=DPR;pctx.save();pctx.translate(x,y);pctx.rotate(-1.05);
+  pctx.fillStyle='#1a1612';pctx.beginPath();pctx.moveTo(0,0);pctx.bezierCurveTo(-5*q,-18*q,-7*q,-42*q,-5*q,-60*q);pctx.lineTo(5*q,-60*q);pctx.bezierCurveTo(7*q,-42*q,5*q,-18*q,0,0);pctx.fill();
+  pctx.fillStyle='#8a6a3a';pctx.fillRect(-4.5*q,-62*q,9*q,150*q);pctx.fillStyle='#d9c79b';pctx.fillRect(-4.5*q,-62*q,9*q,6*q);pctx.restore()}
+let raf=0;
+function write(instant){cancelAnimationFrame(raf);fit();ctx.clearRect(0,0,ink.width,ink.height);drawPen();
+  const dur=STROKES.map((_,i)=>.3+LEN[i]/140),starts=[];let t0=0;dur.forEach((d,i)=>{starts.push(t0);t0+=d+.16});const total=t0;
+  state={done:0};
+  if(instant||RM){for(let i=0;i<STROKES.length;i++)for(let u=0;u<=1;u+=.6/LEN[i])stamp(i,u);finish();return}
+  const T0=performance.now()+600;let prev=STROKES.map(()=>0);
+  const step=now=>{const t=(now-T0)/1000;let tip=null;
+    if(t>=0)for(let i=0;i<STROKES.length;i++){const lt=(t-starts[i])/dur[i];if(lt<=0)continue;const u=sm(0,1,Math.min(1,lt))*.55+Math.min(1,lt)*.45;
+      for(let v=prev[i];v<=u;v+=.6/LEN[i])tip=stamp(i,v);prev[i]=u;if(lt<1&&tip)drawPen(...tip)}
+    if(t<total){raf=requestAnimationFrame(step)}else{drawPen();finish()}};
+  raf=requestAnimationFrame(step)}
+function finish(){const s=$('#sealA');if(s.hidden){s.hidden=false;if(!RM)s.classList.add('stamp')}}
+write(false);
+addEventListener('resize',()=>{clearTimeout(write.t);write.t=setTimeout(()=>write(true),200)});
+/* ===== drag to paint (dry brush trail that dries away) ===== */
+const pc=$('#paint'),px=pc.getContext('2d');let pd=false,lx=0,ly=0,lv=0;
+function pfit(){const r=hero.getBoundingClientRect();pc.width=r.width;pc.height=r.height}pfit();addEventListener('resize',pfit);
+pc.addEventListener('pointerdown',e=>{pd=true;lx=e.offsetX;ly=e.offsetY;lv=0;pc.setPointerCapture(e.pointerId)});
+pc.addEventListener('pointerup',()=>pd=false);pc.addEventListener('pointercancel',()=>pd=false);
+pc.addEventListener('pointermove',e=>{if(!pd)return;const dx=e.offsetX-lx,dy=e.offsetY-ly,d=Math.hypot(dx,dy);if(d<1.5)return;lv=lv*.8+Math.min(d,60)*.2;const w=Math.max(3,22-lv*.5);
+  for(let s=0;s<d;s+=2){const x=lx+dx*s/d,y=ly+dy*s/d;for(let k=0;k<7;k++){const bristle=hash(k,(x|0)>>3),o=(k/6-.5)*w;if(bristle<lv/70)continue;px.fillStyle='rgba(26,22,18,.88)';px.fillRect(x-dy/d*o,y+dx/d*o,2.4,2.4)}}lx=e.offsetX;ly=e.offsetY;fadeLoop()});
+let fl=0;function fadeLoop(){if(fl)return;const f=()=>{px.globalCompositeOperation='destination-out';px.fillStyle='rgba(0,0,0,.018)';px.fillRect(0,0,pc.width,pc.height);px.globalCompositeOperation='source-over';fl=requestAnimationFrame(f)};fl=requestAnimationFrame(f);setTimeout(()=>{cancelAnimationFrame(fl);fl=0;px.clearRect(0,0,pc.width,pc.height)},9000)}
+/* ===== ink-bleed reveals ===== */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.2});
+document.querySelectorAll('.bleed').forEach((e,i)=>{e.style.transitionDelay=(i%5)*140+'ms';io.observe(e)});
+$('#ttl').addEventListener('click',()=>{$('#sealA').hidden=true;$('#sealA').classList.remove('stamp');write(false)});
+})();
+</script>
+</body>
+</html>

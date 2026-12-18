@@ -35,10 +35,12 @@ def apk_checks(apk):
                 "ubuntu_source_entries": {k: len(v) for k, v in sources.items()}}
 
 
-def probe(port, token, endpoint, expected=200):
+def probe(port, token, endpoint, expected=200, data=None):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
     try:
-        conn.request("GET", "/v1/" + endpoint, headers={"Authorization": "Bearer " + token})
+        conn.request("GET" if data is None else "POST", "/v1/" + endpoint,
+                     body=None if data is None else json.dumps(data),
+                     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         res = conn.getresponse()
         assert res.status == expected, (endpoint, res.status)
         return json.loads(res.read()) if expected == 200 else {}
@@ -51,13 +53,13 @@ def smoke(apk, arch, proot, qemu, direct):
     bridge = "cli-bridge.js"
     with zipfile.ZipFile(apk) as z:
         assert (root / "root/.bothive-cli" / bridge).read_bytes() == z.read("assets/cli/" + bridge)
-        for lib in ("bothive-hive-mcp.js", "bothive-computer-mcp.js"):
+        for lib in ("bothive-http.js", "bothive-hive-mcp.js", "bothive-computer-mcp.js"):
             assert (root / "root/.bothive-cli" / lib).read_bytes() == z.read("assets/cli/" + lib)
     assert not any((root / "root").glob(".config/*"))
     token = secrets.token_hex(32)
     env = dict(HOME="/root", USER="root", LANG="C.UTF-8", TMPDIR="/tmp",
                PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-               BRIDGE_PORT="0", BRIDGE_TOKEN=token, BRIDGE_MAX_AGENTS="4",
+               BRIDGE_PORT="0", BRIDGE_TOKEN=token, BRIDGE_MAX_AGENTS="4", BOTHIVE_NET_PENDING="1",
                npm_config_offline="true", npm_config_update_notifier="false")
     if os.getenv("LD_LIBRARY_PATH"):
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
@@ -77,6 +79,7 @@ node --version
 npm --version
 npx --version
 apt --version
+node --check /root/.bothive-cli/bothive-http.js
 node --check /root/.bothive-cli/bothive-computer-mcp.js
 node --check /root/.bothive-cli/bothive-hive-mcp.js
 """
@@ -107,7 +110,7 @@ node --check /root/.bothive-cli/bothive-hive-mcp.js
             out.append(output(node + [str(bins / "bin" / tool), "--version"]))
         out.append(output([*required, str(root / "usr/bin/apt"), "--version"]))
         assert out[0] == "v24.24.0" and out[1] == out[2]
-        for script in ("bothive-computer-mcp.js", "bothive-hive-mcp.js"):
+        for script in ("bothive-http.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js"):
             output(node + ["--check", str(home / ".bothive-cli" / script)])
         launch = node + [str(home / ".bothive-cli/cli-bridge.js")]
         runtime = "Ubuntu glibc direct (no ptrace, not PRoot)"
@@ -128,6 +131,14 @@ node --check /root/.bothive-cli/bothive-hive-mcp.js
         h = probe(port, token, "health")
         assert h["ok"] and h["port"] == port and h["node"] == "v24.24.0"
         assert h["arch"] == {"arm64": "aarch64", "amd64": "x86_64"}[arch]
+        probe(port, token, "netcheck?probe=0", 400)
+        invalid = "http://127.0.0.1:7890/subscription?demo=legacy"
+        assert probe(port, token, "net", data={"global": {"url": invalid}})["ok"]
+        blocked = probe(port, token, "netcheck?probe=0")
+        assert blocked["proxyConfigured"] and not blocked["proxyReachable"]
+        assert "demo=legacy" not in json.dumps(blocked)
+        assert not blocked["exitIp"] and probe(port, token, "health")["port"] == port
+        assert probe(port, token, "net", data={"global": {"url": ""}})["ok"]
         for endpoint in ("bix/inventory", "bix/check"):
             state = probe(port, token, endpoint)
             assert state["platform"] == "linux" and state["node"] == h["node"]
@@ -135,6 +146,7 @@ node --check /root/.bothive-cli/bothive-hive-mcp.js
             assert not any(t["present"] or t["loggedIn"] or t["runnable"] for t in state["tools"])
         return {"bridge_version": h["version"], "arch": h["arch"], "checks": out,
                 "auth_401": True, "authenticated_health": True, "inventory_and_checks": True,
+                "startup_gate_and_offline_invalid_proxy": True,
                 "model_cli_installed": False, "host": runtime + (" + QEMU" if arch == "arm64" else "")}
     finally:
         with contextlib.suppress(ProcessLookupError):

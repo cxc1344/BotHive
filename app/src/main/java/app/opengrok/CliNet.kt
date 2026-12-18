@@ -5,48 +5,50 @@ import java.net.Socket
 import java.net.URI
 
 /**
- * v0.9.2: network settings of the local CLI environment. A user-configured proxy (http://, https://
- * or socks5:// URL) is passed to the bridge and to every engine process as HTTPS_PROXY / HTTP_PROXY /
- * ALL_PROXY / NO_PROXY. Kill-switch: when a proxy is set but does not answer, the runtime stays offline
- * instead of falling back to a direct connection. This changes where traffic leaves from; it is not an
- * account-safety guarantee, and a program that ignores proxy variables could still connect directly.
+ * Transport settings for CLI connections, not Android system networking. The local bridge must
+ * always be able to listen, even if a legacy or unreachable proxy blocks external operations.
  */
 object CliNet {
-    /** Parses and validates a proxy URL; null when it is not one we can use. */
+    const val ADDRESS_HINT = "代理须是 http://、https://、socks5:// 或 socks5h:// 的主机和端口 不是订阅链接 不能带路径、查询参数或片段"
+    const val LOOPBACK = "localhost,127.0.0.1,::1,[::1]"
+    // The guest login shell can source /etc/profile before exec; scrub inherited transport
+    // variables here too. Configuration arrives only via the private BOTHIVE_ variables.
+    fun bridgeCommand(node: String): String {
+        require(node in setOf("/opt/node/bin/node", "/opt/bothive-node/bin/node", "/usr/bin/node"))
+        return "unset HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy " +
+            "NODE_OPTIONS NODE_USE_ENV_PROXY; export BOTHIVE_NET_PENDING=1; exec $node /root/.bothive-cli/cli-bridge.js"
+    }
+
+    private val endpoint = Regex("^(https?|socks5h?)://[^/?#]+/?$", RegexOption.IGNORE_CASE)
+    private val schemes = setOf("http", "https", "socks5", "socks5h")
+
+    /** Reject ambiguous endpoints; don't strip a subscription path/query into a different proxy. */
     fun parse(url: String): Triple<String, String, Int>? {
         val u = url.trim()
-        if (u.isEmpty()) return null
+        if (u.length > 2048 || !endpoint.matches(u) || u.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
         return try {
             val uri = URI(u)
             val scheme = uri.scheme?.lowercase() ?: return null
-            if (scheme !in setOf("http", "https", "socks5", "socks5h")) return null
-            val host = uri.host ?: return null
+            if (scheme !in schemes || uri.rawAuthority.orEmpty().endsWith(':') || uri.port == 0 || uri.port > 65535 ||
+                uri.rawPath !in setOf("", "/") || uri.rawQuery != null || uri.rawFragment != null) return null
+            val host = uri.host?.removeSurrounding("[", "]") ?: return null
+            if (host.contains('%')) return null
             val port = if (uri.port > 0) uri.port else when (scheme) { "https" -> 443; "http" -> 80; else -> 1080 }
             Triple(scheme, host, port)
-        } catch (_: Exception) {
-            null
-        }
+        } catch (_: Exception) { null }
     }
 
-    /** Env for the bridge process (inherited by engines). Empty when no proxy is set. */
-    fun proxyEnv(url: String, noProxy: String): Map<String, String> {
-        val p = parse(url) ?: return emptyMap()
-        val u = url.trim()
-        val np = noProxy.ifBlank { "localhost,127.0.0.1,::1" }
-        val env = linkedMapOf(
-            "BOTHIVE_PROXY" to u,
-            "ALL_PROXY" to u, "all_proxy" to u,
-            "NO_PROXY" to np, "no_proxy" to np,
-            // Node 22.21+/24: lets the bridge's own fetch (installers, InstaBox calls) use the proxy too.
-            "NODE_USE_ENV_PROXY" to "1"
-        )
-        // Many CLIs only understand an HTTP proxy in HTTPS_PROXY; a SOCKS URL is set there as well,
-        // the network check shows whether it is honoured.
-        env["HTTPS_PROXY"] = u; env["https_proxy"] = u
-        env["HTTP_PROXY"] = u; env["http_proxy"] = u
-        if (p.first.startsWith("socks")) env["BOTHIVE_PROXY_KIND"] = "socks"
-        return env
+    fun addressError(url: String): String? = if (url.isBlank() || parse(url) != null) null else ADDRESS_HINT
+
+    fun displayProxy(url: String): String {
+        if (url.isBlank()) return "直连"
+        val (scheme, host, port) = parse(url) ?: return "无效代理地址"
+        val printableHost = if (':' in host) "[$host]" else host
+        return "$scheme://$printableHost:$port"
     }
+
+    /** Settings (including legacy-invalid values) are pushed over authenticated loopback, never argv or env. */
+    fun launchEnv(): Map<String, String> = mapOf("BOTHIVE_NET_PENDING" to "1")
 
     /**
      * Effective proxy of one engine process. Precedence: the agent's override, then the engine's,
@@ -66,7 +68,7 @@ object CliNet {
     /** Null when [o] can be saved, else why not. */
     fun validate(o: ProxyOverride): String? = when (o.mode) {
         ProxyOverride.INHERIT, ProxyOverride.NONE -> null
-        ProxyOverride.CUSTOM -> if (parse(o.url) == null) "代理地址无效：只支持 http:// https:// socks5:// 开头的地址" else null
+        ProxyOverride.CUSTOM -> if (parse(o.url) == null) ADDRESS_HINT else null
         else -> "未知的代理模式 ${o.mode}"
     }
 
@@ -74,7 +76,7 @@ object CliNet {
 
     /** Null when the proxy accepts a TCP connection within [timeoutMs], else a readable reason. */
     fun reachError(url: String, timeoutMs: Int = 4000): String? {
-        val p = parse(url) ?: return "代理地址无效：只支持 http:// https:// socks5:// 开头的地址"
+        val p = parse(url) ?: return ADDRESS_HINT
         return try {
             Socket().use { it.connect(InetSocketAddress(p.second, p.third), timeoutMs) }
             null

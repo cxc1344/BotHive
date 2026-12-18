@@ -259,7 +259,7 @@ class Store(private val ctx: Context) {
                 "fs_delete" -> "已批准执行的文件删除"
                 else -> "已批准执行的命令"
             }
-            chat(ap.chatId).add(Msg(role = "bot", from = ap.botId, text = "【$label】${ap.command}\n$out"))
+            chat(ap.chatId).add(Msg(role = "bot", from = ap.botId, text = "【$label】${ap.command}\n$out", tools = approvalToolTrace(ap, out)))
             save()
             nudgeBot(ap.chatId, ap.botId)
         }
@@ -286,12 +286,17 @@ class Store(private val ctx: Context) {
             // be mistaken for the result of the Bot's next tool call.
             Agent.takePendingShot(b.id)
             val what = ap.summary.ifBlank { ap.toolName }
-            chat(ap.chatId).add(Msg(role = "bot", from = ap.botId, text = "【已批准执行】$what\n${out.take(8_000)}"))
+            chat(ap.chatId).add(Msg(role = "bot", from = ap.botId, text = "【已批准执行】$what\n${out.take(8_000)}", tools = approvalToolTrace(ap, out)))
             save()
             nudgeBot(ap.chatId, ap.botId)
         }
         jobs[ap.chatId] = job
     }
+
+    private fun approvalToolTrace(ap: Approval, out: String): List<ToolCall> =
+        if (ap.chatId.startsWith("bot:") || ap.chatId.startsWith("bix-work:"))
+            listOf(ToolCall("approval-" + ap.id, ap.toolName, "", Vault.redact(out).take(2200)))
+        else emptyList()
 
     fun rejectApproval(ap: Approval) {
         if (!pendingApprovals.removeAll { it.id == ap.id }) return
@@ -726,6 +731,10 @@ class Store(private val ctx: Context) {
     val guardLog = mutableStateListOf<GuardEntry>()
     private val lists = HashMap<String, SnapshotStateList<Msg>>()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    internal val bixDialogue = BixDialogue(this)
+    internal val bixDelegation = BixDelegation(this)
+    internal val bixRelay = BixRelay(this)
+    internal val bixHandoff = BixHandoff(this)
     private val file = File(ctx.filesDir, "state.json")
     val persistenceError = mutableStateOf<String?>(null)
     private val writeMutex = Mutex()
@@ -749,17 +758,22 @@ class Store(private val ctx: Context) {
         if (agent.value == null && bots.isEmpty() && !skillsSeeded) {
             agent.value = Bot(AGENT_ID, "主智能体", MAIN_AGENT_PROMPT, "", "", "")
         }
-        if (!skillsSeeded) {
-            // First run (or first run of this version): seed the built-in skill packs once.
-            skills.addAll(PRESET_SKILLS.filter { p -> skills.none { it.id == p.id } })
+        val firstSkillSeed = !skillsSeeded
+        if (firstSkillSeed) {
+            skills.addAll(PRESET_SKILLS.filter { p -> p.id != TasteEngineBundle.ID && skills.none { it.id == p.id } })
             skillsSeeded = true
-            save()
-        } else if (skills.none { it.id == "preset-taste-engine" }) {
-            // v0.8.1: auto-install bundled Taste Engine v5.1 skill for existing users on upgrade.
-            PRESET_SKILLS.firstOrNull { it.id == "preset-taste-engine" }?.let {
-                skills.add(0, it)
-                save()
-            }
+        }
+        val tasteIndex = skills.indexOfFirst { it.id == TasteEngineBundle.ID }
+        val beforeTaste = skills.getOrNull(tasteIndex)
+        val shippedTaste = TasteEngineBundle.stock(ctx)
+        val nextTaste = TasteEngineBundle.installation(beforeTaste, shippedTaste, firstSkillSeed)
+            ?: PRESET_SKILLS.firstOrNull { firstSkillSeed && it.id == TasteEngineBundle.ID }
+        if (nextTaste != null && beforeTaste != nextTaste) {
+            if (tasteIndex < 0) skills.add(nextTaste) else skills[tasteIndex] = nextTaste
+        }
+        if (firstSkillSeed || (nextTaste != null && nextTaste != beforeTaste)) save()
+        if (shippedTaste != null && nextTaste == shippedTaste && loadNotice.value == null) {
+            SkillUpdater.noteBundledInstall(ctx, shippedTaste)
         }
         // Also runs on a cold launch after Android stopped the app; no background-permission request.
         scope.launch {
@@ -1117,7 +1131,7 @@ class Store(private val ctx: Context) {
     val bix: Bot? get() = bots.firstOrNull { it.bixRoot }
 
     private fun occupiedFaces() = bots.map { it.avatar } + releasedBots.map { it.bot.avatar }
-    fun saveBot(b: Bot): Boolean {
+    fun saveBot(b: Bot, announce: Boolean = true): Boolean {
         if (b.id == AGENT_ID || b.id in changingBots || releasedBots.any { it.bot.id == b.id }) return false
         val i = bots.indexOfFirst { it.id == b.id }
         val previous = if (i >= 0) bots[i] else null
@@ -1126,7 +1140,7 @@ class Store(private val ctx: Context) {
             occupiedFaces(), System.currentTimeMillis())
         if (i >= 0) bots[i] = assigned else bots.add(assigned)
         if (save()) {
-            if (previous == null && !assigned.bixRoot) flight.value = BixFlight(assigned, true)
+            if (announce && previous == null && !assigned.bixRoot) flight.value = BixFlight(assigned, true)
             return true
         }
         if (previous == null) bots.removeAll { it.id == b.id }
@@ -1160,7 +1174,7 @@ class Store(private val ctx: Context) {
             id == chiefId.value -> "请先在设置里更换总管"
             automatic && appVisible && id == visibleBot.value -> "正在对话"
             pendingApprovals.any { it.botId == id || it.chatId == "bot:$id" } -> "还有待确认的操作"
-            "bot:$id" in busy || busy.any { it.startsWith("dm:") && id in it.split(":") } ||
+            "bot:$id" in busy || BixDialogue.workKey(id) in busy || bixDialogue.routing[id] == true || bixDialogue.taskBusy[id] == true || bixDelegation.isBusy(id) || busy.any { it.startsWith("dm:") && id in it.split(":") } ||
                 CliAgents.openingSession(id) || CliAgents.working.containsKey(id) || CliRuns.active.any { it.botId == id } ||
                 sandboxLocks[id]?.isLocked == true -> "还有任务在运行，请先结束任务"
             bots.any { it.id != id && it.cliSessionId.isNotBlank() && it.cliSessionId == b.cliSessionId } ->
@@ -1300,6 +1314,9 @@ class Store(private val ctx: Context) {
                         }
                     }
                     lists.remove(chatKey); chatJsonCache.remove(chatKey)
+                    val workKey = BixDialogue.workKey(id)
+                    lists.remove(workKey); chatJsonCache.remove(workKey); undecryptable.remove(workKey)
+                    bixDelegation.expireChild(id)
                     memories.remove(id); pinned.remove(chatKey)
                     undecryptable.remove(chatKey)
                     // A DM or group is shared history, not a child's private conversation.
@@ -1402,7 +1419,7 @@ class Store(private val ctx: Context) {
         list.add(Msg(role = "assistant", text = "", from = b.id))
         val idx = list.lastIndex
         val reply = try {
-            Agent.run(this, b, history, depth, chatId) { tools ->
+            Agent.run(this, b, history, depth, chatId, omitReasoningOverride = chatId.startsWith("bix-work:")) { tools ->
                 withContext(Dispatchers.Main) { list[idx] = list[idx].copy(tools = tools) }
             }
         } catch (e: CancellationException) {
@@ -1639,7 +1656,7 @@ class Store(private val ctx: Context) {
         val idx = list.indexOfFirst { it.id == msgId }
         if (idx < 0) return false
         val m = list[idx]
-        if (m.from != null) return false
+        if (m.from != null || m.relayedByBix) return false
         while (list.size > idx) list.removeAt(list.lastIndex)
         save()
         // The images are already stored under attachments/, so pass their names straight through.
@@ -1654,6 +1671,10 @@ class Store(private val ctx: Context) {
         if (m.images.isNotEmpty()) put("images", JSONArray(m.images))
         if (m.time > 0) put("t", m.time)
         if (m.feedback != 0) put("fb", m.feedback)
+        if (m.workModel.isNotBlank()) put("workModel", m.workModel)
+        if (m.relayedByBix) put("relayedByBix", true)
+        if (m.authoredByBix) put("authoredByBix", true)
+        if (m.dialogueRoute.isNotBlank()) put("dialogueRoute", m.dialogueRoute)
         put("tools", JSONArray(m.tools.map {
             JSONObject().put("id", it.id).put("name", it.name).put("args", it.args).put("output", it.output)
                 .put("image", it.image)
@@ -1726,6 +1747,10 @@ class Store(private val ctx: Context) {
         val o = JSONObject()
         o.put("v", 2)
         o.put("bots", JSONArray(bots.map { botJson(it) }))
+        o.put("bixDispatchReceipts", bixDelegation.encode())
+        o.put("bixProfileReceipts", bixDelegation.encodeProfiles())
+        o.put("bixProfileDrafts", bixDelegation.encodeDrafts())
+        o.put("bixHandoffResultsPending", bixHandoff.encode())
         o.put("releasedBots", JSONArray(releasedBots.map { JSONObject().put("bot", botJson(it.bot)).put("at", it.releasedAt) }))
         o.put("releaseDays", releaseDays.value).put("releaseSince", releaseSince)
         o.put("providers", JSONArray(providers.map {
@@ -1869,7 +1894,11 @@ class Store(private val ctx: Context) {
         val imgList = if (imgArr == null) emptyList() else (0 until imgArr.length()).map { imgArr.getString(it) }
         return Msg(m.getString("id"), m.getString("role"), m.optString("text"), tools,
             if (m.has("from")) m.getString("from") else null, imgList, m.optLong("t", 0L),
-            feedback = m.optInt("fb", 0).coerceIn(-1, 1))
+            feedback = m.optInt("fb", 0).coerceIn(-1, 1), workModel = m.optString("workModel").take(160),
+            dialogueRoute = m.optString("dialogueRoute").take(330),
+            relayedByBix = m.optBoolean("relayedByBix") && (BixRelayIntent.receiptId.matches(m.getString("id")) ||
+                m.optBoolean("authoredByBix") && BixHandoffIntent.keyReceipt.matches(m.getString("id"))),
+            authoredByBix = m.optBoolean("authoredByBix") && BixHandoffIntent.keyReceipt.matches(m.getString("id")))
     }
 
     /**
@@ -1897,6 +1926,8 @@ class Store(private val ctx: Context) {
         }
 
         eachObj("bots", o.optJSONArray("bots")) { bots.add(botFromJson(it)) }
+        bixDelegation.restore(o.optJSONArray("bixDispatchReceipts"))
+        bixDelegation.restoreProfiles(o.optJSONArray("bixProfileReceipts"))
         releaseDays.value = o.optInt("releaseDays").takeIf { it in BixRetention.options } ?: 0
         releaseSince = o.optLong("releaseSince")
         eachObj("releasedBots", o.optJSONArray("releasedBots")) {
@@ -2022,6 +2053,8 @@ class Store(private val ctx: Context) {
             }
         }
 
+        section("bixProfileDrafts") { bixDelegation.restoreDrafts(o.optJSONObject("bixProfileDrafts")) }
+        section("bixHandoffResultsPending") { bixHandoff.restore(o.optJSONArray("bixHandoffResultsPending")) }
         if (failed.isNotEmpty()) {
             backupDamagedSave("有 ${failed.size} 处无法读取(" + failed.take(4).joinToString("、") +
                 (if (failed.size > 4) "…)" else ")"))

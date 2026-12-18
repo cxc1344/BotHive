@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -289,74 +290,161 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
     var switchEngine by remember { mutableStateOf(false) }
     if (switchEngine) EngineSwitchDialog(store, botId, go) { switchEngine = false }
     var retry by remember { mutableIntStateOf(0) }
+    var profileTick by remember(botId, bot.engine) { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     var top by remember { mutableStateOf(108.dp) }
     var bottom by remember { mutableStateOf(84.dp) }
-    val rows = remember(botId, retry) { mutableStateListOf<CliRow>() }
-    var meta by remember(botId, retry) { mutableStateOf<JSONObject?>(null) }
-    var sid by remember(botId, retry) { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
-    var input by remember { mutableStateOf("") }
-    var models by remember { mutableStateOf<CliModelList?>(null) }
+    val owner = remember(botId, bot.engine) { CliChatOwner(botId, bot.engine) }
+    val link = remember(owner) { CliChatLink(owner) }
+    val rows = remember(owner) { mutableStateListOf<CliRow>() }
+    var meta by remember(owner) { mutableStateOf<JSONObject?>(null) }
+    var sid by remember(owner) { mutableStateOf("") }
+    var lease by remember(owner) { mutableStateOf<CliChatLease?>(null) }
+    var error by remember(owner) { mutableStateOf("") }
+    var input by rememberSaveable(botId, bot.engine) { mutableStateOf("") }
+    var models by remember(owner) { mutableStateOf<CliModelList?>(null) }
+    var refreshModels by remember(owner) { mutableIntStateOf(0) }
+    var sendIssue by remember(owner) { mutableStateOf("") }
     val listState = rememberLazyListState()
-    LaunchedEffect(botId, retry) {
-        error = ""
-        sid = try { CliAgents.ensureSession(store, botId) } catch (e: Exception) { error = e.message ?: "启动失败"; "" }
-        if (sid.isBlank()) return@LaunchedEffect
-        launch { models = runCatching { CliHub.models(ctx, bot.engine, false) }.getOrNull() }
-        var after = 0L
-        var mv = -1
-        while (isActive) {
-            try {
-                val r = CliHub.aget(ctx, "/v1/sessions/$sid/events?after=$after&wait=25&mv=$mv", timeoutSec = 40)
-                if (r.optBoolean("resync")) { rows.clear(); after = 0; continue }
-                val evs = r.optJSONArray("events") ?: JSONArray()
-                for (i in 0 until evs.length()) CliTranscript.apply(rows, evs.getJSONObject(i))
-                after = r.optLong("next")
-                mv = r.optInt("metaVersion")
-                meta = r.optJSONObject("meta")
-                error = ""
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                if (e is java.io.FileNotFoundException) {
-                    sid = ""
-                    meta = null
-                    error = "工作区会话已失效 请重新连接"
-                    break
+    OnResume { if (sid.isNotBlank() || error.isNotBlank()) retry++ }
+    LaunchedEffect(owner, retry) {
+        lease = null
+        link.follow(
+            open = { CliAgents.ensureSession(store, botId, expectedEngine = owner.engine) },
+            poll = { id, after, mv ->
+                CliHub.aget(ctx, "/v1/sessions/$id/events?after=$after&wait=25&mv=$mv", timeoutSec = 38)
+            },
+            batch = { b ->
+                if (b.replace) rows.clear()
+                for (i in 0 until b.events.length()) b.events.optJSONObject(i)?.let { event ->
+                    CliTranscript.apply(rows, event)
+                    if (event.optString("type") in setOf("profile_draft", "handoff_draft", "turn_end")) profileTick++
                 }
-                error = e.message ?: "连接中断"
-                delay(2000)
-            }
+                sid = b.lease.id
+                meta = b.meta
+                lease = b.lease
+                error = ""
+            },
+            disconnected = { why -> lease = null; error = why }
+        )
+    }
+    LaunchedEffect(owner, sid, refreshModels) {
+        if (sid.isNotBlank()) {
+            val updated = runCatching { CliHub.models(ctx, bot.engine, refreshModels > 0) }.getOrNull()
+            if (updated != null) models = updated
         }
     }
-    LaunchedEffect(rows.size) { if (rows.isNotEmpty()) listState.animateScrollToItem(rows.lastIndex) }
+    LaunchedEffect(owner, models) { store.bixDialogue.reportCatalog(bot, models) }
+    val isBot = botId != AGENT_ID
+    val spoken = if (isBot) CliTranscript.spoken(rows, store.chat(chatKey)) else rows
+    val approval = if (isBot) store.bixDelegation.inlineDraft(botId) else null
+    val handoffDraft = if (bot.bixRoot) store.bixHandoff.drafts[botId] else null
+    val bridgeState = meta?.optString("state").orEmpty()
+    LaunchedEffect(owner, lease?.id, lease?.bridge, profileTick, bridgeState) {
+        val current = lease
+        if (isBot && current != null) store.bixDelegation.syncNative(botId, current.id)
+    }
+    LaunchedEffect(bot.bixRoot, owner, lease?.id, lease?.bridge, profileTick, bridgeState) {
+        val current = lease
+        if (bot.bixRoot && current != null) store.bixHandoff.syncNative(botId,current)
+    }
+    LaunchedEffect(spoken.size, approval?.id, handoffDraft?.id) {
+        if (approval != null || handoffDraft != null) {
+            val count = snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > spoken.size }
+            listState.scrollToItem(count - 1)
+        } else if (spoken.isNotEmpty()) listState.animateScrollToItem(spoken.lastIndex)
+    }
+    var showDialogue by rememberSaveable(botId) { mutableStateOf(false) }
+    if (showDialogue && isBot) BixDialogueSettings(store, bot) { showDialogue = false }
+    val useDialogue = isBot && store.bixDialogue.isEnabled(bot)
+    var editAsDraft by rememberSaveable(botId) { mutableStateOf<String?>(null) }
+    var originalDraft by rememberSaveable(botId) { mutableStateOf<String?>(null) }
+    editAsDraft?.let { value ->
+        BixEditAsNewDraft(value, input.isNotBlank(), { editAsDraft = null }) {
+            if (originalDraft == null) originalDraft = input
+            input = it
+            editAsDraft = null
+        }
+    }
     val state = meta?.optString("state").orEmpty()
     val running = state == "running" || state == "starting"
-    val onboarding = rows.isEmpty() && !bot.bixRoot && bot.prompt.isBlank() && error.isBlank() && meta != null
-    val connected = sid.isNotEmpty() && meta != null && bot.id !in store.changingBots
-    val send: () -> Unit = {
+    val onboarding = isBot && rows.isEmpty() && !bot.bixRoot && error.isBlank() && meta != null
+    val connected = lease != null && CliHub.isReady && bot.id !in store.changingBots
+    val pending = CliAgents.chatSubmissions[owner]
+    val currentInput = BixNativeInput.route(input)
+    val profileInput = isBot && BixProfileIntent.parse(input) != null
+    val apiInput = useDialogue && (!input.startsWith("/") || currentInput.forced) ||
+        profileInput && store.bixDialogue.hasProfileApi(bot) || (isBot && store.bixRelay.isInput(botId, input))
+    val send: () -> Unit = send@{
         val text = input.trim()
-        if (text.isNotEmpty() && connected) {
-            input = ""
-            store.touchBot(bot.id)
-            scope.launch {
-                if (onboarding) {
-                    // First answer to "what should I help with" becomes this agent's standing instructions.
-                    val nb = bot.copy(prompt = "用户希望我帮忙：$text")
-                    store.saveAnyBot(nb)
-                    CliAgents.syncSettings(store, nb)
-                }
-                runCatching { CliHub.apost(ctx, "/v1/sessions/$sid/send", JSONObject().put("clientMsgId", "u_" + System.currentTimeMillis()).put("text", text)) }
-                    .onFailure { if (input.isEmpty()) input = text; error = it.message ?: "发送失败" }
+        if (text.isEmpty()) return@send
+        sendIssue = ""
+        if (isBot && store.bixRelay.isInput(botId, text)) {
+            val now = System.currentTimeMillis()
+            val native = rows.lastOrNull { it.kind == "user" && it.key.startsWith("u:u_") &&
+                it.title.isBlank() && !it.relayedByBix && now - it.at in 0..1_800_000L }
+            val local = store.chat(chatKey).lastOrNull { it.role == "user" && it.from == null &&
+                !it.relayedByBix && now - it.time in 0..1_800_000L }
+            val previousHuman = if (native != null && native.at >= (local?.time ?: 0L)) native.text else local?.text
+            if (store.bixRelay.fromComposer(botId, text, previousHuman)) input = ""
+            else sendIssue = "已有一条转交在确认，当前草稿已保留。"
+            return@send
+        }
+        if (bot.bixRoot) store.bixHandoff.request(bot,text)?.let { request ->
+            val issue = store.bixHandoff.unavailable(bot,request)
+            if (issue != null) { sendIssue = issue; return@send }
+            if (useDialogue) {
+                sendIssue = "独立 API 对话不能创建原生 CLI 委派。切回原生对话，或明确转交原话；草稿已保留。"
+                return@send
             }
+            val current = lease?.takeIf { connected }
+            val pick = store.bixDialogue.cliSelection(bot,BixLane.DIALOGUE)
+            if (current == null || pick == null) {
+                sendIssue = "原生对话连接或所选对话模型尚不可验证；草稿已保留。"
+                return@send
+            }
+            if (CliAgents.submitChat(store,bot,current,text,false,pick,text,handoff=request)) input = ""
+            else sendIssue = "没有提交委派草稿；请等当前发送结束后重试。"
+            return@send
+        }
+        val profile = isBot && BixProfileIntent.parse(text) != null
+        if (profile && BixRelayIntent.combined(text)?.text?.let(BixRelayIntent::containsCredential) == true) {
+            sendIssue = "转交原话疑似包含凭据，没有提交。"
+            return@send
+        }
+        if (profile && store.bixDialogue.hasProfileApi(bot)) {
+            if (store.bixDialogue.submitProfileRequest(botId, text)) input = ""
+            else sendIssue = "正在准备或确认另一份资料，当前草稿已保留。"
+            return@send
+        }
+        val routed = BixNativeInput.route(text)
+        if (isBot && text in setOf("/task", "/chat")) {
+            sendIssue = "请在指令后面填消息内容。"; return@send
+        }
+        if (!profile && useDialogue && (!text.startsWith("/") || routed.forced)) {
+            if (store.bixDialogue.submitIfEnabled(botId, text, lease?.id.orEmpty())) input = ""
+        } else if (connected) {
+            val current = lease ?: return@send
+            val lane = when {
+                profile -> BixLane.DIALOGUE
+                text.startsWith("/") && !routed.forced -> BixLane.TASK
+                else -> routed.lane
+            }
+            val selection = if (isBot) store.bixDialogue.cliSelection(bot, lane) else null
+            if (isBot && selection == null) {
+                sendIssue = "当前型号或思考强度尚未核实，请刷新型号列表或重新选择。"; return@send
+            }
+            if (CliAgents.submitChat(store, bot, current, if (isBot) routed.text else text, false, selection, text, profile)) input = ""
         }
     }
     HivePage(
         topBar = {
             Column(Modifier.fillMaxWidth().onSizeChanged { top = with(density) { it.height.toDp() } }) {
-                if (botId != AGENT_ID) BixHeader(store, bot, go, executing = running || (meta?.optJSONArray("queue")?.length() ?: 0) > 0) { close ->
-                    DropdownMenuItem(text = { Text(if (expanded) "收起会话设置" else "模型、思考与权限") }, onClick = { close(); expanded = !expanded })
+                if (botId != AGENT_ID) BixHeader(store, bot, go, executing = running || store.bixDialogue.taskBusy[botId] == true || (meta?.optJSONArray("queue")?.length() ?: 0) > 0) { close ->
+                    DropdownMenuItem(text = { Text("配置对话模型") }, onClick = { close(); showDialogue = true })
+                    DropdownMenuItem(text = { Text(if (expanded) "收起会话权限" else "会话权限") }, onClick = { close(); expanded = !expanded })
+                    DropdownMenuItem(text = { Text("刷新型号列表") }, onClick = { close(); refreshModels++ })
                     DropdownMenuItem(text = { Text("切换引擎") }, onClick = { close(); switchEngine = true })
                     DropdownMenuItem(text = { Text("工作区与文件") }, onClick = { close(); go(Screen.AgentComputer(botId)) })
                 } else HiveTopBar(bot.name, scrolled = 1f, onBack = if (embedded) null else LocalHiveBack.current, alwaysShowTitle = true) {
@@ -365,23 +453,52 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
                     HiveIconButton(Ic.Phone, "电脑", onClick = { go(Screen.AgentComputer(botId)) })
                     HiveIconButton(Ic.Info, "资料", onClick = { go(Screen.AgentProfile(botId)) })
                 }
-                if (expanded || botId == AGENT_ID) SessionHeader(store, bot, meta, models, sid)
+                if (expanded || botId == AGENT_ID) SessionHeader(store, bot, meta, models, sid, showModels = !isBot)
             }
         },
         overlay = {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottom = with(density) { it.height.toDp() } }) {
                 val queue = meta?.optJSONArray("queue")
-                if (queue != null && queue.length() > 0) Text("排队 ${queue.length()} 条：${queue.optJSONObject(0)?.optString("text")?.take(40)}", style = HiveType.caption, modifier = Modifier.padding(horizontal = 20.dp))
+                if (queue != null && queue.length() > 0) Text("排队 ${queue.length()} 条", style = HiveType.caption, modifier = Modifier.padding(horizontal = 20.dp))
+                if (sendIssue.isNotBlank()) Text(sendIssue, style = HiveType.caption, color = HiveColors.warning, modifier = Modifier.padding(horizontal = 20.dp))
                 SlashSuggestions(meta, input) { input = it }
+                originalDraft?.let { previous ->
+                    TextButton(onClick = { input = previous; originalDraft = null }) {
+                        Text(if (previous.isBlank()) "取消编辑后的草稿" else "恢复原草稿")
+                    }
+                }
                 val hint = when {
+                    useDialogue && (running || store.bixDialogue.taskBusy[botId] == true) -> "任务仍在执行，继续聊天…"
+                    useDialogue -> "给 " + bot.name + " 发消息"
+                    connected && running && isBot -> "同一 CLI 串行，下一条会排队"
                     !connected && error.isNotBlank() -> "连接恢复后可发送"
                     !connected -> "正在连接工作区"
                     onboarding -> "告诉 ${bot.name} 你希望它帮什么忙…"
                     else -> "给 " + bot.name + " 发消息"
                 }
-                CliComposer(input, { input = it }, hint, running, connected, send) {
-                    scope.launch { runCatching { CliHub.apost(ctx, "/v1/sessions/$sid/interrupt", JSONObject().put("dropQueue", false)) } }
+                pending?.let { message ->
+                    val warning = message.warning
+                    if (warning.isBlank()) Text("正在确认发送…", style = HiveType.caption, modifier = Modifier.padding(horizontal = 20.dp))
+                    else Column(Modifier.padding(horizontal = 20.dp)) {
+                        Text(warning, style = HiveType.caption)
+                        TextButton(enabled = input.isBlank(), onClick = { CliAgents.takeUnconfirmedChat(owner)?.let { input = it } }) { Text("取回原消息") }
+                    }
                 }
+                val inputBar: @Composable () -> Unit = {
+                    CliComposer(input, { input = it; sendIssue = "" }, hint, running && connected && !useDialogue,
+                        apiInput || connected && pending == null, send) {
+                        val current = lease
+                        if (current != null && connected) scope.launch {
+                            runCatching { CliHub.apost(ctx, "/v1/sessions/${current.id}/interrupt", JSONObject().put("dropQueue", false)) }
+                        }
+                    }
+                }
+                if (isBot) BixComposerModels(store.bixDialogue.snapshot(bot),
+                    onDialogue = { if (it == "configure") showDialogue = true else store.bixDialogue.chooseDialogue(botId, it) },
+                    onTask = { store.bixDialogue.chooseTask(botId, it) },
+                    onDialogueEffort = { store.bixDialogue.chooseDialogueEffort(botId, it) },
+                    onTaskEffort = { store.bixDialogue.chooseTaskEffort(botId, it) },
+                    composer = inputBar) else inputBar()
             }
         }
     ) {
@@ -391,10 +508,16 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (error.isNotBlank()) item {
-                NeedsLoginCard(store, bot, error, go)
-                if (sid.isBlank()) TextButton(onClick = { retry++ }) { Text("重新连接") }
+                Column(Modifier.fillMaxWidth().matte().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("正在重新连接会话", style = HiveType.bodyStrong)
+                    Text(error.take(240), style = HiveType.caption)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HiveButton("立即重连", compact = true) { retry++ }
+                        HiveButton("CLI 舱", compact = true, kind = HiveButtonKind.Secondary) { go(Screen.CliHub) }
+                    }
+                }
             }
-            if (bot.bixRoot && rows.isEmpty() && error.isBlank() && meta != null) item {
+            if (bot.bixRoot && spoken.isEmpty() && error.isBlank() && meta != null) item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     BixBubble("工作区准备好了。我是 " + bot.name + "，今天想一起做点什么？")
                     HiveButton("帮我做一个网页", kind = HiveButtonKind.Secondary) {
@@ -405,13 +528,18 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             if (onboarding) item {
                 Column(Modifier.fillMaxWidth().matte().padding(16.dp)) {
                     Text("你好，我是 ${bot.name}。", style = HiveType.bodyStrong)
-                    Text("你希望我帮你做什么？说说目标、常做的事和你的偏好，我会把它记成我的指令。", style = HiveType.body)
+                    Text("有想做的事就直接发给我。我用自己的资料与工作区。", style = HiveType.body)
                 }
             }
-            items(rows, key = { it.key }) { r -> CliRowView(r, sid) }
-            // bot_create from a CLI main agent asks here (管理 Agent policy), like BotHive's own engine.
-            item { ApprovalCards(store, chatKey) }
-            if (running) item { BixTip(meta?.let { lastStepOf(rows) } ?: "工作中", BixAction.Coding) }
+            items(spoken, key = { it.key }) { r ->
+                CliRowView(r, sid, onEdit = if (isBot) { value -> editAsDraft = value } else null)
+            }
+            if (approval != null) item(key = "profile:" + approval.id) { BixInlineProfileApproval(store, approval) }
+            if (handoffDraft != null) item(key = "handoff:" + handoffDraft.id) { reviewHandoff(store, handoffDraft) }
+            if (!isBot) {
+                item { ApprovalCards(store, chatKey) }
+                if (running) item { BixTip(meta?.let { lastStepOf(rows) } ?: "工作中", BixAction.Coding) }
+            }
         }
     }
 }
@@ -434,7 +562,7 @@ private fun NeedsLoginCard(store: Store, bot: Bot, error: String, go: (Screen) -
 }
 
 @Composable
-private fun SessionHeader(store: Store, bot: Bot, meta: JSONObject?, models: CliModelList?, sid: String) {
+private fun SessionHeader(store: Store, bot: Bot, meta: JSONObject?, models: CliModelList?, sid: String, showModels: Boolean = true) {
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf("") }
     val model = meta?.optString("model").orEmpty().ifBlank { bot.cliModel }
@@ -446,7 +574,7 @@ private fun SessionHeader(store: Store, bot: Bot, meta: JSONObject?, models: Cli
         scope.launch { CliAgents.syncSettings(store, nb) }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
+        if (showModels) Box {
             Chip("模型 " + (models?.models?.firstOrNull { it.id == model }?.displayName ?: model.ifBlank { "默认" }), false) { menu = "model" }
             DropdownMenu(expanded = menu == "model", onDismissRequest = { menu = "" }, containerColor = HiveColors.surface) {
                 if (models == null || models.models.isEmpty()) DropdownMenuItem(text = { Text("未从 CLI 读取到模型（先登录）") }, onClick = { menu = "" })
@@ -454,7 +582,7 @@ private fun SessionHeader(store: Store, bot: Bot, meta: JSONObject?, models: Cli
             }
         }
         val efforts = models?.models?.firstOrNull { it.id == model || (model.isBlank() && it.isDefault) }?.efforts.orEmpty()
-        if (efforts.isNotEmpty()) Box {
+        if (showModels && efforts.isNotEmpty()) Box {
             Chip("思考 " + CliParsers.effortLabel(effort), false) { menu = "effort" }
             DropdownMenu(expanded = menu == "effort", onDismissRequest = { menu = "" }, containerColor = HiveColors.surface) {
                 efforts.forEach { e -> DropdownMenuItem(text = { Text(CliParsers.effortLabel(e) + " ($e)") }, onClick = { menu = ""; update(e = e) }) }
@@ -507,18 +635,23 @@ private fun CliComposer(value: String, onChange: (String) -> Unit, hint: String,
 }
 
 @Composable
-private fun CliRowView(r: CliRow, sid: String) {
+private fun CliRowView(r: CliRow, sid: String, onEdit: ((String) -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     when (r.kind) {
         "user" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            if (r.title.isNotBlank()) Text("来自 ${r.title}", style = HiveType.micro.copy(color = HiveColors.accentInk))
+            if (r.relayedByBix) BixRelayAttribution("Bix",r.authoredByBix)
+            else if (r.title.isNotBlank()) Text("来自 ${r.title}", style = HiveType.micro.copy(color = HiveColors.accentInk))
             Box(Modifier.clip(RoundedCornerShape(16.dp)).background(HiveColors.accentSoft).padding(horizontal = 12.dp, vertical = 8.dp)) { Text(r.text, style = HiveType.body) }
+            if (!r.relayedByBix && onEdit != null && r.text.isNotBlank()) HiveIconButton(Ic.Edit, "编辑重发") { onEdit(r.text) }
         }
         "assistant" -> Column(Modifier.fillMaxWidth().padding(end = 18.dp).clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp))
             .background(HiveColors.surfaceHigh).padding(horizontal = 15.dp, vertical = 12.dp)) {
             if (r.title.isNotBlank()) Text(r.title, style = HiveType.micro)
-            SelectionContainer { MarkdownText(r.text, fontSize = 15.sp, lineHeight = 22.sp) }
+            SelectionContainer {
+                if (r.handoffResultData) Text(r.text,style = HiveType.body)
+                else MarkdownText(r.text, fontSize = 15.sp, lineHeight = 22.sp)
+            }
         }
         "reasoning" -> Text(r.text.takeLast(400), style = HiveType.caption.copy(color = HiveColors.ink3), maxLines = if (r.streaming) 4 else 2, overflow = TextOverflow.Ellipsis)
         "tool" -> {
@@ -592,12 +725,13 @@ fun AgentProfileScreen(store: Store, botId: String, go: (Screen) -> Unit, embedd
         if (bot.isCli) SectionTitle("电脑")
         if (bot.isCli) HiveCard {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("本机", bot.computer != "cloud") { save(bot.copy(computer = "local")) }
-                Chip("云端 InstaBox", bot.computer == "cloud") { if (machine.isNotBlank()) save(bot.copy(computer = "cloud", cloudMachineId = machine)) else save(bot.copy(computer = "cloud")) }
+                Chip("本机", isMain || bot.computer != "cloud") { save(bot.copy(computer = "local")) }
+                if (!isMain) Chip("云端 InstaBox", bot.computer == "cloud") { if (machine.isNotBlank()) save(bot.copy(computer = "cloud", cloudMachineId = machine)) else save(bot.copy(computer = "cloud")) }
             }
             Spacer(Modifier.height(6.dp))
-            Text("CLI 与登录始终在本机运行，云端只负责执行命令和存文件。切换电脑会保留对话，但不会复制文件。", style = HiveType.caption)
-            if (bot.computer == "cloud") {
+            Text(if (isMain) "设备 Agent 的 CLI 固定在本机。它使用独立会话、不会继承设备操作权限。"
+                else "CLI 与登录始终在本机运行，云端只负责执行命令和存文件。切换电脑会保留对话，但不会复制文件。", style = HiveType.caption)
+            if (!isMain && bot.computer == "cloud") {
                 Spacer(Modifier.height(6.dp))
                 Field("机器 id（m_…）", machine, { machine = it.trim() })
                 HiveButton("保存机器", compact = true, kind = HiveButtonKind.Secondary) { save(bot.copy(cloudMachineId = machine)) }
@@ -634,7 +768,7 @@ fun AgentProfileScreen(store: Store, botId: String, go: (Screen) -> Unit, embedd
                 trailing = { LiquidSwitch(checked = bot.allowDispatch, onCheckedChange = { save(bot.copy(allowDispatch = it)) }) })
             SectionTitle("网络")
             val eff = remember(bot.engine, proxyTick) { CliPrefs.effectiveProxy(ctx, bot.engine, bot.id) }
-            Text("当前生效：" + (eff.first.ifBlank { "直连" }.replace(Regex("//[^@/]*@"), "//***@")) + "（" + CliNet.sourceLabel(eff.second) + "）", style = HiveType.caption)
+            Text("当前生效：${CliNet.displayProxy(eff.first)} · ${CliNet.sourceLabel(eff.second)}", style = HiveType.caption)
             ProxyOverrideEditor("这个 Agent 的代理", "跟随引擎/全局", remember(bot.id, proxyTick) { CliPrefs.agentProxy(ctx, bot.id) }) { o ->
                 CliPrefs.setAgentProxy(ctx, bot.id, o); proxyTick++
                 scope.launch {
@@ -935,34 +1069,33 @@ private fun NetworkSection() {
     val scope = rememberCoroutineScope()
     var proxy by remember { mutableStateOf(CliPrefs.proxy(ctx)) }
     var noProxy by remember { mutableStateOf(CliPrefs.noProxy(ctx)) }
-    var check by remember { mutableStateOf("") }
+    var check by remember { mutableStateOf(CliNet.addressError(proxy).orEmpty()) }
     var clash by remember { mutableStateOf(false) }
     HiveCard {
         Text("代理只改变 CLI 流量从哪里出去，不能保证账号安全。设了代理但连不上时，CLI 保持离线，不会绕过代理直连。", style = HiveType.caption)
-        Field("代理地址（http:// 或 socks5://，留空=直连）", proxy, { proxy = it.trim() }, keyboard = KeyboardType.Ascii)
+        Field("代理主机与端口（留空=直连）", proxy, { proxy = it.trim(); check = "" }, keyboard = KeyboardType.Ascii)
+        Text("如 http://127.0.0.1:7890 ；订阅链接请从下方导入。", style = HiveType.caption)
         TextButton(onClick = { clash = true }) { Text("从 Clash / Mihomo 订阅选节点", color = HiveColors.accentInk) }
         Field("不走代理（逗号分隔）", noProxy, { noProxy = it }, keyboard = KeyboardType.Ascii)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HiveButton("保存并重启 CLI 桥", compact = true) {
-                if (proxy.isNotBlank() && CliNet.parse(proxy) == null) { check = "地址无效"; return@HiveButton }
+                CliNet.addressError(proxy)?.let { check = it; return@HiveButton }
                 CliPrefs.setProxy(ctx, proxy, noProxy)
                 scope.launch { CliHub.stop(); check = if (CliHub.ensure(ctx)) "已重启" else CliHub.phaseText.value }
             }
             HiveButton("网络检查", compact = true, kind = HiveButtonKind.Secondary) {
                 scope.launch {
                     check = "检查中…"
-                    val direct = runCatching { withContext(Dispatchers.IO) { JSONObject(java.net.URL("https://api.ipify.org?format=json").readText()).optString("ip") } }.getOrDefault("?")
                     check = runCatching {
                         val r = CliHub.aget(ctx, "/v1/netcheck?all=1", timeoutSec = 180)
                         val via = r.optString("exitIp")
                         buildString {
-                            append("手机直连出口 IP：").append(direct).append('\n')
                             append("CLI 出口 IP：").append(via.ifBlank { "（取不到）" }).append('\n')
                             if (r.optBoolean("proxyConfigured")) {
-                                append("代理：").append(r.optString("proxy")).append(if (r.optBoolean("proxyReachable")) " · 可连接" else " · 连不上（CLI 保持离线）").append('\n')
-                                append(if (via.isNotBlank() && via != direct) "流量经过代理" else if (via.isNotBlank()) "出口 IP 与直连相同：代理可能没生效" else "")
+                                append("代理：").append(r.optString("proxy")).append(if (r.optBoolean("proxyReachable")) " · 可连接" else " · CLI 保持离线").append('\n')
+                                r.optString("proxyError").takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
                             } else append("全局未设置代理（直连）")
-                            val per = netcheckLines(r, direct)
+                            val per = netcheckLines(r)
                             if (per.isNotBlank()) append("\n\n各引擎：\n").append(per.trimEnd())
                         }
                     }.getOrElse { "检查失败：" + it.message }
@@ -989,16 +1122,34 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
     var jobStatus by remember { mutableStateOf("") }
     var login by remember { mutableStateOf<JSONObject?>(null) }
     var stage by remember { mutableStateOf(LoginStage.IDLE) }
-    var returned by remember { mutableStateOf(false) }
+    var loginId by androidx.compose.runtime.saveable.rememberSaveable(engine) { mutableStateOf("") }
+    var returned by androidx.compose.runtime.saveable.rememberSaveable(engine) { mutableStateOf(false) }
+    var deadline by androidx.compose.runtime.saveable.rememberSaveable(engine) { mutableLongStateOf(0L) }
+    var opened by androidx.compose.runtime.saveable.rememberSaveable(engine) { mutableStateOf(false) }
+    var opening by remember { mutableStateOf(false) }
+    var browserOffered by remember(loginId) { mutableStateOf(false) }
+    var launchWhenReady by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
     var setupToken by remember { mutableStateOf("") }
     var models by remember { mutableStateOf<CliModelList?>(null) }
     var msg by remember { mutableStateOf("") }
+    val encodedEngine = remember(engine) { java.net.URLEncoder.encode(engine, "UTF-8") }
+    suspend fun readStatus(force: Boolean): JSONObject? =
+        CliHub.aget(ctx, "/v1/backends?engine=$encodedEngine" + if (force) "&refresh=1" else "", 15)
+            .optJSONArray("backends")?.optJSONObject(0)?.takeIf { it.optString("id") == engine }
     suspend fun refresh(force: Boolean) {
-        runCatching { status = CliHub.refreshBackends(ctx, force).firstOrNull { it.optString("id") == engine } }.onFailure { msg = it.message.orEmpty() }
+        runCatching { status = readStatus(force) }.onFailure { msg = it.message.orEmpty() }
     }
     LaunchedEffect(engine) {
+        if (loginId.isBlank()) {
+            val path = "/v1/login?engine=" + java.net.URLEncoder.encode(engine, "UTF-8")
+            val active = runCatching { CliHub.aget(ctx, path, 5).optJSONObject("active") }.getOrNull()
+            val id = active?.optString("id").orEmpty()
+            if (id.matches(Regex("login_[a-f0-9]{12}"))) {
+                login = active; stage = LoginStage.AWAITING_BROWSER; loginId = id
+            }
+        }
         refresh(false)
         if (status?.optBoolean("installed") == true) models = runCatching { CliHub.models(ctx, engine, false) }.getOrNull()
     }
@@ -1014,35 +1165,96 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
             delay(1000)
         }
     }
-    LaunchedEffect(login?.optString("id")) {
-        val id = login?.optString("id") ?: return@LaunchedEffect
+    fun trustedLink(url: String) = url.isNotBlank() &&
+        if (engine in EngineSwitch.CLI_ENGINES) BixAuth.trusted(engine, url) else url.startsWith("https://")
+    fun cancelCurrent(clear: Boolean = true) {
+        val id = loginId
+        if (clear) { login = null; stage = LoginStage.IDLE }
+        loginId = ""; opened = false; code = ""; deadline = 0
+        if (id.isNotBlank()) scope.launch { runCatching { CliHub.apost(ctx, "/v1/login/$id/cancel", timeoutSec = 6) } }
+    }
+    LaunchedEffect(loginId) {
+        val id = loginId
+        if (id.isBlank()) return@LaunchedEffect
+        var failures = 0
         while (isActive) {
-            val r = runCatching { CliHub.aget(ctx, "/v1/login/$id") }.getOrNull() ?: break
+            if (deadline > 0 && android.os.SystemClock.elapsedRealtime() >= deadline) {
+                val why = if (engine == "codex") BixAuth.CODEX_WAIT_MESSAGE else "这个登录流程等得太久了，请取消后重试。"
+                login = JSONObject().put("error", why); stage = LoginStage.FAILED
+                cancelCurrent(false)
+                return@LaunchedEffect
+            }
+            val r = try { CliHub.aget(ctx, "/v1/login/$id", 5) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) {
+                if (++failures < 3) { delay(failures * 750L); continue }
+                login = JSONObject().put("error", "没能找回之前的登录流程。请重新发起登录。")
+                stage = LoginStage.FAILED; cancelCurrent(false)
+                return@LaunchedEffect
+            }
+            failures = 0
             login = r
-            stage = LoginFlow.onBridge(stage, r.optString("state"), r.optBoolean("needsCode"), returned)
-            if (stage == LoginStage.LOGGED_IN || stage == LoginStage.FAILED) { refresh(true); if (stage == LoginStage.LOGGED_IN) models = runCatching { CliHub.models(ctx, engine, true) }.getOrNull(); break }
-            delay(1500)
+            val state = r.optString("state")
+            stage = LoginFlow.onBridge(stage, state, r.optBoolean("needsCode"), returned)
+            if (state == "success") {
+                stage = LoginStage.VERIFYING
+                val current = runCatching { readStatus(true) }.getOrNull()
+                if (loginId != id) return@LaunchedEffect
+                status = current
+                if (current?.optBoolean("loggedIn") == true) {
+                    stage = LoginStage.LOGGED_IN
+                    scope.launch {
+                        val next = runCatching { CliHub.models(ctx, engine, false) }.getOrNull()
+                        if (loginId.isBlank() && stage == LoginStage.LOGGED_IN) models = next
+                    }
+                } else {
+                    login = JSONObject().put("error", "授权已结束，但还没读到登录状态。请刷新或重试。")
+                    stage = LoginStage.FAILED
+                }
+                break
+            }
+            if (state == "failed" || state == "cancelled") {
+                if (engine == "codex") login = r.put("error", BixAuth.diagnosis(r))
+                scope.launch {
+                    val next = runCatching { readStatus(true) }.getOrNull()
+                    if (loginId.isBlank() && stage == LoginStage.FAILED && next != null) status = next
+                }
+                break
+            }
+            val url = r.optString("url")
+            if (launchWhenReady && !opened && !browserOffered && trustedLink(url)) {
+                browserOffered = true
+                opened = openInBrowser(ctx, url)
+                if (!opened) msg = "未能打开系统浏览器，可以手动重试"
+            }
+            delay(1250)
         }
+        loginId = ""
     }
     OnResume {
-        if (stage == LoginStage.AWAITING_BROWSER) {
+        if (loginId.isNotBlank() && opened) {
             returned = true
-            stage = LoginFlow.onResume(stage, login?.optBoolean("needsCode") == true)
-        }
-        scope.launch { refresh(true) }
+            if (engine == "codex" && login?.optString("method") == "browser" && deadline == 0L)
+                deadline = android.os.SystemClock.elapsedRealtime() + BixAuth.CODEX_RETURN_MS
+            stage = LoginFlow.onResume(stage, engine != "codex" && login?.optBoolean("needsCode") == true)
+        } else scope.launch { refresh(true) }
     }
     fun startLogin(method: String, extra: JSONObject = JSONObject()) {
+        if (opening || loginId.isNotBlank()) return
+        opening = true
         scope.launch {
-            msg = ""
-            code = ""
-            returned = false
-            val r = runCatching { CliHub.apost(ctx, "/v1/login", extra.put("engine", engine).put("method", method)) }.getOrElse { msg = it.message.orEmpty(); null } ?: return@launch
-            var url = r.optString("url")
-            var cur = r
-            for (i in 0 until 10) { if (url.isNotBlank() || cur.optString("state") == "success") break; delay(700); cur = runCatching { CliHub.aget(ctx, "/v1/login/${r.optString("id")}") }.getOrDefault(cur); url = cur.optString("url").ifBlank { CliParsers.extractAuthUrl(cur.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()) } }
-            login = cur
-            stage = if (cur.optString("state") == "success") LoginStage.LOGGED_IN else LoginStage.AWAITING_BROWSER
-            if (url.isNotBlank()) openInBrowser(ctx, url)
+            msg = ""; code = ""; returned = false; opened = false; deadline = 0
+            try {
+                val r = CliHub.apost(ctx, "/v1/login", extra.put("engine", engine).put("method", method), 70)
+                val id = r.optString("id")
+                check(id.matches(Regex("login_[a-f0-9]{12}"))) { "登录返回无效，请重试" }
+                login = r
+                stage = LoginStage.AWAITING_BROWSER
+                launchWhenReady = true
+                loginId = id
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { msg = e.message.orEmpty() }
+            finally { opening = false }
         }
     }
     SimplePage(CliParsers.engineLabel(engine), onBack = LocalHiveBack.current) {
@@ -1061,10 +1273,14 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
         }
         if (st?.optBoolean("installed") == true) {
             SectionTitle("登录")
-            Text("点登录会打开系统浏览器；登录完回到 BotHive，如果页面给的是授权码，这里会出现粘贴框。", style = HiveType.caption)
+            Text(if (engine == "codex") "浏览器登录依赖本机回调；如果回不来，可以改用设备码。"
+                else "点登录会打开系统浏览器；只有工具明确要求时才需要粘贴授权码。", style = HiveType.caption)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (engine) {
-                    "codex" -> { HiveButton("ChatGPT 登录", compact = true) { startLogin("browser") }; HiveButton("设备码", compact = true, kind = HiveButtonKind.Secondary) { startLogin("device") } }
+                    "codex" -> {
+                        HiveButton("ChatGPT 登录", compact = true, enabled = !opening && loginId.isBlank()) { startLogin("browser") }
+                        HiveButton("设备码", compact = true, kind = HiveButtonKind.Secondary, enabled = !opening && loginId.isBlank()) { startLogin("device") }
+                    }
                     "claude" -> { HiveButton("Claude 订阅登录", compact = true) { startLogin("claudeai") }; HiveButton("Console 登录", compact = true, kind = HiveButtonKind.Secondary) { startLogin("console") } }
                     "antigravity" -> HiveButton("Google 登录", compact = true) { startLogin("browser") }
                     else -> HiveButton("ACP 登录", compact = true) { startLogin("acp") }
@@ -1076,14 +1292,16 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
                     Text(LoginFlow.label(stage), style = HiveType.bodyStrong)
                     val url = l.optString("url")
                     if (url.isNotBlank()) {
-                        Text(url.take(120) + if (url.length > 120) "…" else "", style = HiveType.micro)
-                        HiveButton("再次打开浏览器", compact = true, kind = HiveButtonKind.Secondary) { openInBrowser(ctx, url) }
+                        HiveButton("再次打开浏览器", compact = true, kind = HiveButtonKind.Secondary, enabled = trustedLink(url)) {
+                            opened = trustedLink(url) && openInBrowser(ctx, url)
+                        }
                     }
                     if (l.optString("userCode").isNotBlank()) {
                         Text("一次性代码：" + l.optString("userCode"), style = HiveType.title2)
                         Text("在打开的页面输入这个代码。Codex 设备码需要先在 ChatGPT 的安全设置里开启设备码登录。", style = HiveType.caption)
                     }
-                    if (stage == LoginStage.AWAITING_CODE || stage == LoginStage.FAILED || (l.optBoolean("needsCode") && stage == LoginStage.AWAITING_BROWSER)) {
+                    if (engine != "codex" && l.optBoolean("needsCode") &&
+                        stage in setOf(LoginStage.AWAITING_BROWSER, LoginStage.AWAITING_CODE)) {
                         KeyInput("粘贴授权码 (Auth Code) 或完整回调网址", code, { code = it }, masked = false)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             HiveButton("粘贴", compact = true, kind = HiveButtonKind.Secondary) { code = clipboardText(ctx).trim() }
@@ -1098,7 +1316,10 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
                     }
                     if (stage == LoginStage.FAILED) {
                         Text(l.optString("error").take(300), style = HiveType.caption.copy(color = HiveColors.danger))
-                        HiveButton("重试", compact = true) { login = null; stage = LoginStage.IDLE }
+                        if (engine == "codex") HiveButton("改用设备码", compact = true, enabled = loginId.isBlank()) { startLogin("device") }
+                        else HiveButton("重试", compact = true) { cancelCurrent() }
+                    } else if (loginId.isNotBlank()) {
+                        HiveButton("取消登录", compact = true, kind = HiveButtonKind.Secondary) { cancelCurrent() }
                     }
                 }
             }

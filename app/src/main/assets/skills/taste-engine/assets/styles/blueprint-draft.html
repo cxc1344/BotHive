@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HELIX-7 风洞涡轮 — 蓝图制图样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: blueprint-draft — cyanotype blue, white 1px linework, dimension arrows, title block, revision table. The hero is a technical drawing that draws itself; every box is a drawing sheet, not a card. */
+:root{--bg:#0e3a73;--bg2:#0b2f5e;--line:#e8f1ff;--dim:#9fc0f0;--faint:rgb(232 241 255 / .14);--hot:#ffd23f;--f-m:"IBM Plex Mono","Noto Sans SC",ui-monospace,monospace;--f-c:"Barlow Condensed","Noto Sans SC",sans-serif}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--line)}
+body{font:300 14px/1.7 var(--f-m);min-height:100svh;overflow-x:hidden;
+  background-image:linear-gradient(var(--faint) 1px,transparent 1px),linear-gradient(90deg,var(--faint) 1px,transparent 1px),linear-gradient(rgb(232 241 255 / .06) 1px,transparent 1px),linear-gradient(90deg,rgb(232 241 255 / .06) 1px,transparent 1px);
+  background-size:120px 120px,120px 120px,24px 24px,24px 24px}
+::selection{background:var(--hot);color:#000}
+:focus-visible{outline:1px dashed var(--hot);outline-offset:4px}
+a{color:inherit;text-decoration:none}
+.sheet{margin:clamp(10px,2vw,24px);border:2px solid var(--line);position:relative;min-height:calc(100svh - 2*clamp(10px,2vw,24px))}
+.sheet::before{content:"";position:absolute;inset:6px;border:1px solid var(--dim);pointer-events:none}
+.top{display:flex;justify-content:space-between;gap:16px;padding:16px 28px;border-bottom:1px solid var(--line);font-size:12px;letter-spacing:.16em;text-transform:uppercase;position:relative}
+.top nav{display:flex;gap:26px}.top a{position:relative}.top a::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:1px;background:var(--hot);transform:scaleX(0);transform-origin:left;transition:transform 260ms ease-out}.top a:hover::after{transform:scaleX(1)}
+.top b{font-weight:500;color:var(--hot)}
+.hero{display:grid;grid-template-columns:1.05fr 1fr;gap:0;border-bottom:1px solid var(--line)}
+.h-l{padding:clamp(24px,4vw,64px);display:flex;flex-direction:column;justify-content:space-between;gap:32px;border-right:1px solid var(--line)}
+.h-l small{font-size:12px;letter-spacing:.3em;color:var(--dim)}
+.h-l h1{font:700 clamp(64px,9vw,148px)/.86 var(--f-c);letter-spacing:.01em;text-transform:uppercase}
+.h-l h1 span{display:block;font-weight:300;color:var(--dim);font-size:.5em;letter-spacing:.1em;margin-top:.2em}
+.h-l p{max-width:46ch;color:var(--line)}
+.btn{align-self:flex-start;border:1px solid var(--line);padding:10px 22px;font:500 12px var(--f-m);letter-spacing:.24em;text-transform:uppercase;transition:background-color 200ms,color 200ms}
+.btn:hover{background:var(--line);color:var(--bg)}
+.draw{padding:clamp(16px,2vw,32px);display:grid;place-items:center;position:relative;min-height:440px}
+.draw svg{width:100%;max-width:640px;height:auto;overflow:visible}
+.draw .l{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:var(--len,1200);stroke-dashoffset:var(--len,1200);animation:ln 2.4s cubic-bezier(.5,0,.1,1) forwards;animation-delay:var(--d,0s)}
+.draw .d{fill:none;stroke:var(--dim);stroke-width:.8}
+.draw .x{stroke:var(--hot);stroke-width:.8;stroke-dasharray:10 3 2 3;fill:none}
+.draw text{font:400 9px var(--f-m);fill:var(--dim);letter-spacing:.1em}
+.draw .hot{fill:var(--hot)}
+.rot{transform-origin:300px 220px;animation:spin 24s linear infinite}
+@keyframes ln{to{stroke-dashoffset:0}}@keyframes spin{to{rotate:360deg}}
+.spec{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.spec div{padding:22px 24px;border-right:1px solid var(--line)}.spec div:last-child{border:0}
+.spec span{display:block;font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim)}
+.spec b{font:500 clamp(30px,3.6vw,52px)/1.1 var(--f-c);letter-spacing:.02em}.spec b small{font:300 14px var(--f-m);color:var(--dim)}
+.rev{padding:clamp(20px,3vw,40px)}
+.rev h2{font:500 12px var(--f-m);letter-spacing:.3em;text-transform:uppercase;margin-bottom:12px;color:var(--hot)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid var(--dim);padding:8px 12px;text-align:left;font-weight:300}th{font-weight:500;letter-spacing:.14em;text-transform:uppercase;font-size:11px;color:var(--dim)}
+tbody tr{transition:background-color 160ms}tbody tr:hover{background:rgb(232 241 255 / .09)}
+.tb{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;border-top:2px solid var(--line);font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+.tb div{padding:10px 18px;border-right:1px solid var(--line)}.tb div:last-child{border:0}.tb b{display:block;font:500 15px var(--f-m);letter-spacing:.02em;text-transform:none;color:var(--line)}
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr}.h-l{border-right:0;border-bottom:1px solid var(--line)}.top nav{display:none}.top{padding:12px 16px}
+  .spec{grid-template-columns:1fr 1fr}.spec div:nth-child(2){border-right:0}.spec div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .rev{overflow-x:auto}table{min-width:520px}.tb{grid-template-columns:1fr 1fr}.tb div:nth-child(2){border-right:0}.tb div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .h-l{padding:24px 18px}.draw{min-height:320px}
+}
+@media (prefers-reduced-motion:reduce){.draw .l{animation:none;stroke-dashoffset:0}.rot{animation:none}}
+.draw .rot .l{fill:#c7e1ff24;stroke:#edf7ff;stroke-width:1.5}.draw text{font-size:12px;fill:#d9e9ff}
+.draw .rot{filter:drop-shadow(0 0 6px #badcff70)}.draw .rot:hover{animation-play-state:paused}
+.btn{min-height:44px}.spec b{font-variant-numeric:tabular-nums}
+@media(max-width:860px){.draw svg{max-height:44svh}.h-l{gap:16px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="top"><b>HELIX-7 / 风洞涡轮</b><nav><a href="#s">参数</a><a href="#r">修订</a><a href="#s">询价</a></nav><span>SHEET 1 / 3</span></div>
+  <header class="hero">
+    <div class="h-l"><small>DWG NO. HX7-001 · REV C · 单位 MM</small><h1>HELIX-7<span>低噪声轴流涡轮</span></h1><p>为封闭式风洞设计的轴流涡轮：十二叶片、变距轮毂，全速 2400 rpm 下噪声低于 74 dB(A)。图纸即规格。</p><a class="btn" href="#s">查看技术参数</a></div>
+    <div class="draw">
+      <svg viewBox="0 0 600 440" role="img" aria-label="涡轮正视技术图：外圈直径 Ø640，十二片叶片，中心轮毂 Ø120">
+        <g class="l" style="--len:1900"><circle cx="300" cy="220" r="190" class="l" style="--len:1200"/></g>
+        <circle class="l" cx="300" cy="220" r="170" style="--len:1100;--d:.2s"/>
+        <circle class="l" cx="300" cy="220" r="48" style="--len:320;--d:.4s"/>
+        <circle class="l" cx="300" cy="220" r="26" style="--len:170;--d:.6s"/>
+        <g class="rot" fill="none" stroke="#e8f1ff"><circle cx="300" cy="220" r="145" stroke-dasharray="1 6" opacity=".6"/><circle cx="300" cy="220" r="31"/><circle cx="300" cy="220" r="12" fill="#ffd23f"/>
+          <g id="b"><path class="l" style="--len:300;--d:.8s" d="M300 172C320 130 338 94 354 66C328 82 306 112 296 172Z"/></g>
+          <use href="#b" transform="rotate(30 300 220)"/><use href="#b" transform="rotate(60 300 220)"/><use href="#b" transform="rotate(90 300 220)"/><use href="#b" transform="rotate(120 300 220)"/><use href="#b" transform="rotate(150 300 220)"/><use href="#b" transform="rotate(180 300 220)"/><use href="#b" transform="rotate(210 300 220)"/><use href="#b" transform="rotate(240 300 220)"/><use href="#b" transform="rotate(270 300 220)"/><use href="#b" transform="rotate(300 300 220)"/><use href="#b" transform="rotate(330 300 220)"/>
+        </g>
+        <path class="x" d="M70 220H530M300 20V420"/>
+        <path class="d" d="M110 420V404M490 420V404M110 412H490"/><path class="d" d="M110 412l8-3v6zM490 412l-8-3v6z" fill="#9fc0f0"/>
+        <text x="300" y="432" text-anchor="middle">Ø 640</text>
+        <path class="d" d="M520 220H560M520 50L560 50"/><text x="508" y="44">R170</text>
+        <circle class="hot" cx="354" cy="66" r="3"/><text x="362" y="62" fill="#ffd23f">叶尖 · 线速 80.4 m/s</text>
+      </svg>
+    </div>
+  </header>
+  <section class="spec" id="s"><div><span>叶片数</span><b>12</b></div><div><span>转速</span><b>2400 <small>rpm</small></b></div><div><span>噪声 @1m</span><b>74 <small>dB(A)</small></b></div><div><span>质量</span><b>38.6 <small>kg</small></b></div></section>
+  <section class="rev" id="r"><h2>REVISIONS</h2>
+    <table><thead><tr><th>REV</th><th>日期</th><th>变更</th><th>审核</th></tr></thead><tbody>
+      <tr><td>C</td><td>2027-02-11</td><td>叶尖后掠 6°，降噪 2.1 dB</td><td>L.Wei</td></tr>
+      <tr><td>B</td><td>2026-11-03</td><td>轮毂加大至 Ø120，变距范围 ±8°</td><td>M.Okafor</td></tr>
+      <tr><td>A</td><td>2026-07-19</td><td>首次发布</td><td>L.Wei</td></tr></tbody></table></section>
+  <div class="tb"><div>TITLE<b>HELIX-7 AXIAL TURBINE</b></div><div>SCALE<b>1 : 4</b></div><div>MATERIAL<b>AL 7075-T6</b></div><div>SHEET<b>1 / 3</b></div></div>
+</div>
+</body>
+</html>

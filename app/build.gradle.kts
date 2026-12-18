@@ -11,14 +11,16 @@ android {
         applicationId = "app.opengrok"
         minSdk = 26
         targetSdk = 35
-        versionCode = 93
-        versionName = "0.9.2-hotfix.1"
+        versionCode = 103
+        versionName = "0.9.2-hotfix.11"
+        manifestPlaceholders["bixAppLabel"] = "@string/app_name"
     }
     // Fixed signing for CI builds: when KEYSTORE_FILE points at an existing file, builds are
     // signed with the project keystore (provided through CI secrets) so a new build installs
     // over the previous one. Without it (forks, local builds) the default debug key is used.
     // A preview installs alongside the regular app and never reads signing secrets.
-    val bixPreview = providers.gradleProperty("bixPreview").orNull == "true"
+    val relaySideBySide = providers.gradleProperty("bixRelaySandboxPreview").orNull == "true"
+    val bixPreview = relaySideBySide || providers.gradleProperty("bixPreview").orNull == "true"
     val ciKeystore = if (bixPreview) null else System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() && file(it).exists() }
     if (ciKeystore != null) {
         signingConfigs {
@@ -33,8 +35,9 @@ android {
     buildTypes {
         debug {
             if (bixPreview) {
-                applicationIdSuffix = ".debug"
-                versionNameSuffix = "-bix-preview"
+                applicationIdSuffix = if (relaySideBySide) ".relaysandbox" else ".debug"
+                versionNameSuffix = if (relaySideBySide) "-relay-sandbox" else "-bix-preview"
+                if (relaySideBySide) manifestPlaceholders["bixAppLabel"] = "BotHive 转交测试"
             }
             if (ciKeystore != null) signingConfig = signingConfigs.getByName("ci")
         }

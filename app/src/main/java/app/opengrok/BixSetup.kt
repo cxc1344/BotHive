@@ -1,6 +1,7 @@
 package app.opengrok
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,11 +21,16 @@ import java.net.URI
 /** Provisioning and sign-in are intentionally separate. No 'ready' bit or token in SharedPreferences. */
 internal data class BixTool(val id: String, val present: Boolean, val runnable: Boolean, val version: String, val signedIn: Boolean)
 internal data class BixCheck(val node: String, val tools: List<BixTool>) {
-    val ready get() = EngineSwitch.CLI_ENGINES.all { id -> tools.singleOrNull { it.id == id }?.runnable == true }
-    fun authorized(engine: String) = ready && tools.singleOrNull { it.id == engine }?.signedIn == true
+    fun tool(engine: String) = tools.singleOrNull { it.id == engine }
+    fun usable(engine: String) = tool(engine)?.let { it.present && it.runnable } == true
+    fun authorized(engine: String) = usable(engine) && tool(engine)?.signedIn == true
+    fun with(update: BixCheck): BixCheck {
+        val data = (tools + update.tools).associateBy { it.id }
+        return BixCheck(update.node, EngineSwitch.CLI_ENGINES.mapNotNull(data::get))
+    }
 
     companion object {
-        fun read(reply: JSONObject): BixCheck {
+        fun read(reply: JSONObject, chosen: String? = null): BixCheck {
             val node = reply.getString("node")
             check(reply.optString("platform") == "linux" &&
                 (node.removePrefix("v").substringBefore('.').toIntOrNull() ?: 0) >= 18) { "Linux 或 Node.js 未就绪" }
@@ -35,13 +41,28 @@ internal data class BixCheck(val node: String, val tools: List<BixTool>) {
                 val valid = t.optBoolean("present") && t.optBoolean("runnable") && Regex("\\d+\\.\\d+").containsMatchIn(version)
                 BixTool(t.getString("id"), t.optBoolean("present"), valid, version, valid && t.optBoolean("loggedIn"))
             }
-            check(tools.map { it.id }.sorted() == EngineSwitch.CLI_ENGINES.sorted()) { "工具清单不完整" }
+            val expected = if (chosen == null) EngineSwitch.CLI_ENGINES else listOf(chosen)
+            check(expected.all { it in EngineSwitch.CLI_ENGINES } && tools.map { it.id }.sorted() == expected.sorted()) { "工具清单不完整" }
             return BixCheck(node, tools)
         }
     }
 }
 
+private class BixSignInFailure(message: String) : IllegalStateException(message)
+
 internal object BixAuth {
+    const val CODEX_RETURN_MS = 45_000L
+    const val CODEX_WAIT_MESSAGE = "浏览器已返回，但还没有收到 Codex 的登录确认。请确认浏览器回到了本机，再试一次；设备码不需要本机回调。"
+    const val CODEX_EXCHANGE_MESSAGE = "Codex 没能连到 OpenAI 换取登录令牌。请检查 CLI 舱的代理、网络和系统时间，再重试。换设备码可以跳过浏览器回调，但仍需要联网。"
+    fun diagnosis(reply: JSONObject): String = when (reply.optString("errorKind")) {
+        "oauth_exchange" -> CODEX_EXCHANGE_MESSAGE
+        "callback_timeout" -> if (reply.optString("method") == "device") "设备码已过期，请重新获取。"
+            else CODEX_WAIT_MESSAGE
+        "device_failed" -> "设备码登录没完成。请确认 ChatGPT 安全设置允许设备码，或改用浏览器。"
+        "interrupted" -> "${CliParsers.engineLabel(reply.optString("engine"))} 登录进程已退出或网络设置已改变，请重试。"
+        else -> "未完成登录，请重试。"
+    }
+
     fun methods(engine: String) = when (engine) {
         "codex" -> listOf("browser" to "ChatGPT", "device" to "设备码")
         "claude" -> listOf("claudeai" to "Claude 订阅", "console" to "Console")
@@ -64,36 +85,37 @@ internal object BixAuth {
 
 internal interface BixBackend {
     suspend fun ensure()
-    suspend fun check(): BixCheck
+    suspend fun check(id: String): BixCheck
     suspend fun install(id: String)
 }
 
+/** Never probes or installs a second engine to make the selected engine ready. */
 internal suspend fun prepareBix(
-    api: BixBackend, repair: Boolean, onProgress: (BixCheck?, String) -> Unit
+    api: BixBackend, engine: String, install: Boolean, repair: Boolean, onProgress: (BixCheck?, String) -> Unit
 ): BixCheck {
-    onProgress(null, "准备 Ubuntu 和 Node.js")
+    require(engine in EngineSwitch.CLI_ENGINES)
+    onProgress(null, "核对本机工作区")
     api.ensure()
-    onProgress(null, "检查隔离工作区")
-    val initial = api.check()
-    onProgress(initial, "核对三个工具")
-    for (tool in initial.tools) {
-        if (tool.runnable || tool.present && !repair) continue
-        currentCoroutineContext().ensureActive()
-        onProgress(initial, "正在准备 " + CliParsers.engineLabel(tool.id))
-        api.install(tool.id)
-    }
     currentCoroutineContext().ensureActive()
-    onProgress(initial, "实际运行三个工具，核对版本")
-    val result = api.check()
-    onProgress(result, "已检查")
-    // Do not silently overwrite existing executables when an ABI or package is incompatible.
-    check(result.ready) { result.tools.filterNot { it.runnable }.joinToString("、") { CliParsers.engineLabel(it.id) } +
-        " 暂时不能运行。可修复后重试，或到 CLI 舱查看安装记录。" }
+    val name = CliParsers.engineLabel(engine)
+    onProgress(null, "核对 " + name)
+    val initial = api.check(engine)
+    if (initial.usable(engine) || !install) return initial
+    val present = initial.tool(engine)?.present == true
+    check(!present || repair) { name + " 已安装但无法运行，请先确认修复" }
+    currentCoroutineContext().ensureActive()
+    onProgress(initial, "正在准备 " + name)
+    api.install(engine)
+    currentCoroutineContext().ensureActive()
+    val result = api.check(engine)
+    onProgress(result, "检查 " + name)
+    check(result.usable(engine)) { name + " 安装后仍不能运行，请到 CLI 舱查看日志" }
     return result
 }
 
 internal interface BixSessionBackend : BixBackend {
     suspend fun inventory(): BixCheck
+    fun reusable(): Boolean = false
     suspend fun begin(engine: String, method: String): JSONObject
     suspend fun status(id: String): JSONObject
     suspend fun cancel(id: String)
@@ -104,7 +126,7 @@ internal interface BixSessionBackend : BixBackend {
 private class HubBackend(val ctx: Context) : BixSessionBackend {
     override suspend fun begin(engine: String, method: String): JSONObject =
         CliHub.apost(ctx, "/v1/login", JSONObject().put("engine", engine).put("method", method), 70)
-    override suspend fun status(id: String) = CliHub.aget(ctx, "/v1/login/$id")
+    override suspend fun status(id: String) = CliHub.aget(ctx, "/v1/login/$id", 5)
     override suspend fun cancel(id: String) {
         if (CliHub.isReady) runCatching { CliHub.post("/v1/login/$id/cancel", timeoutSec = 6) }
     }
@@ -120,7 +142,11 @@ private class HubBackend(val ctx: Context) : BixSessionBackend {
 
     override suspend fun inventory() = BixCheck.read(CliHub.aget(ctx, "/v1/bix/inventory", 8))
 
-    override suspend fun check() = BixCheck.read(CliHub.aget(ctx, "/v1/bix/check", 110))
+    override fun reusable() = LinuxRuntime.isReady(CliHub.rootfs(ctx))
+    override suspend fun check(id: String): BixCheck {
+        require(id in EngineSwitch.CLI_ENGINES)
+        return BixCheck.read(CliHub.aget(ctx, "/v1/bix/check?engine=$id", 60), id)
+    }
 
     override suspend fun install(id: String) {
         require(id in EngineSwitch.CLI_ENGINES)
@@ -133,18 +159,29 @@ private class HubBackend(val ctx: Context) : BixSessionBackend {
                 r
             }
             val job = result.getString("jobId")
+            var detail = ""
             val done = withTimeoutOrNull(25 * 60_000L) {
                 var status = "running"
                 while (status == "running") {
                     delay(1000)
-                    val r = CliHub.aget(ctx, "/v1/jobs/$job?after=2147483647")
+                    val r = CliHub.aget(ctx, "/v1/jobs/$job")
                     check(r.optString("engine") == id)
                     status = r.optString("status")
+                    if (status != "running") {
+                        val lines = r.optJSONArray("lines")
+                        val last = lines?.optJSONObject(lines.length() - 1)
+                        // Report a bounded, bridge-generated diagnosis only for the official manifest.
+                        val candidate = last?.optString("text").orEmpty()
+                        if (id == "antigravity" && candidate.startsWith("失败：官方发布清单") &&
+                            !candidate.contains("://")) detail = candidate.removePrefix("失败：").take(120)
+                    }
                 }
                 status
             }
             if (done != null) owned = null
-            check(done == "done") { CliParsers.engineLabel(id) + " 没装好，请检查网络、存储和设备架构后重试" }
+            check(done == "done") { detail.ifBlank {
+                CliParsers.engineLabel(id) + " 没装好，请检查网络、存储和设备架构后重试"
+            } }
         } finally {
             owned?.let { job ->
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -152,6 +189,19 @@ private class HubBackend(val ctx: Context) : BixSessionBackend {
                 }
             }
         }
+    }
+}
+
+internal object BixKeyConfig {
+    fun error(bot: Bot): String? {
+        if (bot.apiKey.isBlank() || bot.apiKey.length > 8192 || bot.apiKey.any { it.isISOControl() })
+            return "请填写有效格式的 API Key"
+        if (bot.model.isBlank() || bot.model.length > 180 || bot.model.any { it.isISOControl() })
+            return "请填写服务商的模型名"
+        if (bot.baseUrl.any { it == '?' || it == '#' || it.isISOControl() })
+            return "接口地址不能包含查询参数或片段"
+        return try { ApiEndpoint.validate(bot); null }
+        catch (_: Exception) { "请检查 OpenAI 兼容接口地址。手动配置默认仅支持 HTTPS" }
     }
 }
 
@@ -184,6 +234,8 @@ internal class BixSetup(
     private var active: Job? = null
     private var flowId = ""
     private var returned = false
+    private var verifyDeadline = 0L
+    private var loginMethod = ""
     private var resumedOnce = false
 
     private fun run(first: BixStage, block: suspend () -> Unit) {
@@ -194,10 +246,12 @@ internal class BixSetup(
         active = store.scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             try { kotlinx.coroutines.yield(); block() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
+            catch (e: Exception) {
                 // Do not reflect login URLs, one-time codes or provider errors in a chat or log.
                 prefs.edit().clear().apply()
+                login = null; opened = false
                 notice = if (first == BixStage.Preparing) preparationError.ifBlank { "准备未完成，请检查网络和 CLI 舱状态后重试" }
+                    else if (e is BixSignInFailure) e.message.orEmpty()
                     else "还没有核实登录。请检查授权是否完成，或更换登录方式。"
                 stage = BixStage.Error
             } finally {
@@ -209,7 +263,7 @@ internal class BixSetup(
                         withContext(Dispatchers.IO) { runCatching { backend.cancel(id) } }
                     }
                     flowId = ""; login = null; opened = false
-                    if (stage == BixStage.Cancelling) stage = if (report?.ready == true) BixStage.Choose else BixStage.Hello
+                    if (stage == BixStage.Cancelling) stage = if (report != null) BixStage.Choose else BixStage.Hello
                 }
             }
         }
@@ -217,6 +271,9 @@ internal class BixSetup(
 
     private var preparationError = ""
     private var localOnly = true
+    private var wasInstall = false
+
+    private fun update(check: BixCheck) { report = report?.with(check) ?: check }
 
     // Stop at an authenticated local bridge. Looking for files never executes a provider command.
     fun workspace() {
@@ -241,55 +298,92 @@ internal class BixSetup(
         }
     }
 
-    fun retry(repair: Boolean) { if (localOnly) workspace() else prepare(repair) }
+    fun retry(repair: Boolean) {
+        when {
+            localOnly || engine.isBlank() -> workspace()
+            wasInstall -> prepare(install = true, repair = repair)
+            else -> prepare()
+        }
+    }
 
     fun resumeIfNeeded() {
         if (resumedOnce) return
         resumedOnce = true
-        // Only a previous explicit consent can restart the one-time staging after process death.
-        if (prefs.getBoolean("staging", false) && stage == BixStage.Hello) prepare()
+        if (store.bix != null || stage != BixStage.Hello || !backend.reusable()) return
+        val pending = prefs.getString("pending", null).orEmpty()
+        if (pending in EngineSwitch.CLI_ENGINES) {
+            // A former all-tools opt-in never replays installation after upgrading. If a
+            // provider completed an explicit browser flow while Android slept, recheck just it.
+            engine = pending
+            prepare(recoverLogin = true)
+        } else {
+            prefs.edit().clear().apply()
+            workspace()
+        }
     }
 
-    fun prepare(repair: Boolean = false) {
+    fun prepare(install: Boolean = false, repair: Boolean = false, recoverLogin: Boolean = false) {
+        val chosen = engine
+        if (chosen !in EngineSwitch.CLI_ENGINES) return
         run(BixStage.Preparing) {
             preparationError = ""
             localOnly = false
-            prefs.edit().putBoolean("staging", true).apply()
-            report = null
+            wasInstall = install
             val verified = try {
-                prepareBix(backend, repair) { status, message -> report = status; progress = message }
+                val proxy = CliPrefs.engineProxy(ctx, chosen)
+                check(CliNet.validate(proxy) == null && CliNet.addressError(CliPrefs.effectiveProxy(ctx, chosen).first) == null) {
+                    "请到 CLI 舱 → 网络 修正所选工具的代理。不要把订阅链接填进主机与端口。"
+                }
+                prepareBix(backend, chosen, install, repair) { status, message ->
+                    status?.let(::update)
+                    progress = message
+                }
             } catch (e: IllegalStateException) {
                 if (e.message?.contains("://") == false) preparationError = e.message.orEmpty().take(170)
                 throw e
             }
-            val pending = prefs.getString("pending", null).orEmpty()
-            if (verified.authorized(pending)) {
-                engine = pending
-                finish(verified)
-            } else {
-                prefs.edit().remove("pending").remove("staging").apply()
-                stage = BixStage.Choose
-            }
+            update(verified)
+            prefs.edit().clear().apply()
+            if (recoverLogin && verified.authorized(chosen)) finish(verified)
+            else stage = BixStage.Method
         }
     }
 
     fun choose(id: String) {
-        if (stage !in setOf(BixStage.Choose, BixStage.Method) || id !in EngineSwitch.CLI_ENGINES || report?.ready != true) return
+        if (active?.isActive == true || stage !in setOf(BixStage.Workspace, BixStage.Choose, BixStage.Method, BixStage.Error) ||
+            id !in EngineSwitch.CLI_ENGINES) return
         engine = id
-        stage = BixStage.Method
+        prepare()
     }
 
     fun back() {
-        if (stage == BixStage.Method) stage = BixStage.Choose
+        if (stage == BixStage.Method || stage == BixStage.Error) stage = if (report != null) BixStage.Choose else BixStage.Hello
+    }
+
+    /** A syntactically complete API configuration doesn't assert provider authentication;
+     * the normal first chat request verifies that. Never install tools or pre-send a request. */
+    fun startKey(providerId: String, endpoint: String, key: String, model: String): String? {
+        if (active?.isActive == true || store.bix != null) return "另一个配置还在处理中"
+        val provider = if (providerId.isNotBlank()) store.provider(providerId) ?: return "服务商配置已不存在" else null
+        val root = BixIdentity.keyPreset(store.bots.map { it.name }).copy(
+            providerId = provider?.id.orEmpty(),
+            baseUrl = if (provider == null) endpoint.trim() else "",
+            apiKey = if (provider == null) key.trim() else "",
+            model = model.trim(),
+        )
+        BixKeyConfig.error(store.resolved(root))?.let { return it }
+        if (!store.saveBot(root)) return "无法保存设置，请重试"
+        prefs.edit().clear().apply()
+        return null
     }
 
     fun signIn(method: String) {
-        if (stage != BixStage.Method || report?.ready != true ||
+        if (stage != BixStage.Method || report?.usable(engine) != true ||
             method != "current" && BixAuth.methods(engine).none { it.first == method }) return
         run(BixStage.Opening) {
-            val pre = backend.check()
-            report = pre
-            check(pre.ready)
+            val pre = backend.check(engine)
+            update(pre)
+            check(pre.usable(engine))
             if (method == "current") {
                 check(pre.authorized(engine))
                 finish(pre); return@run
@@ -297,8 +391,15 @@ internal class BixSetup(
             // A previous account must not masquerade as a completed account switch after process death.
             prefs.edit().putBoolean("staging", true).putString("pending", engine.takeUnless { pre.authorized(it) }).apply()
             returned = false
+            verifyDeadline = 0L
+            loginMethod = method
             val started = withContext(NonCancellable) {
-                val r = backend.begin(engine, method)
+                val r = try { backend.begin(engine, method) }
+                catch (e: java.io.IOException) {
+                    if (e.message?.contains("已经有一个登录流程") == true)
+                        throw BixSignInFailure("已有登录还没结束。可以到 CLI 舱继续或取消，再回到 Bix。")
+                    throw e
+                }
                 flowId = r.getString("id").also { check(it.matches(Regex("login_[a-f0-9]{12}"))) }
                 r
             }
@@ -308,27 +409,39 @@ internal class BixSetup(
                 while (true) {
                     check(reply.optString("engine") == engine && reply.optString("id") == flowId)
                     if (reply.optString("state") == "success") break
-                    check(reply.optString("state") in setOf("starting", "waiting"))
+                    if (reply.optString("state") !in setOf("starting", "waiting"))
+                        throw BixSignInFailure(BixAuth.diagnosis(reply))
+                    if (verifyDeadline > 0 && SystemClock.elapsedRealtime() >= verifyDeadline)
+                        throw BixSignInFailure(BixAuth.CODEX_WAIT_MESSAGE)
                     val url = reply.optString("url")
                     check(url.isBlank() || BixAuth.trusted(engine, url))
                     login = BixSignIn(flowId, url, reply.optString("userCode"), engine != "codex" && reply.optBoolean("needsCode"))
                     stage = if (url.isEmpty()) BixStage.Opening else BixStage.Waiting
                     if (returned) {
                         returned = false
-                        val refreshed = backend.check()
-                        report = refreshed
+                        val refreshed = backend.check(engine)
+                        update(refreshed)
                         if (refreshed.authorized(engine) && !pre.authorized(engine)) break
-                        notice = "还在等登录确认。如果浏览器给了授权码，请粘贴到这里。"
+                        notice = if (engine == "codex") "已返回 BotHive，正在等 Codex 的登录确认。"
+                            else "还在等登录确认。如果浏览器给了授权码，请粘贴到这里。"
                     }
                     delay(1350)
-                    reply = backend.status(flowId)
+                    var retries = 0
+                    while (true) {
+                        try { reply = backend.status(flowId); break }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) {
+                            if (++retries >= 3) throw BixSignInFailure("无法重新连接登录流程。请到 CLI 舱检查本机桥，再重试。")
+                            delay(700L * retries)
+                        }
+                    }
                 }
                 true
             }
             check(success == true)
             stage = BixStage.Verifying
-            val fresh = backend.check()
-            report = fresh
+            val fresh = backend.check(engine)
+            update(fresh)
             check(fresh.authorized(engine))
             finish(fresh)
         }
@@ -340,7 +453,12 @@ internal class BixSetup(
         opened = backend.browse(url)
         if (!opened) notice = "找不到可用的浏览器。请检查默认浏览器后再试。"
     }
-    fun onReturn() { if (stage == BixStage.Waiting && opened) returned = true }
+    fun onReturn() {
+        if (stage == BixStage.Waiting && opened) {
+            returned = true
+            if (engine == "codex" && loginMethod == "browser" && verifyDeadline == 0L) verifyDeadline = SystemClock.elapsedRealtime() + BixAuth.CODEX_RETURN_MS
+        }
+    }
 
     fun submitCode(value: String) {
         if ('\n' in value.trim() || '\r' in value.trim()) return
@@ -360,6 +478,9 @@ internal class BixSetup(
 
     private fun finish(fresh: BixCheck) {
         check(fresh.authorized(engine))
+        // Remove authorization links and device codes before the durable Bix appears. I/O
+        // cleanup of the provider attempt can outlive this UI transaction.
+        login = null; opened = false; verifyDeadline = 0L
         if (store.bix == null) {
             val bot = BixIdentity.preset(engine, store.bots.map { it.name })
             check(store.saveBot(bot))
@@ -373,6 +494,6 @@ internal class BixSetup(
         returned = false
         notice = ""
         if (active?.isActive == true) { stage = BixStage.Cancelling; active?.cancel() }
-        else stage = if (report?.ready == true) BixStage.Choose else BixStage.Hello
+        else stage = if (report != null) BixStage.Choose else BixStage.Hello
     }
 }

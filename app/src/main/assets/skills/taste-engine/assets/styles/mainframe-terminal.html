@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quartz — 终端风样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: mainframe-terminal — one monospace, character-cell grid, box-drawing, boot sequence, typed text, CRT bloom. No images, no radius. */
+:root{--bg:#070b08;--fg:#b8d8bf;--dim:#5d7a64;--hot:#9dff8a;--warn:#ffb454;--err:#ff6b6b;--line:#1b2a1f;
+  --f:"JetBrains Mono","PingFang SC","Microsoft YaHei",ui-monospace,monospace;--ch:1ch}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--fg)}
+body{font:400 15px/1.6 var(--f);min-height:100svh;overflow-x:hidden;position:relative}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:5;background:repeating-linear-gradient(to bottom,rgb(0 0 0 / .22) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at 50% 40%,rgb(157 255 138 / .07),transparent 60%),radial-gradient(ellipse at center,transparent 55%,rgb(0 0 0 / .55))}
+::selection{background:var(--hot);color:#000}
+:focus-visible{outline:1px dashed var(--hot);outline-offset:3px}
+a{color:var(--hot);text-decoration:none;border-bottom:1px dotted var(--dim)}a:hover{background:var(--hot);color:#000;border-color:transparent}
+.wrap{max-width:112ch;margin:0 auto;padding:20px clamp(12px,3vw,32px) 60px;position:relative;z-index:2}
+.bar{display:flex;justify-content:space-between;gap:12px;border:1px solid var(--line);padding:4px 12px;color:var(--dim);font-size:12px;letter-spacing:.04em}
+.bar b{color:var(--hot);font-weight:600}
+pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.logo{font:800 clamp(11px,2.2vw,20px)/1.05 var(--f);color:var(--hot);text-shadow:0 0 14px rgb(157 255 138 / .45);margin:26px 0 8px;white-space:pre;overflow:hidden}
+.boot{margin:12px 0 24px;color:var(--dim);min-height:9.6em}
+.boot .ok{color:var(--hot)}.boot .wn{color:var(--warn)}
+.prompt{color:var(--hot)}.prompt i{font-style:normal;color:var(--dim)}
+.cur{display:inline-block;width:.62em;height:1.1em;background:var(--hot);vertical-align:-.2em;animation:blink 1.05s steps(1) infinite;box-shadow:0 0 10px var(--hot)}
+@keyframes blink{50%{opacity:0}}
+h1{font:600 clamp(22px,3.6vw,38px)/1.25 var(--f);letter-spacing:-.01em;margin:22px 0 10px;color:#e3f5e6;text-wrap:balance}
+h1 em{font-style:normal;color:var(--hot)}
+.lead{max-width:72ch;color:var(--fg)}
+.row{display:flex;gap:18px;flex-wrap:wrap;margin:18px 0}
+.btn{font:600 14px var(--f);color:var(--bg);background:var(--hot);border:0;padding:6px 16px;cursor:pointer;box-shadow:0 0 18px rgb(157 255 138 / .35);transition:transform 120ms steps(2),background-color 120ms steps(2)}
+.btn:hover{background:#fff}.btn:active{transform:translate(2px,2px)}
+.btn.g{background:transparent;color:var(--hot);border:1px solid var(--hot);box-shadow:none}.btn.g:hover{background:var(--hot);color:#000}
+.box{border:1px solid var(--dim);position:relative;padding:18px 18px 14px;margin-top:26px}
+.box>h2{position:absolute;top:-.8em;left:12px;background:var(--bg);padding:0 8px;font:600 13px var(--f);letter-spacing:.14em;text-transform:uppercase;color:var(--hot)}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+.cols>div{padding:0 18px;border-left:1px solid var(--line)}.cols>div:first-child{border:0;padding-left:0}
+.cols h3{font:600 14px var(--f);color:#e3f5e6;margin-bottom:6px}
+.cols p{color:var(--dim);font-size:13.5px}
+.bar2{display:grid;grid-template-columns:12ch 1fr 7ch;gap:12px;align-items:center;font-size:13.5px;margin:6px 0}
+.bar2 .t{height:1.1em;background:repeating-linear-gradient(90deg,var(--line) 0 .5ch,transparent .5ch 1ch);position:relative}
+.bar2 .t i{position:absolute;inset:0 auto 0 0;width:var(--w);background:repeating-linear-gradient(90deg,var(--hot) 0 .5ch,transparent .5ch 1ch);box-shadow:0 0 12px rgb(157 255 138 / .4);transform-origin:0 50%;animation:fill 1.4s steps(20) both}
+@keyframes fill{from{transform:scaleX(0)}}
+.bar2 span:last-child{text-align:right;color:var(--hot);font-variant-numeric:tabular-nums}
+.log{color:var(--dim);font-size:13px}.log b{color:var(--warn);font-weight:400}.log u{text-decoration:none;color:var(--err)}
+.pal{position:fixed;left:50%;top:18%;transform:translateX(-50%);width:min(60ch,92vw);border:1px solid var(--hot);background:var(--bg);z-index:10;box-shadow:0 0 40px rgb(157 255 138 / .2);display:none}
+.pal.on{display:block}.pal input{width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--fg);font:inherit;padding:10px 14px;outline:none}
+.pal li{list-style:none;padding:6px 14px;cursor:pointer}.pal li:hover,.pal li[aria-selected=true]{background:var(--hot);color:#000}
+.pal ul{padding:4px 0}
+.foot{margin-top:34px;color:var(--dim);font-size:12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+kbd{border:1px solid var(--dim);padding:0 6px;font:inherit;font-size:12px;color:var(--fg)}
+@media (max-width:860px){.cols{grid-template-columns:1fr}.cols>div{border:0;padding:12px 0;border-top:1px solid var(--line)}.cols>div:first-child{border-top:0}.bar2{grid-template-columns:9ch 1fr 6ch}.bar span:nth-child(2){display:none}.logo{font-size:9px}}
+@media (prefers-reduced-motion:reduce){.cur,.bar2 .t i{animation:none}body::before{display:none}}
+:root{--dim:#83a78b;--line:#2c4632;--f:"JetBrains Mono","Noto Sans SC",monospace}
+.wrap{padding-top:clamp(20px,4vh,48px)}.logo{line-height:1.14}.box{background:#0a120de0}
+.pal.on{box-shadow:0 0 0 100vmax #020702d9}.btn{min-height:44px}.bar2:hover{background:#142318}
+@media(max-width:600px){.logo{font-size:clamp(8px,2.65vw,12px)}.lead{line-height:1.8}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar"><span><b>quartz</b>@edge-01 — ~/deploy</span><span>utf-8 · 80×24+</span><span>14:07:33</span></div>
+  <pre class="logo" aria-label="quartz" role="img">  ┌─┐┬ ┬┌─┐┬─┐┌┬┐┌─┐
+  │─┼┐│ │├─┤├┬┘ │ ┌─┘
+  └─┘└└─┘┴ ┴┴└─ ┴ └─┘</pre>
+  <pre class="boot" id="boot" aria-live="polite"></pre>
+  <h1>把部署做成一行命令，<em>把回滚做成一个字母。</em></h1>
+  <p class="lead">quartz 是一个没有仪表盘的发布工具：全部状态都在你的终端里，全部操作都可以脚本化。零配置、零代理、零账单惊喜。</p>
+  <div class="row"><button class="btn" type="button" id="copy">$ brew install quartz</button><button class="btn g" type="button" id="open">打开命令面板 <kbd>⌘K</kbd></button></div>
+
+  <section class="box"><h2>为什么</h2>
+    <div class="cols">
+      <div><h3>▸ 一次推送</h3><p>git push 即发布，平均 11 秒。构建缓存按内容寻址，从不假命中。</p></div>
+      <div><h3>▸ 即时回滚</h3><p>每次发布都是不可变快照。<span class="prompt">quartz undo</span> 在 400ms 内切回上一个版本。</p></div>
+      <div><h3>▸ 日志即真相</h3><p>一切输出都是纯文本流，可 grep、可 tee、可管道进你喜欢的任何东西。</p></div>
+    </div>
+  </section>
+
+  <section class="box"><h2>p95 构建时间 / 区域</h2>
+    <div class="bar2"><span>ap-east-1</span><span class="t"><i style="--w:34%"></i></span><span>6.8s</span></div>
+    <div class="bar2"><span>eu-west-2</span><span class="t"><i style="--w:46%"></i></span><span>9.1s</span></div>
+    <div class="bar2"><span>us-east-1</span><span class="t"><i style="--w:41%"></i></span><span>8.2s</span></div>
+    <div class="bar2"><span>sa-east-1</span><span class="t"><i style="--w:71%"></i></span><span>14.2s</span></div>
+  </section>
+
+  <section class="box"><h2>tail -f deploy.log</h2>
+    <div class="log">
+      <div>14:06:51 [web]   build   <b>cache miss</b> src/app.tsx</div>
+      <div>14:06:58 [web]   upload  42 files · 1.8 MB</div>
+      <div>14:07:02 [web]   health  200 OK · 38ms</div>
+      <div>14:07:03 [api]   health  <u>503</u> retry 1/3</div>
+      <div>14:07:04 [api]   health  200 OK · 51ms</div>
+      <div>14:07:05 [edge]  <span class="prompt">live</span> → https://app.example.dev <span class="cur"></span></div>
+    </div>
+  </section>
+  <div class="foot"><span>MIT · v2.8.1</span><span>按 <kbd>⌘K</kbd> 跳转 · <kbd>esc</kbd> 关闭</span></div>
+</div>
+
+<div class="pal" id="pal" role="dialog" aria-label="命令面板"><input id="pin" placeholder="> 输入命令…" aria-label="命令"><ul id="pl"><li>deploy --prod</li><li>undo</li><li>logs --follow</li><li>domains add</li></ul></div>
+
+<script>
+(()=>{
+  const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lines=['<span class="ok">[ OK ]</span> 载入内核模块 quartz-core 2.8.1','<span class="ok">[ OK ]</span> 挂载构建缓存 /var/cache (命中率 93.4%)','<span class="ok">[ OK ]</span> 解析 4 个区域端点','<span class="wn">[WARN]</span> sa-east-1 延迟偏高 (212ms)','<span class="ok">[ OK ]</span> 准备就绪 — 输入 help 查看命令'];
+  const el=document.getElementById('boot');
+  if(RM){el.innerHTML=lines.join('\n');}else{let i=0;(function next(){if(i>=lines.length)return;el.innerHTML+=(i?'\n':'')+lines[i++];setTimeout(next,260+Math.random()*180);})();}
+  const pal=document.getElementById('pal'),pin=document.getElementById('pin');
+  const tog=o=>{pal.classList.toggle('on',o);if(o)pin.focus();};
+  addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();tog(!pal.classList.contains('on'));}else if(e.key==='Escape')tog(false);});
+  document.getElementById('open').addEventListener('click',()=>tog(true));
+  document.getElementById('copy').addEventListener('click',e=>{const b=e.currentTarget,t=b.textContent;navigator.clipboard&&navigator.clipboard.writeText('brew install quartz').catch(()=>{});b.textContent='✓ copied';setTimeout(()=>b.textContent=t,1200);});
+})();
+</script>
+</body>
+</html>

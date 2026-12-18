@@ -59,24 +59,27 @@ class BixRuntimeTest {
         @Volatile var cancellations = 0
         private val flow = "login_0123456789ab"
         var missing = false
+        val absent = mutableSetOf<String>()
         val installs = mutableListOf<String>()
+        val probed = mutableListOf<String>()
         var inventories = 0
         override suspend fun ensure() = Unit
+        override fun reusable() = true
+        private fun exists(id: String) = (!missing && id !in absent) || id in installs
         override suspend fun inventory(): BixCheck {
             inventories++
             return BixCheck("v24.24.0", EngineSwitch.CLI_ENGINES.map {
-                BixTool(it, !missing, false, "", false)
+                BixTool(it, exists(it), false, "", false)
             })
         }
-        override suspend fun check(): BixCheck {
+        override suspend fun check(id: String): BixCheck {
             checks++
-            return BixCheck("v24.0.0", EngineSwitch.CLI_ENGINES.map {
-                val ready = !missing || it in installs
-                BixTool(it, ready, ready, if (ready) "v1.2.3" else "", account == it)
-            })
+            probed += id
+            val ready = exists(id)
+            return BixCheck("v24.24.0", listOf(BixTool(id, ready, ready, if (ready) "v1.2.3" else "", account == id)))
         }
         override suspend fun install(id: String) {
-            check(missing && id !in installs) { "已有工具不应重装" }
+            check(!exists(id)) { "已有工具不应重装" }
             installs.add(id)
         }
         override suspend fun begin(engine: String, method: String): JSONObject {
@@ -94,31 +97,69 @@ class BixRuntimeTest {
         override fun browse(url: String): Boolean { require(url == this.url); opens++; return true }
     }
 
-    @Test fun workspaceDoesNotStartDownloadsProbeAccountsOrResumeInstallWithoutConsent() {
+    @Test fun workspaceDoesNotStartDownloadsOrProbeAccountsBeforeSelection() {
         val api = Session().apply { missing = true }
         val setup = BixSetup(store, api)
         setup.workspace(); setup.workspace(); pump()
         assertEquals(BixStage.Workspace, setup.stage)
         assertEquals(1, api.inventories)
-        assertFalse(setup.report!!.ready)
+        assertFalse(setup.report!!.usable("codex"))
         assertFalse(prefs.getBoolean("staging", false))
-        setup.choose("codex"); setup.signIn("browser")
-        BixSetup(store, api).resumeIfNeeded(); pump()
+        assertEquals(0, api.checks)
+        setup.choose("codex"); pump()
+        assertEquals(BixStage.Method, setup.stage)
+        setup.signIn("browser"); pump()
         assertEquals(0, api.begins)
+        assertEquals(listOf("codex"), api.probed)
+        assertTrue(api.installs.isEmpty())
+        setup.prepare(install = true); pump()
+        assertEquals(BixStage.Method, setup.stage)
+        assertEquals(listOf("codex"), api.installs)
+        assertTrue(setup.report!!.usable("codex"))
+        assertFalse(setup.report!!.usable("antigravity"))
+    }
+
+    @Test fun signedInCodexAloneStartsBixWithoutInstallingOrProbingOthers() {
+        val api = Session().apply { account = "codex"; absent += listOf("claude", "antigravity") }
+        val setup = BixSetup(store, api)
+        setup.resumeIfNeeded(); pump()
+        assertEquals(BixStage.Workspace, setup.stage)
+        setup.choose("codex"); pump()
+        assertTrue(setup.report!!.authorized("codex"))
+        setup.signIn("current"); pump()
+        until { store.bix != null }
+        assertEquals("codex", store.bix!!.engine)
+        assertEquals(listOf("codex", "codex"), api.probed)
+        assertTrue(api.installs.isEmpty())
+        assertEquals(0, api.begins)
+    }
+
+    @Test fun linkedApiModelStartsBixWithoutAnyRuntimeBootstrapOrSecretDuplication() = withBixFixtureKeyStore {
+        val api = Session().apply { missing = true }
+        val setup = BixSetup(store, api)
+        assertTrue(store.saveProvider(Provider("test-only", "测试", "https://api.example.invalid/v1", "fixture-key")))
+        assertNull(setup.startKey("test-only", "", "", "model-one"))
+        val bix = store.bix!!
+        assertTrue(bix.bixRoot)
+        assertFalse(bix.isCli)
+        assertEquals("test-only", bix.providerId)
+        assertTrue(bix.apiKey.isBlank())
+        assertEquals("fixture-key", store.resolved(bix).apiKey)
+        assertEquals(0, api.inventories)
         assertEquals(0, api.checks)
         assertTrue(api.installs.isEmpty())
-        setup.prepare(); pump()
-        assertEquals(BixStage.Choose, setup.stage)
-        assertEquals(EngineSwitch.CLI_ENGINES.toList(), api.installs)
-        assertEquals(0, api.begins)
+        written(store)
+        val contents = File(app.filesDir, "state.json").readText()
+        assertFalse(contents.contains("fixture-key"))
+        assertTrue(contents.contains("enc:"))
     }
 
     private fun open(api: Session, engine: String = "codex", method: String = "browser"): BixSetup {
         val setup = BixSetup(store, api)
-        setup.prepare(); setup.prepare(); pump()
-        assertEquals(BixStage.Choose, setup.stage)
-        assertEquals(2, api.checks)
-        setup.choose(engine)
+        setup.workspace(); pump()
+        setup.choose(engine); pump()
+        assertEquals(BixStage.Method, setup.stage)
+        assertEquals(1, api.checks)
         assertEquals(0, api.opens)
         setup.signIn(method); setup.signIn(method); pump()
         assertEquals(1, api.begins)
@@ -145,7 +186,7 @@ class BixRuntimeTest {
         assertTrue(store.busy.isEmpty())
         assertEquals(1, store.bots.count { it.bixRoot })
         assertTrue(prefs.all.isEmpty())
-        assertTrue(api.checks >= 5)
+        assertTrue(api.checks >= 4)
         assertNull(setup.login)
     }
 
@@ -157,7 +198,7 @@ class BixRuntimeTest {
         assertNull(store.bix)
         api.url = "https://auth.openai.com.invalid/"
         api.state = "waiting"
-        setup.prepare(); pump(); setup.choose("codex"); setup.signIn("browser")
+        setup.choose("codex"); pump(); setup.signIn("browser")
         until { api.cancellations == 2 }
         assertEquals(BixStage.Error, setup.stage)
         assertFalse(setup.notice.contains("https"))
@@ -169,13 +210,13 @@ class BixRuntimeTest {
     @Test fun immediateCancellationBeforeDispatchCanBeRetried() {
         val api = Session()
         val setup = BixSetup(store, api)
-        setup.prepare()
+        setup.workspace()
         setup.cancel()
         pump()
         assertEquals(BixStage.Hello, setup.stage)
         assertTrue(prefs.all.isEmpty())
-        setup.prepare(); pump()
-        assertEquals(BixStage.Choose, setup.stage)
+        setup.workspace(); pump()
+        assertEquals(BixStage.Workspace, setup.stage)
         assertEquals(0, api.begins)
     }
 
@@ -233,7 +274,7 @@ class BixRuntimeTest {
         until { setup.stage == BixStage.Choose && api.cancellations == 1 }
         assertTrue(prefs.all.isEmpty())
         assertNull(store.bix)
-        setup.choose("claude"); setup.signIn("current"); pump()
+        setup.choose("claude"); pump(); setup.signIn("current"); pump()
         assertEquals("claude", store.bix?.engine)
     }
 
@@ -244,7 +285,7 @@ class BixRuntimeTest {
         setup.resumeIfNeeded(); setup.resumeIfNeeded(); pump()
         assertEquals("antigravity", store.bix?.engine)
         assertEquals(0, api.begins)
-        assertEquals(2, api.checks)
+        assertEquals(1, api.checks)
         assertTrue(prefs.all.isEmpty())
     }
 
@@ -253,6 +294,32 @@ class BixRuntimeTest {
         instance.scope.launch { ok = instance.awaitSaved() }
         until { ok != null }
         assertEquals(true, ok)
+    }
+
+    @Test fun upgradeRetainsBixSessionHistoryAndNeverRestartsToolPreparation() {
+        val id = "bix-upgraded"
+        val prior = BixIdentity.preset("codex", emptyList()).copy(id = id, cliSessionId = "s_12345678abcd")
+        assertTrue(store.saveBot(prior))
+        store.chat("bot:$id").add(Msg(role = "assistant", text = "保留对话"))
+        val profile = File(CliHub.rootfs(app), "root/.bothive/engines/codex/fixture-session-file")
+        profile.parentFile!!.mkdirs()
+        profile.writeText("local fixture, not a real token")
+        store.save()
+        written(store)
+        store.scope.cancel()
+        val upgraded = Store(app)
+        until { upgraded.bix != null }
+        val api = Session().apply { missing = true }
+        val setup = BixSetup(upgraded, api)
+        setup.resumeIfNeeded(); pump()
+        assertEquals(id, upgraded.bix?.id)
+        assertEquals("s_12345678abcd", upgraded.bix?.cliSessionId)
+        assertEquals("codex", upgraded.bix?.engine)
+        assertEquals("保留对话", upgraded.chat("bot:$id").last().text)
+        assertEquals("local fixture, not a real token", profile.readText())
+        assertEquals(0, api.inventories)
+        assertTrue(api.installs.isEmpty())
+        upgraded.scope.cancel()
     }
 
     @Test fun migrateExistingNamesEngineSessionAndCustomAvatarExactlyOnce() {

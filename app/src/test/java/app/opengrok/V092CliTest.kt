@@ -72,7 +72,8 @@ class V092CliTest {
         val m = CliParsers.parseAcpSession(j)
         assertEquals(listOf("gemini-4-neon", "gemini-4-carbon"), m.map { it.id })
         assertTrue(m[0].isDefault)
-        assertEquals(listOf("low", "medium", "max"), m[1].efforts)
+        assertEquals(listOf("low", "medium", "max"), m[0].efforts)
+        assertTrue("another ACP model has not advertised those levels", m[1].efforts.isEmpty())
         assertEquals("medium", m[0].defaultEffort)
     }
 
@@ -233,12 +234,17 @@ class V092CliTest {
         assertEquals(Triple("http", "proxy.lan", 80), CliNet.parse("http://proxy.lan"))
         assertNull(CliNet.parse("ftp://x"))
         assertNull(CliNet.parse("not a url"))
-        val env = CliNet.proxyEnv("http://127.0.0.1:7890", "")
-        assertEquals("http://127.0.0.1:7890", env["HTTPS_PROXY"])
-        assertEquals("http://127.0.0.1:7890", env["all_proxy"])
-        assertEquals("localhost,127.0.0.1,::1", env["NO_PROXY"])
-        assertEquals("1", env["NODE_USE_ENV_PROXY"])
-        assertTrue(CliNet.proxyEnv("", "").isEmpty())
+        val bad = "http://proxy.lan:7890/api?key=not-a-proxy"
+        for (invalid in listOf(bad, "http://proxy.lan/route", "http://proxy.lan?",
+            "https://proxy.lan#", "http://proxy.lan:0", "http://proxy.lan:65536", "http://proxy.lan:", "file:///tmp/a")) {
+            assertNull(invalid, CliNet.parse(invalid))
+            assertNotNull(CliNet.addressError(invalid))
+        }
+        assertEquals(Triple("https", "::1", 8123), CliNet.parse("https://u:p%40ss@[::1]:8123/"))
+        assertEquals(Triple("socks5h", "proxy.lan", 1080), CliNet.parse("socks5h://proxy.lan"))
+        assertNull(CliNet.addressError(""))
+        assertEquals(mapOf("BOTHIVE_NET_PENDING" to "1"), CliNet.launchEnv())
+        assertTrue(CliNet.bridgeCommand("/opt/node/bin/node").contains("NODE_OPTIONS NODE_USE_ENV_PROXY; export BOTHIVE_NET_PENDING=1; exec"))
         assertNotNull(CliNet.reachError("bogus"))
     }
 

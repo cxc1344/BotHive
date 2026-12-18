@@ -19,11 +19,25 @@ data class CliRow(
     /** approval: chosen option once resolved ("" while pending) */
     val resolved: String = "",
     val requestId: String = "",
-    val streaming: Boolean = false
+    val streaming: Boolean = false,
+    val at: Long = 0L,
+    val relayedByBix: Boolean = false,
+    val authoredByBix: Boolean = false,
+    val handoffResultData: Boolean = false
 )
 
 /** Pure reducer from bridge events to rows (unit-tested in V092CliTest). */
 object CliTranscript {
+    /** Native + independent text-only speech; do not duplicate tool/status/reasoning events. */
+    internal fun spoken(native: List<CliRow>, local: List<Msg>): List<CliRow> {
+        val own = local.filter { it.role in setOf("user", "assistant") && it.text.isNotBlank() }.map {
+            CliRow("local:${it.id}", it.role, if (it.role == "assistant") splitThinkingContent(it.text).second else it.text, at = it.time, relayedByBix = it.relayedByBix, authoredByBix = it.authoredByBix, handoffResultData = it.handoffResultData)
+        }
+        return (native.filter { it.kind in setOf("user", "assistant") && it.title != "计划" }.map {
+            if (it.kind == "assistant") it.copy(text = splitThinkingContent(it.text).second) else it
+        } + own).filter { it.text.isNotBlank() }.sortedBy { it.at }
+    }
+
     fun apply(rows: MutableList<CliRow>, ev: JSONObject) {
         val type = ev.optString("type")
         val itemId = ev.optString("itemId")
@@ -32,14 +46,18 @@ object CliTranscript {
                 val cid = ev.optString("clientMsgId")
                 val key = "u:" + cid.ifBlank { ev.optLong("seq").toString() }
                 val prev = rows.firstOrNull { it.key == key }
-                upsert(rows, CliRow(key, "user", ev.optString("text"), title = ev.optString("from").ifBlank { prev?.title.orEmpty() }))
+                val sender = ev.optString("from").ifBlank { prev?.title.orEmpty() }
+                val authored = BixHandoffIntent.nativeReceipt.matches(cid) && sender == BixHandoffIntent.ATTRIBUTION
+                upsert(rows, CliRow(key, "user", ev.optString("text"), title = sender, at = ev.optLong("t"),
+                    relayedByBix = authored || BixRelayIntent.receiptId.matches(cid) && sender == BixRelayIntent.ATTRIBUTION,
+                    authoredByBix = authored))
             }
-            "text" -> appendDelta(rows, "a:$itemId", "assistant", ev.optString("delta"))
-            "reasoning" -> appendDelta(rows, "r:$itemId", "reasoning", ev.optString("delta"))
+            "text" -> appendDelta(rows, "a:$itemId", "assistant", ev.optString("delta"), ev.optLong("t"))
+            "reasoning" -> appendDelta(rows, "r:$itemId", "reasoning", ev.optString("delta"), ev.optLong("t"))
             "message" -> {
                 val t = ev.optString("text")
                 if (t.isBlank()) rows.removeAll { it.key == "a:$itemId" }
-                else upsert(rows, CliRow("a:$itemId", "assistant", t, title = if (ev.optBoolean("plan")) "计划" else ""))
+                else upsert(rows, CliRow("a:$itemId", "assistant", t, title = if (ev.optBoolean("plan")) "计划" else "", at = ev.optLong("t")))
             }
             "reasoning_done" -> {
                 val t = ev.optString("text")
@@ -103,13 +121,13 @@ object CliTranscript {
 
     private fun upsert(rows: MutableList<CliRow>, row: CliRow) {
         val i = rows.indexOfFirst { it.key == row.key }
-        if (i >= 0) rows[i] = row else rows.add(row)
+        if (i >= 0) rows[i] = row.copy(at = rows[i].at.takeIf { it > 0 } ?: row.at) else rows.add(row)
     }
 
-    private fun appendDelta(rows: MutableList<CliRow>, key: String, kind: String, delta: String) {
+    private fun appendDelta(rows: MutableList<CliRow>, key: String, kind: String, delta: String, at: Long) {
         val i = rows.indexOfFirst { it.key == key }
         if (i >= 0) rows[i] = rows[i].copy(text = rows[i].text + delta, streaming = true)
-        else rows.add(CliRow(key, kind, delta, streaming = true))
+        else rows.add(CliRow(key, kind, delta, streaming = true, at = at))
     }
 
     private fun finishStreaming(rows: MutableList<CliRow>) {

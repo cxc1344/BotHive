@@ -7,4 +7,4 @@
 5. **Motion has a personality.** Brutal: stepped. Washi: ≥900ms. Maison: 1.2s expo-out. Film: inertial lerp. Pick one; apply to everything.
 6. **Detail layer.** Focus rings in-world, selection colour, hover states that continue the material, a real footer, real copy in a real domain.
 7. **Verify like a skeptic.** Screenshot at 390 and 1440, scroll the whole page, tab through, toggle reduced-motion.
-Study: `assets/styles/*.html` — eight different answers to the same brief.
+Study: `assets/styles/*.html` — compare how each style uses a single set piece.

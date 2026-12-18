@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蓝 BLEU — 克莱因单色样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: klein-monolith — ONE colour (International Klein Blue #002FA7) and its tints, plus white. Colour is the architecture: full-bleed saturated planes, enormous type cropped by the viewport, nearly no UI chrome, one hairline. Sections are walls of blue and white that slide past each other. */
+:root{--k:#002fa7;--k2:#0a3fd0;--w:#fff;--p:#eef1fb;--f-d:"Instrument Serif","Noto Serif SC",Georgia,serif;--f-s:"Archivo","PingFang SC",system-ui,sans-serif;--e:cubic-bezier(.7,0,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--k);color:var(--w)}
+body{font:400 16px/1.6 var(--f-s);overflow-x:hidden}
+::selection{background:var(--w);color:var(--k)}
+:focus-visible{outline:2px solid var(--w);outline-offset:4px}
+a{color:inherit;text-decoration:none}
+.bar{position:fixed;left:0;right:0;top:0;z-index:10;display:flex;justify-content:space-between;padding:22px clamp(18px,3vw,40px);mix-blend-mode:difference;color:#fff;font:600 12px var(--f-s);letter-spacing:.24em;text-transform:uppercase}
+.bar a{position:relative;margin-left:26px}.bar a::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:right;transition:transform 500ms var(--e)}.bar a:hover::after{transform:scaleX(1);transform-origin:left}
+.s1{min-height:100svh;display:grid;align-content:end;padding:0 0 clamp(18px,3vw,40px);position:relative;overflow:hidden}
+.s1 h1{font:400 clamp(180px,38vw,640px)/.74 var(--f-d);letter-spacing:-.05em;margin:0 0 0 -.04em;white-space:nowrap;translate:calc(var(--p,0) * -14vw) 0;will-change:translate}
+.s1 h1 i{font-style:italic}
+.s1 .m{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding:0 clamp(18px,3vw,40px);margin-bottom:clamp(10px,2vw,28px)}
+.s1 .m p{max-width:30ch;font:300 clamp(17px,1.5vw,22px)/1.4 var(--f-s)}.s1 .m span{font:600 12px var(--f-s);letter-spacing:.24em;text-transform:uppercase;writing-mode:vertical-rl;rotate:180deg}
+.s1::before{content:"";position:absolute;right:clamp(18px,6vw,120px);top:18%;width:min(30vw,420px);aspect-ratio:1;border-radius:50%;background:var(--w);mix-blend-mode:normal;opacity:.96;translate:0 calc(var(--p,0) * 12vh)}
+.s2{background:var(--w);color:var(--k);padding:clamp(60px,12vw,180px) clamp(18px,3vw,40px)}
+.s2 h2{font:400 clamp(44px,8.4vw,150px)/.94 var(--f-d);letter-spacing:-.03em;max-width:13ch}
+.s2 h2 em{font-style:italic}
+.s2 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(18px,3vw,48px);margin-top:clamp(40px,7vw,110px);border-top:1px solid var(--k);padding-top:22px}
+.s2 .row b{font:600 12px var(--f-s);letter-spacing:.24em;text-transform:uppercase;display:block;margin-bottom:10px}
+.s2 .row p{font:400 clamp(18px,1.6vw,24px)/1.45 var(--f-d)}
+.wall{display:grid;grid-template-columns:1fr 1fr;min-height:90svh}
+.wall>div{display:grid;place-items:center;padding:30px;position:relative;overflow:hidden}
+.wall .a{background:var(--k)}.wall .b{background:var(--p);color:var(--k)}
+.wall .a::after{content:"";position:absolute;inset:auto -10% -30% -10%;height:60%;background:var(--k2);border-radius:50% 50% 0 0/100% 100% 0 0;transition:translate 900ms var(--e)}
+.wall .a:hover::after{translate:0 -10%}
+.wall h3{font:400 clamp(56px,10vw,170px)/.9 var(--f-d);letter-spacing:-.04em;position:relative;z-index:1}
+.wall .b h3{font-style:italic}
+.cta{display:block;background:var(--w);color:var(--k);text-align:center;padding:clamp(40px,8vw,120px) 20px;position:relative;overflow:hidden}
+.cta span{font:400 clamp(48px,11vw,200px)/1 var(--f-d);letter-spacing:-.04em;position:relative;z-index:1;transition:color 600ms var(--e)}
+.cta::before{content:"";position:absolute;inset:0;background:var(--k);translate:0 101%;transition:translate 700ms var(--e)}
+.cta:hover::before{translate:0 0}.cta:hover span{color:#fff}
+footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:22px clamp(18px,3vw,40px);font:600 12px var(--f-s);letter-spacing:.24em;text-transform:uppercase}
+.js .rv{opacity:0;translate:0 40px;transition:opacity 1000ms var(--e),translate 1000ms var(--e)}.js .rv.on{opacity:1;translate:0 0}
+@media (max-width:860px){
+  .bar a:not(:last-child){display:none}.s1 h1{font-size:clamp(170px,64vw,360px)}.s1::before{width:48vw;top:12%;right:-8vw}.s1 .m span{display:none}
+  .s2 .row{grid-template-columns:1fr}.wall{grid-template-columns:1fr;min-height:0}.wall>div{min-height:50svh}
+}
+@media (prefers-reduced-motion:reduce){.rv{opacity:1;translate:0 0;transition:none}.s1 h1,.s1::before{translate:0 0!important}*{transition:none!important}}
+.s1 .m{position:relative;z-index:1}.s1 .m p{max-width:15em;text-wrap:balance;line-height:1.65}.s1::before{top:12%;right:9%;width:min(28vw,42svh)}
+.s1 h1{line-height:.84}.s2 h2{line-height:1.12}
+@media(max-width:860px){.s1::before{width:min(62vw,36svh);top:14%;right:-4vw}.s1 .m{display:grid;gap:14px}.s1 .m span{display:block;writing-mode:horizontal-tb;rotate:none;letter-spacing:.17em;font-size:11px}.s1 h1{font-size:min(60vw,32svh)}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<div class="bar" data-qa-ignore><span>BLEU</span><nav><a href="#a">理念</a><a href="#b">作品</a><a href="#c">联系</a></nav></div>
+<header class="s1" id="top"><div class="m"><p>一种颜色，一座建筑。我们只做蓝色的空间装置。</p><span>Paris — Shanghai — 2027</span></div><h1 aria-label="Bleu">Bl<i>eu</i></h1></header>
+<section class="s2" id="a"><h2 class="rv">没有别的颜色，<em>所以</em>每一寸都要对。</h2>
+  <div class="row"><div class="rv"><b>01 / 材料</b><p>国际克莱因蓝颜料，手工调制，每一面墙用掉 11 公斤。</p></div><div class="rv"><b>02 / 光</b><p>展厅只用一盏日光色灯，让蓝色在傍晚时自己变深。</p></div><div class="rv"><b>03 / 空</b><p>每个装置之间留出等同于作品本身的空白。</p></div></div></section>
+<section class="wall" id="b"><div class="a"><h3>墙</h3></div><div class="b"><h3>Ciel</h3></div></section>
+<a class="cta" id="c" href="#top"><span>走进蓝 →</span></a>
+<footer><span>Bleu Studio © 2027</span><span>IKB 002FA7</span></footer>
+<script>
+(()=>{const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;const els=document.querySelectorAll('.rv');
+ if(rm||!('IntersectionObserver' in window)){els.forEach(e=>e.classList.add('on'));}else{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target);}}),{threshold:.25});els.forEach((e,i)=>{e.style.transitionDelay=(i%3)*120+'ms';io.observe(e);});
+  const s=document.querySelector('.s1');let t=0;addEventListener('scroll',()=>{if(t)return;t=requestAnimationFrame(()=>{t=0;s.style.setProperty('--p',Math.min(1,scrollY/innerHeight).toFixed(3));});},{passive:true});}})();
+</script>
+</body>
+</html>

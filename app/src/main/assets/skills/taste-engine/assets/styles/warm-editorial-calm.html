@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Taste Engine — 自主审美与动效引擎</title>
+<style>
+  :root {
+    --canvas: #F7F5F0;
+    --surface: #FFFFFF;
+    --surface-muted: #EFECE4;
+    --obsidian: #141413;
+    --obsidian-surface: #1D1D1B;
+    --ink: #181816;
+    --ink-2: #55524B;
+    --ink-3: #837E74;
+    --hairline: rgba(24, 24, 22, 0.10);
+    --hairline-strong: rgba(24, 24, 22, 0.18);
+    --hairline-dark: rgba(255, 255, 255, 0.10);
+    --accent: #C96442;
+    --font-serif: "Newsreader", "Iowan Old Style", "Songti SC", "Noto Serif SC", Georgia, serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter", system-ui, sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+    /* iOS 27 Liquid Glass optical tokens */
+    --lg-tint: 0.5;
+    --lg-alpha: calc(0.18 + var(--lg-tint) * 0.58);
+    --lg-blur: calc(14px + var(--lg-tint) * 14px);
+    --lg-sat: calc(185% - var(--lg-tint) * 35%);
+    --lg-edge-dark: calc(0.12 + var(--lg-tint) * 0.10);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html {
+    background: var(--canvas); color: var(--ink); font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased; scroll-behavior: smooth; overflow-x: clip;
+  }
+  body { min-height: 100vh; min-height: 100svh; line-height: 1.6; overflow-x: clip; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  /* Critical CSS Grid anti-overflow rule: prevent nowrap/code children from blowing out mobile columns */
+  .hero-grid > *, .closing-grid > *, .lg-layout > *, .reveal-grid > *, .vt-stage > *, .preview-craft > *, .bento-grid > * {
+    min-width: 0; max-width: 100%;
+  }
+
+  .rail { max-width: 1160px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 36px); width: 100%; }
+
+  /* ── Flagship Sticky Navigation ── */
+  header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(247, 245, 240, 0.88);
+    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .nav-inner {
+    height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand {
+    display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; flex-shrink: 0;
+    font-weight: 600; font-size: 15px; letter-spacing: -0.02em; color: var(--ink); text-decoration: none;
+  }
+  .brand-mark {
+    width: 20px; height: 20px; border-radius: 6px; background: var(--ink);
+    position: relative; flex-shrink: 0;
+  }
+  .brand-mark::after {
+    content: ""; position: absolute; right: 3.5px; bottom: 3.5px;
+    width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  }
+  .brand-ver {
+    font-family: var(--font-mono); font-size: 11px; color: var(--ink-3);
+    background: var(--surface-muted); padding: 2px 7px; border-radius: 999px;
+  }
+  .nav-links { display: flex; gap: 22px; font-size: 13.5px; color: var(--ink-2); }
+  .nav-links a { color: inherit; text-decoration: none; transition: color 160ms ease; white-space: nowrap; }
+  .nav-links a:hover { color: var(--ink); }
+  .nav-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .lang-switch {
+    display: inline-flex; align-items: center; background: var(--surface-muted);
+    border: 1px solid var(--hairline); border-radius: 999px; padding: 3px; gap: 2px;
+  }
+  .lang-btn {
+    border: 0; background: transparent; color: var(--ink-2); font-size: 12px; font-weight: 600;
+    padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    transition: background-color 180ms ease, color 180ms ease, transform 220ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+  .lang-btn:active { transform: scale(0.95); }
+  .lang-btn.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+  .btn-primary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    background: var(--ink); color: #FAF9F6; border: 1px solid var(--ink);
+    padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 500;
+    cursor: pointer; white-space: nowrap; text-decoration: none; flex-shrink: 0;
+    transition: transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1), opacity 160ms ease;
+  }
+  .btn-primary:hover { opacity: 0.9; }
+  .btn-primary:active { transform: scale(0.96); }
+
+  .btn-secondary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--hairline-strong);
+    padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 500;
+    cursor: pointer; white-space: nowrap; text-decoration: none; flex-shrink: 0;
+    transition: transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1), border-color 160ms ease;
+  }
+  .btn-secondary:hover { border-color: var(--ink); }
+  .btn-secondary:active { transform: scale(0.96); }
+
+  .cmd-pill {
+    font-family: var(--font-sans); font-size: 12px; font-weight: 500; color: var(--ink-2);
+    background: var(--surface); border: 1px solid var(--hairline-strong);
+    padding: 6px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    transition: transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1), border-color 160ms ease, color 160ms ease;
+  }
+  .cmd-pill:hover { border-color: var(--ink); color: var(--ink); }
+  .cmd-pill:active { transform: scale(0.96); }
+
+  /* ── Flagship Hero ── */
+  .hero { padding: clamp(40px, 7vw, 84px) 0 clamp(38px, 6vw, 68px); border-bottom: 1px solid var(--hairline); }
+  .hero-grid { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: clamp(28px, 4.5vw, 56px); align-items: center; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--accent);
+    letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 16px;
+  }
+  .eyebrow-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  h1 {
+    font-family: var(--font-serif); font-weight: 500;
+    font-size: clamp(2.15rem, 4.8vw, 4.1rem); line-height: 1.08;
+    letter-spacing: -0.032em; color: var(--ink); margin-bottom: 18px;
+  }
+  .hero-lead { font-size: clamp(14.5px, 1.4vw, 16.5px); color: var(--ink-2); max-width: 52ch; margin-bottom: 26px; }
+  .hero-cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
+
+  .compat-strip {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    padding-top: 18px; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--ink-3);
+  }
+  .compat-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; }
+  .compat-names { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--ink-2); font-weight: 500; }
+
+  .hero-terminal {
+    background: var(--obsidian); color: #ECEAE4; border-radius: 24px;
+    border: 1px solid rgba(255,255,255,0.10); overflow: hidden;
+    box-shadow: 0 24px 60px -24px rgba(24, 24, 22, 0.28);
+  }
+  .term-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 18px; border-bottom: 1px solid var(--hairline-dark);
+    font-family: var(--font-mono); font-size: 11.5px; color: #9A978E;
+  }
+  .term-dots { display: flex; gap: 6px; }
+  .term-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.18); display: block; }
+  .term-body { padding: 18px 18px 20px; font-family: var(--font-mono); font-size: 12px; line-height: 1.65; }
+  .t-cmd { color: #FFFFFF; margin-bottom: 14px; display: flex; gap: 8px; word-break: break-all; }
+  .t-prompt { color: var(--accent); flex-shrink: 0; }
+  .t-step {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.06); margin-bottom: 8px; font-size: 12px;
+  }
+  .t-step:last-child { margin-bottom: 0; }
+  .t-tag { color: #D5D2C8; min-width: 0; }
+  .t-ok { color: #9FD3A6; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
+
+  /* ── Bento Metrics ── */
+  .bento-band { padding: clamp(40px, 6vw, 68px) 0; border-bottom: 1px solid var(--hairline); }
+  .bento-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border: 1px solid var(--hairline); border-radius: 24px; overflow: hidden; background: var(--surface);
+  }
+  .bento-cell {
+    padding: 24px 22px; border-right: 1px solid var(--hairline);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+  }
+  .bento-cell:last-child { border-right: 0; }
+  .bento-num {
+    font-family: var(--font-serif); font-size: clamp(1.9rem, 3vw, 2.65rem);
+    line-height: 1; letter-spacing: -0.04em; color: var(--ink); font-variant-numeric: tabular-nums;
+  }
+  .bento-title { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+  .bento-desc { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+
+  /* ── Chapters ── */
+  section.chapter { padding: clamp(48px, 7vw, 84px) 0; border-bottom: 1px solid var(--hairline); }
+  .chap-head {
+    display: flex; justify-content: space-between; align-items: flex-end;
+    gap: 18px; margin-bottom: clamp(22px, 3vw, 34px); flex-wrap: wrap;
+  }
+  .chap-index {
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--accent);
+    letter-spacing: 0.05em; margin-bottom: 8px;
+  }
+  h2 {
+    font-family: var(--font-serif); font-weight: 500;
+    font-size: clamp(1.55rem, 3vw, 2.35rem); line-height: 1.14; letter-spacing: -0.026em;
+  }
+  .chap-sub { color: var(--ink-2); font-size: 14.5px; max-width: 56ch; margin-top: 8px; }
+
+  /* ── 01 Before / After ── */
+  .seg-control {
+    display: inline-flex; background: var(--surface-muted); padding: 4px; border-radius: 999px;
+    border: 1px solid var(--hairline); gap: 2px;
+  }
+  .seg-btn {
+    border: 0; background: transparent; color: var(--ink-2); font-size: 12.5px; font-weight: 500;
+    padding: 7px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+    transition: background-color 180ms ease, color 180ms ease, transform 220ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+  .seg-btn:active { transform: scale(0.96); }
+  .seg-btn.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+  .compare-stage { border: 1px solid var(--hairline); border-radius: 26px; overflow: hidden; view-transition-name: compare-card; }
+  .preview-slop {
+    background: radial-gradient(circle at 20% 20%, #3b1d7a 0%, #0f172a 55%, #090d1a 100%);
+    color: #f8fafc; padding: clamp(26px, 4vw, 42px) clamp(18px, 4vw, 36px); text-align: center;
+  }
+  .slop-pill {
+    display: inline-block; padding: 5px 14px; border-radius: 999px; font-size: 12px;
+    background: rgba(168, 85, 247, 0.22); border: 1px solid rgba(192, 132, 252, 0.5); color: #e9d5ff; margin-bottom: 14px;
+  }
+  .slop-title { font-size: clamp(21px, 3vw, 30px); font-weight: 800; margin-bottom: 10px; color: #d8b4fe; }
+  .slop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 22px; }
+  .slop-box {
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(168,85,247,0.35);
+    border-radius: 14px; padding: 16px; text-align: left; box-shadow: 0 0 24px rgba(139, 92, 246, 0.25);
+  }
+  .slop-box h4 { font-size: 13.5px; margin-bottom: 6px; color: #e9d5ff; }
+  .slop-box p { font-size: 12.5px; color: #cbd5e1; }
+
+  .preview-craft {
+    background: var(--surface); color: var(--ink); padding: clamp(22px, 4vw, 40px);
+    display: grid; grid-template-columns: 1.2fr 0.8fr; gap: clamp(20px, 4vw, 40px); align-items: center;
+  }
+  .craft-tag { font-family: var(--font-mono); font-size: 11.5px; color: var(--accent); margin-bottom: 10px; }
+  .craft-title { font-family: var(--font-serif); font-size: clamp(22px, 3vw, 31px); line-height: 1.12; letter-spacing: -0.028em; margin-bottom: 12px; }
+  .craft-desc { font-size: 14.5px; color: var(--ink-2); max-width: 44ch; margin-bottom: 20px; }
+  .craft-metric-card { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 18px; padding: 16px 18px; }
+  .craft-metric-row { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--hairline); font-size: 13px; gap: 8px; }
+  .craft-metric-row:last-child { border-bottom: 0; }
+  .mono-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  /* ── 02 iOS 27 Liquid Glass Lab ── */
+  .lg-layout { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 22px; align-items: stretch; }
+  .lg-stage {
+    position: relative; min-height: 356px; border-radius: 28px; overflow: hidden; border: 1px solid var(--hairline);
+    background:
+      radial-gradient(circle at 18% 25%, #e8a87c 0%, transparent 48%),
+      radial-gradient(circle at 82% 28%, #5b8fb9 0%, transparent 50%),
+      radial-gradient(circle at 52% 85%, #2c5e4f 0%, transparent 55%),
+      linear-gradient(135deg, #1b2430 0%, #2d3a4b 45%, #c96442 100%);
+    display: flex; flex-direction: column; justify-content: space-between; padding: 16px;
+  }
+  .lg-backdrop-content {
+    position: absolute; inset: 0; padding: 72px 18px 76px; overflow-y: auto;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px; color: rgba(255,255,255,0.92);
+  }
+  .lg-photo-tile {
+    border-radius: 22px; padding: 12px 14px; min-height: 76px;
+    background: rgba(15, 20, 28, 0.36); border: 1px solid rgba(255,255,255,0.16);
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+  }
+  .lg-photo-tile.bright { background: rgba(255, 248, 238, 0.86); color: #181816; }
+  .lg-photo-tile strong { font-size: 13px; line-height: 1.25; }
+  .lg-photo-tile span { font-size: 11px; line-height: 1.3; opacity: 0.78; }
+
+  .liquid-glass {
+    position: relative; z-index: 5; border-radius: 999px;
+    background: rgb(255 255 255 / var(--lg-alpha));
+    backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
+    border: 0.5px solid rgb(255 255 255 / calc(0.42 + var(--lg-tint) * 0.32));
+    box-shadow:
+      inset 0 1px 0.5px rgb(255 255 255 / 0.82),
+      inset 0 -1px 1.5px rgb(15 23 42 / var(--lg-edge-dark)),
+      0 12px 32px -10px rgb(15 23 42 / 0.28),
+      0 0 0 0.5px rgb(15 23 42 / var(--lg-edge-dark));
+    color: #141619; overflow: hidden;
+    transition: transform 320ms cubic-bezier(0.34, 1.38, 0.64, 1), box-shadow 220ms ease;
+  }
+  .liquid-glass::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: radial-gradient(120px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,0.45), transparent 65%);
+    opacity: var(--hover-glow, 0); transition: opacity 180ms ease;
+  }
+  .liquid-glass:hover { --hover-glow: 1; }
+  .liquid-glass:active { transform: scale(0.97); }
+  .lg-stage.reduced-transparency .liquid-glass {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: #F4F4F6; border: 1px solid rgba(0,0,0,0.18);
+  }
+  .lg-topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; font-size: 12.5px; font-weight: 600; gap: 8px; }
+  .lg-scroll-edge {
+    position: absolute; top: 0; left: 0; right: 0; height: 84px; pointer-events: none; z-index: 3;
+    background: linear-gradient(to bottom, rgba(15, 20, 28, 0.44), transparent);
+    opacity: 0; transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .lg-scroll-edge.scrolled { opacity: 1; }
+  .lg-bottom-bar { display: flex; justify-content: center; align-items: center; gap: 8px; z-index: 5; }
+  .lg-dock { display: inline-flex; align-items: center; gap: 2px; padding: 4px; height: 40px; }
+  .lg-dock-btn {
+    border: 0; background: transparent; color: #141619; font-size: 12px; font-weight: 600;
+    padding: 0 11px; height: 32px; border-radius: 999px; cursor: pointer;
+    white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+    transition: background-color 180ms ease, transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+  .lg-dock-btn:active { transform: scale(0.95); }
+  .lg-dock-btn.active { background: rgba(24, 24, 22, 0.11); }
+  .lg-morph-pill { display: inline-flex; align-items: center; padding: 4px; height: 40px; flex-shrink: 0; }
+  .lg-morph-pill.expanded { transform: scale(1.03); }
+  .lg-morph-input {
+    border: 0; background: transparent; color: #141619; font-size: 12px; outline: none;
+    max-width: 0; opacity: 0; padding: 0;
+    transition: max-width 420ms cubic-bezier(0.34, 1.38, 0.64, 1), opacity 220ms ease, padding 300ms cubic-bezier(0.34, 1.38, 0.64, 1); /* taste-ignore: elastic morph demo */
+  }
+  .lg-morph-pill.expanded .lg-morph-input { max-width: 108px; opacity: 1; padding: 0 8px 0 2px; }
+
+  .lg-controls {
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: 26px;
+    padding: 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+  }
+  .ctrl-group label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; margin-bottom: 8px; gap: 8px; }
+  .ctrl-group input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .ctrl-note { font-size: 12.5px; color: var(--ink-2); }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding-top: 14px; border-top: 1px solid var(--hairline); gap: 12px; }
+
+  /* ── 03 Skeleton Reveal & Dual-Axis Liquid Glass Card Stack ── */
+  .reveal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: stretch; }
+  .skel-box, .stack-box {
+    border: 1px solid var(--hairline); border-radius: 26px; padding: 20px;
+    background: var(--surface); display: flex; flex-direction: column; gap: 16px;
+  }
+  .box-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .box-title { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+
+  .skel-frame {
+    position: relative; border-radius: 20px; overflow: hidden; aspect-ratio: 16 / 10;
+    background: var(--surface-muted); border: 1px solid var(--hairline); flex: 1;
+  }
+  .skel-layer {
+    position: absolute; inset: 0; padding: 20px; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px;
+    background: var(--surface-muted); transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .skel-bar { height: 12px; border-radius: 6px; background: rgba(24,24,22,0.09); animation: quietPulse 1.6s ease-in-out infinite; }
+  .skel-bar.short { width: 48%; }
+  .skel-bar.med { width: 76%; }
+  @keyframes quietPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.92; } }
+  .real-media-layer {
+    position: absolute; inset: 0; padding: 20px; color: #fff;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    background:
+      radial-gradient(circle at 20% 20%, #d9825b 0%, transparent 50%),
+      radial-gradient(circle at 80% 80%, #2f5d62 0%, transparent 55%),
+      linear-gradient(135deg, #1b222c 0%, #3a4654 100%);
+    opacity: 0; filter: blur(8px); transform: scale(1.02);
+    transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), filter 340ms cubic-bezier(0.22, 1, 0.36, 1), transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .skel-frame.loaded .skel-layer { opacity: 0; pointer-events: none; }
+  .skel-frame.loaded .real-media-layer { opacity: 1; filter: blur(0); transform: scale(1); }
+
+  .glass-stack-stage {
+    position: relative; min-height: 268px; border-radius: 22px; padding: 16px; overflow: hidden;
+    background:
+      radial-gradient(circle at 22% 25%, #e3a27b 0%, transparent 50%),
+      radial-gradient(circle at 82% 75%, #4d7ea8 0%, transparent 52%),
+      linear-gradient(135deg, #1e2631 0%, #334357 100%);
+    display: flex; align-items: center; justify-content: center; flex: 1;
+  }
+  .glass-stack-deck { position: relative; width: 100%; }
+  .glass-stack-item {
+    position: absolute; left: 0; right: 0; top: 0; border-radius: 24px; cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    transform-origin: center top;
+    transition: transform 440ms cubic-bezier(0.34, 1.38, 0.64, 1), opacity 300ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease;
+  }
+  .glass-stack-text { min-width: 0; flex: 1; }
+  .glass-stack-item strong { display: block; font-size: 13px; line-height: 1.25; color: #141619; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .glass-stack-item span.sub { display: block; font-size: 11.5px; line-height: 1.25; color: rgba(20,22,25,0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .glass-stack-deck.mode-vertical { height: 214px; }
+  .glass-stack-deck.mode-vertical .glass-stack-item { height: 58px; padding: 14px 16px 8px; align-items: flex-end; }
+  .glass-stack-deck.mode-vertical .glass-stack-item[data-slot="0"] { z-index: 4; transform: translate3d(0, 0px, 0) scale(1); opacity: 1; align-items: center; padding: 0 16px; }
+  .glass-stack-deck.mode-vertical .glass-stack-item[data-slot="1"] { z-index: 3; transform: translate3d(0, 11px, 0) scale(0.95); opacity: 0.86; }
+  .glass-stack-deck.mode-vertical .glass-stack-item[data-slot="2"] { z-index: 2; transform: translate3d(0, 21px, 0) scale(0.90); opacity: 0.70; }
+  .glass-stack-deck.mode-vertical .glass-stack-item[data-slot="3"] { z-index: 1; transform: translate3d(0, 30px, 0) scale(0.85); opacity: 0.52; }
+  .glass-stack-deck.mode-vertical.expanded .glass-stack-item[data-slot="0"] { transform: translate3d(0, 0px, 0) scale(1); opacity: 1; }
+  .glass-stack-deck.mode-vertical.expanded .glass-stack-item[data-slot="1"] { transform: translate3d(0, 46px, 0) scale(0.985); opacity: 0.96; }
+  .glass-stack-deck.mode-vertical.expanded .glass-stack-item[data-slot="2"] { transform: translate3d(0, 92px, 0) scale(0.97); opacity: 0.92; }
+  .glass-stack-deck.mode-vertical.expanded .glass-stack-item[data-slot="3"] { transform: translate3d(0, 138px, 0) scale(0.955); opacity: 0.88; }
+
+  .glass-stack-deck.mode-horizontal { height: 236px; display: block; }
+  .glass-stack-deck.mode-horizontal .glass-stack-item {
+    top: 50%; left: 50%; right: auto; width: 158px; height: 112px;
+    margin-left: -79px; margin-top: -56px; border-radius: 26px; padding: 14px 15px;
+    flex-direction: column; align-items: flex-start; justify-content: space-between; transform-origin: center center;
+  }
+  .glass-stack-deck.mode-horizontal .glass-stack-item[data-slot="0"] { z-index: 4; transform: translate3d(26px, 24px, 0) scale(1) rotate(0deg); opacity: 1; }
+  .glass-stack-deck.mode-horizontal .glass-stack-item[data-slot="1"] { z-index: 3; transform: translate3d(2px, 8px, 0) scale(0.93) rotate(-3deg); opacity: 0.88; }
+  .glass-stack-deck.mode-horizontal .glass-stack-item[data-slot="2"] { z-index: 2; transform: translate3d(-22px, -8px, 0) scale(0.86) rotate(-6deg); opacity: 0.72; }
+  .glass-stack-deck.mode-horizontal .glass-stack-item[data-slot="3"] { z-index: 1; transform: translate3d(-44px, -22px, 0) scale(0.79) rotate(-9deg); opacity: 0; pointer-events: none; }
+  .glass-stack-deck.mode-horizontal.expanded .glass-stack-item[data-slot="0"] { z-index: 4; transform: translate3d(48px, 50px, 0) scale(1) rotate(0deg); opacity: 1; }
+  .glass-stack-deck.mode-horizontal.expanded .glass-stack-item[data-slot="1"] { z-index: 3; transform: translate3d(0px, 4px, 0) scale(0.96) rotate(-1.5deg); opacity: 0.94; }
+  .glass-stack-deck.mode-horizontal.expanded .glass-stack-item[data-slot="2"] { z-index: 2; transform: translate3d(-48px, -42px, 0) scale(0.91) rotate(-3deg); opacity: 0.84; }
+  .glass-stack-deck.mode-horizontal.expanded .glass-stack-item[data-slot="3"] { z-index: 1; transform: translate3d(-72px, -64px, 0) scale(0.84) rotate(-5deg); opacity: 0; pointer-events: none; }
+  .glass-stack-deck.mode-horizontal .glass-stack-item.fly-out {
+    z-index: 6 !important; transform: translate3d(190px, 76px, 0) scale(0.9) rotate(12deg) !important;
+    opacity: 0 !important; transition: transform 340ms cubic-bezier(0.32, 0, 0.67, 0), opacity 260ms ease !important; pointer-events: none;
+  }
+  .glass-stack-deck.mode-horizontal .glass-stack-item.emerge-start {
+    transition: none !important; transform: translate3d(-86px, -78px, 0) scale(0.74) rotate(-8deg) !important;
+    opacity: 0 !important; filter: blur(5px);
+  }
+  .primary-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(24, 24, 22, 0.12); color: #141619; flex-shrink: 0;
+  }
+
+  /* ── 04 Big-Tech Layouts ── */
+  .vt-stage {
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: 26px;
+    padding: clamp(18px, 3vw, 28px); display: grid; grid-template-columns: 248px 1fr; gap: 22px;
+  }
+  .vt-nav { display: flex; flex-direction: column; gap: 6px; }
+  .vt-tab {
+    text-align: left; border: 1px solid transparent; background: transparent;
+    padding: 11px 14px; border-radius: 12px; cursor: pointer; font-size: 13.5px; color: var(--ink-2);
+    transition: background-color 160ms ease, color 160ms ease, transform 220ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+  .vt-tab:active { transform: scale(0.98); }
+  .vt-tab.active { background: var(--canvas); border-color: var(--hairline); color: var(--ink); font-weight: 600; }
+  .vt-panel {
+    background: var(--canvas); border: 1px solid var(--hairline); border-radius: 18px;
+    padding: clamp(18px, 3vw, 28px); view-transition-name: fluid-panel;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+  }
+  .vt-panel h3 { font-family: var(--font-serif); font-size: clamp(20px, 2.4vw, 26px); letter-spacing: -0.02em; }
+  .vt-panel p { font-size: 14px; color: var(--ink-2); }
+  .vt-code {
+    font-family: var(--font-mono); font-size: 12px; background: var(--surface);
+    border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; color: var(--ink);
+    overflow-x: auto; max-width: 100%;
+  }
+
+  /* ── 05 Plain-Talk Decoder ── */
+  .decoder-box { background: var(--surface); border: 1px solid var(--hairline); border-radius: 26px; padding: clamp(18px, 3vw, 28px); }
+  .decoder-input {
+    width: 100%; font-size: 14.5px; padding: 13px 16px; border-radius: 14px; margin-bottom: 14px;
+    border: 1px solid var(--hairline-strong); background: var(--canvas); color: var(--ink); outline: none;
+  }
+  .decoder-input:focus { border-color: var(--accent); }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .sample-chip {
+    font-size: 12.5px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--hairline); background: var(--canvas); color: var(--ink-2);
+    transition: border-color 150ms ease, color 150ms ease, transform 220ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+  .sample-chip:hover { border-color: var(--ink); color: var(--ink); }
+  .sample-chip:active { transform: scale(0.96); }
+  .decoder-out { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .term-card { background: var(--canvas); border: 1px solid var(--hairline); border-radius: 18px; padding: 18px; }
+  .term-card h4 { font-size: 14.5px; margin-bottom: 6px; }
+  .term-ref { font-family: var(--font-mono); font-size: 11px; color: var(--accent); margin-bottom: 6px; display: block; }
+  .term-say { font-size: 13px; color: var(--ink); margin-bottom: 8px; }
+  .term-trap { font-size: 12.5px; color: var(--ink-2); padding-top: 8px; border-top: 1px solid var(--hairline); }
+
+  /* ── Closing Obsidian Bookend (Mobile-Safe Zero Clipping!) ── */
+  .closing-band {
+    background: var(--obsidian); color: #ECEAE4;
+    padding: clamp(48px, 8vw, 92px) 0 clamp(32px, 5vw, 52px);
+    overflow-x: clip;
+  }
+  .closing-grid {
+    display: grid; grid-template-columns: 1.08fr 0.92fr; gap: clamp(24px, 5vw, 52px);
+    align-items: center; padding-bottom: 44px; border-bottom: 1px solid var(--hairline-dark);
+  }
+  .closing-band h2 { color: #FFFFFF; margin-bottom: 14px; word-break: break-word; }
+  .closing-sub { color: #A29E95; font-size: 14.5px; max-width: 48ch; margin-bottom: 22px; }
+  .install-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    width: 100%; max-width: 100%; overflow: hidden;
+    background: var(--obsidian-surface); border: 1px solid var(--hairline-dark);
+    border-radius: 16px; padding: 12px 14px; font-family: var(--font-mono); font-size: 12px; color: #FFFFFF;
+  }
+  .install-box code {
+    min-width: 0; flex: 1; overflow-x: auto; white-space: nowrap;
+    scrollbar-width: none;
+  }
+  .install-box code::-webkit-scrollbar { display: none; }
+  .steps-list { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+  .step-item {
+    display: flex; gap: 14px; padding: 14px 16px; border-radius: 16px; width: 100%;
+    background: var(--obsidian-surface); border: 1px solid var(--hairline-dark);
+  }
+  .step-item > div { min-width: 0; flex: 1; }
+  .step-num { font-family: var(--font-mono); font-size: 12px; color: var(--accent); flex-shrink: 0; padding-top: 2px; }
+  .step-item strong { display: block; font-size: 14px; color: #FFFFFF; margin-bottom: 2px; }
+  .step-item span { display: block; font-size: 12.5px; color: #A29E95; word-break: break-word; }
+
+  footer {
+    padding-top: 26px; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 10px; font-size: 12.5px; color: #8A867E;
+  }
+
+  /* View Transitions & Accessibility */
+  ::view-transition-old(fluid-panel),
+  ::view-transition-new(fluid-panel),
+  ::view-transition-old(compare-card),
+  ::view-transition-new(compare-card) {
+    animation-duration: 240ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 1ms !important; }
+    * { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }   /* 1ms + infinite would strobe */
+    .skel-bar { animation: none; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    header, .liquid-glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: #F7F5F0; }
+  }
+
+  /* ── Responsive Breakpoints ── */
+  @media (max-width: 960px) {
+    .hero-grid, .preview-craft, .lg-layout, .reveal-grid, .vt-stage, .closing-grid { grid-template-columns: 1fr; }
+    .bento-grid { grid-template-columns: repeat(2, 1fr); }
+    .bento-cell:nth-child(2n) { border-right: 0; }
+    .bento-cell:nth-child(-n+2) { border-bottom: 1px solid var(--hairline); }
+    .nav-links { display: none; }
+    .vt-nav { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+    .vt-tab { white-space: nowrap; flex-shrink: 0; }
+  }
+  @media (max-width: 560px) {
+    .bento-grid { grid-template-columns: 1fr; }
+    .bento-cell { border-right: 0; border-bottom: 1px solid var(--hairline); padding: 20px; }
+    .bento-cell:last-child { border-bottom: 0; }
+    .slop-grid { grid-template-columns: 1fr; }
+    .brand-ver { display: none; }
+    .hero-cta-row .btn-primary, .hero-cta-row .btn-secondary { flex: 1; }
+    .install-box { flex-direction: column; align-items: stretch; gap: 10px; }
+    .install-box code { white-space: pre-wrap; word-break: break-all; }
+  }
+:root{--ink-3:#69635a}.hero h1{line-height:1.14;max-width:10em;text-wrap:balance}.hero-lead{line-height:1.85;max-width:30em}
+.bento-grid{background:transparent;border-inline:none;border-radius:0}.bento-num{color:#9f4227;font-variant-numeric:tabular-nums}
+.hero-terminal{box-shadow:0 22px 44px -25px #37291980}
+@media(max-width:700px){.hero h1{font-size:clamp(34px,9vw,54px)}.hero-grid{gap:32px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="rail nav-inner">
+    <a class="brand" href="#">
+      <span class="brand-mark"></span>
+      <span>Taste Engine</span>
+      <span class="brand-ver">v5.4.0</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#compare" data-i18n="nav_compare">前后对比</a>
+      <a href="#liquid-glass" data-i18n="nav_glass">液态玻璃</a>
+      <a href="#loading-stack" data-i18n="nav_stack">堆叠动效</a>
+      <a href="#transitions" data-i18n="nav_layout">大厂排版</a>
+      <a href="#decoder" data-i18n="nav_decoder">大白话解码</a>
+    </nav>
+    <div class="nav-actions">
+      <div class="lang-switch" role="group" aria-label="Language switch">
+        <button class="lang-btn active" data-lang="zh">中文</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+      </div>
+      <button class="btn-primary" id="navInstallBtn" data-i18n="nav_install">复制安装</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <div class="hero">
+    <div class="rail">
+      <div class="hero-grid">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span><span data-i18n="hero_eyebrow">自主设计审美与动效引擎</span></div>
+          <h1 data-i18n="hero_title">让每一页，都有自己的笔迹。</h1>
+          <p class="hero-lead" data-i18n="hero_lead">
+            用一句话讲清你要做什么。让编程助手从 28 种风格里选出适合的构图、字形和手感，再到浏览器里看成品。
+          </p>
+          <div class="hero-cta-row">
+            <button class="btn-primary" id="heroCopyBtn" data-i18n="hero_cta_copy">复制一行安装命令</button>
+            <a class="btn-secondary" href="#liquid-glass" data-i18n="hero_cta_lab">体验实时实验室 ↓</a>
+          </div>
+          <div class="compat-strip">
+            <span class="compat-label" data-i18n="compat_label">原生支持</span>
+            <div class="compat-names">
+              <span>Claude Code</span>
+              <span>Cursor</span>
+              <span>Codex</span>
+              <span>Antigravity</span>
+              <span>Windsurf</span>
+              <span>OpenCode</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-terminal">
+          <div class="term-bar">
+            <div class="term-dots"><i></i><i></i><i></i></div>
+            <span data-i18n="term_title">前置调研与自动验收门禁</span>
+          </div>
+          <div class="term-body">
+            <div class="t-cmd"><span class="t-prompt">$</span><span>npx skills add cxc1344/taste-engine</span></div>
+            <div class="t-step"><span class="t-tag" data-i18n="term_s1">01 · 大白话意图解码（84 条规则）</span><span class="t-ok" data-i18n="term_ok1">已命中</span></div>
+            <div class="t-step"><span class="t-tag" data-i18n="term_s2">02 · 对照风格规范与适用场景</span><span class="t-ok" data-i18n="term_ok2">已校验</span></div>
+            <div class="t-step"><span class="t-tag" data-i18n="term_s3">03 · 锁定视觉目标与分步执行清单</span><span class="t-ok" data-i18n="term_ok3">已锁定</span></div>
+            <div class="t-step"><span class="t-tag" data-i18n="term_s4">04 · 结束前自动反 AI 味代码审计</span><span class="t-ok">100 / 100</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bento Strip -->
+  <div class="bento-band">
+    <div class="rail">
+      <div class="bento-grid">
+        <div class="bento-cell">
+          <div class="bento-num">84</div>
+          <div>
+            <div class="bento-title" data-i18n="b1_t">大白话意图词典</div>
+            <p class="bento-desc" data-i18n="b1_d">说“太肥了”“切页生硬”“鱼骨图出图”，毫秒级转译成精准前端与动效参数。</p>
+          </div>
+        </div>
+        <div class="bento-cell">
+          <div class="bento-num">6</div>
+          <div>
+            <div class="bento-title" data-i18n="b2_t">一线大厂排版蓝图</div>
+            <p class="bento-desc" data-i18n="b2_d">提炼 Anthropic、Apple、Linear、Vercel、Stripe、Raycast 结构栅格与光学字距纪律。</p>
+          </div>
+        </div>
+        <div class="bento-cell">
+          <div class="bento-num">28</div>
+          <div>
+            <div class="bento-title" data-i18n="b3_t">独立风格样页</div>
+            <p class="bento-desc" data-i18n="b3_d">原生页面过渡、展开缩回伸缩回弹、合成层性能红线与双轴液态玻璃堆叠。</p>
+          </div>
+        </div>
+        <div class="bento-cell">
+          <div class="bento-num">0</div>
+          <div>
+            <div class="bento-title" data-i18n="b4_t">零外部依赖 · 自动门禁</div>
+            <p class="bento-desc" data-i18n="b4_d">纯本地脚本运行，内置结束钩子自动拦截紫蓝渐变与布局动画回归。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 01 Before / After -->
+  <section class="chapter" id="compare">
+    <div class="rail">
+      <div class="chap-head">
+        <div>
+          <div class="chap-index" data-i18n="c1_idx">01 / 去 AI 味实景对比</div>
+          <h2 data-i18n="c1_t">同一份需求，加载前后的质感差距</h2>
+          <p class="chap-sub" data-i18n="c1_s">点击切换对比默认生成的紫蓝塑料卡片与加载本套件后的克制编辑感界面。</p>
+        </div>
+        <div class="seg-control" role="tablist">
+          <button class="seg-btn active" data-mode="after" data-i18n="c1_after">加载本套件后</button>
+          <button class="seg-btn" data-mode="before" data-i18n="c1_before">默认 AI 模板</button>
+        </div>
+      </div>
+      <div class="compare-stage" id="compareStage"></div>
+    </div>
+  </section>
+
+  <!-- 02 iOS 27 Liquid Glass Lab -->
+  <section class="chapter" id="liquid-glass">
+    <div class="rail">
+      <div class="chap-head">
+        <div>
+          <div class="chap-index" data-i18n="c2_idx">02 / 苹果 iOS 27 液态玻璃光学规范</div>
+          <h2 data-i18n="c2_t">iOS 27 液态玻璃静动态实验室</h2>
+          <p class="chap-sub" data-i18n="c2_s">拖动下方连续透明度滑块，滚动玻璃背后的卡片，并点击右侧搜索胶囊体验弹性伸缩变形。</p>
+        </div>
+      </div>
+      <div class="lg-layout">
+        <div class="lg-stage" id="lgStage">
+          <div class="lg-backdrop-content">
+            <div class="lg-photo-tile"><strong data-i18n="tile1_t">深海暗色背景</strong><span data-i18n="tile1_s">测试暗调媒体上的通透光感</span></div>
+            <div class="lg-photo-tile bright"><strong data-i18n="tile2_t">高光纸白区域</strong><span data-i18n="tile2_s">检验亮色正文下的前景可读性</span></div>
+            <div class="lg-photo-tile bright"><strong data-i18n="tile3_t">向上滚动穿越</strong><span data-i18n="tile3_s">顶部边缘自动压暗分离层级</span></div>
+            <div class="lg-photo-tile"><strong data-i18n="tile4_t">暖陶土色环境</strong><span data-i18n="tile4_s">玻璃边缘自然折射背景环境色</span></div>
+          </div>
+          <div class="lg-scroll-edge" id="lgScrollEdge"></div>
+          <div class="liquid-glass lg-topbar" data-glass>
+            <span data-i18n="lg_bar">iOS 27 悬浮工具栏</span>
+            <span class="mono-num" id="lgBadge">标准 50%</span>
+          </div>
+          <div class="lg-bottom-bar">
+            <div class="liquid-glass lg-dock" data-glass>
+              <button class="lg-dock-btn active" data-i18n="dock_1">探索</button>
+              <button class="lg-dock-btn" data-i18n="dock_2">资料库</button>
+              <button class="lg-dock-btn" data-i18n="dock_3">工作室</button>
+            </div>
+            <div class="liquid-glass lg-morph-pill" id="lgMorphPill" data-glass>
+              <button class="lg-dock-btn" id="lgMorphBtn" data-i18n="dock_search">⌕ 搜索</button>
+              <input class="lg-morph-input" id="lgMorphInput" type="text" placeholder="弹性展开..." aria-label="Search" />
+            </div>
+          </div>
+        </div>
+        <div class="lg-controls">
+          <div class="ctrl-group">
+            <label for="tintSlider"><span data-i18n="slider_lbl">iOS 27 连续透明度滑块</span><span class="mono-num" id="tintReadout">0.50</span></label>
+            <input id="tintSlider" type="range" min="0" max="1" step="0.01" value="0.5" />
+            <p class="ctrl-note" data-i18n="slider_note">0.00 = 清透（富媒体透光） · 0.50 = 苹果默认 · 1.00 = 着色磨砂（高扩散强可读）</p>
+          </div>
+          <div class="ctrl-group">
+            <p class="ctrl-note" data-i18n="glass_rule">规范要点：液态玻璃仅用于顶部栏、底部胶囊等悬浮功能层；正文卡片严禁叠玻璃；边缘必须具备暗化对比带、高光扩散与无障碍降级。</p>
+          </div>
+          <div class="toggle-row">
+            <span data-i18n="reduce_trans_lbl">模拟「降低透明度」无障碍模式</span>
+            <input type="checkbox" id="reduceTransToggle" aria-label="减少透明度 / Reduce transparency" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 Skeleton & Dual-Axis Stack -->
+  <section class="chapter" id="loading-stack">
+    <div class="rail">
+      <div class="chap-head">
+        <div>
+          <div class="chap-index" data-i18n="c3_idx">03 / 渐进加载与液态堆叠交互</div>
+          <h2 data-i18n="c3_t">鱼骨图渐变出图与双轴液态玻璃堆叠</h2>
+          <p class="chap-sub" data-i18n="c3_s">加载期先以静默骨架占位再平滑渐变出图；多条内容支持顶卡锚定「上下轻重叠堆叠」与点后卡飞走循环的「侧面斜向堆叠」。</p>
+        </div>
+      </div>
+      <div class="reveal-grid">
+        <div class="skel-box">
+          <div class="box-head">
+            <span class="box-title" data-i18n="skel_title">鱼骨图预览 → 渐变出图</span>
+            <button class="cmd-pill" id="replaySkel" data-i18n="skel_btn">重播渐变出图</button>
+          </div>
+          <div class="skel-frame" id="skelFrame">
+            <div class="skel-layer">
+              <div class="skel-bar short"></div>
+              <div class="skel-bar med"></div>
+            </div>
+            <div class="real-media-layer">
+              <span style="font-family:var(--font-mono);font-size:11px;opacity:0.8;" data-i18n="skel_tag">零布局跳动 · 280 毫秒柔和淡入</span>
+              <strong style="font-size:18px;font-family:var(--font-serif);margin-top:4px;" data-i18n="skel_headline">高质感主视觉已平滑呈现</strong>
+            </div>
+          </div>
+        </div>
+        <div class="stack-box">
+          <div class="box-head">
+            <span class="box-title" data-i18n="stack_title">液态玻璃卡片堆叠</span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <button class="cmd-pill" id="switchStackAxis" data-i18n="stack_axis_v">模式：上下堆叠</button>
+              <button class="cmd-pill" id="toggleStack" data-i18n="stack_toggle">展开 / 收起</button>
+              <button class="cmd-pill" id="nextCardBtn" style="display:none;" data-i18n="stack_next">下一张 →</button>
+            </div>
+          </div>
+          <div class="glass-stack-stage">
+            <div class="glass-stack-deck mode-vertical" id="glassDeck">
+              <div class="liquid-glass glass-stack-item" data-slot="0" data-glass>
+                <div class="glass-stack-text"><strong data-i18n="card0_t">前置联网调研已完成</strong><span class="sub" data-i18n="card0_s">顶卡锚定不动，下方弹性轻重叠展开</span></div>
+                <span class="primary-badge" data-i18n="badge_main">主</span>
+              </div>
+              <div class="liquid-glass glass-stack-item" data-slot="1" data-glass>
+                <div class="glass-stack-text"><strong data-i18n="card1_t">丝滑界面过渡已挂载</strong><span class="sub" data-i18n="card1_s">展开缩回弹性回弹 · 120 帧合成层</span></div>
+                <span class="mono-num" style="font-size:11px;opacity:0.75;">#2</span>
+              </div>
+              <div class="liquid-glass glass-stack-item" data-slot="2" data-glass>
+                <div class="glass-stack-text"><strong data-i18n="card2_t">iOS 27 液态材质已校准</strong><span class="sub" data-i18n="card2_s">连续透明度光谱与滚动边缘压暗</span></div>
+                <span class="mono-num" style="font-size:11px;opacity:0.75;">#3</span>
+              </div>
+              <div class="liquid-glass glass-stack-item" data-slot="3" data-glass>
+                <div class="glass-stack-text"><strong data-i18n="card3_t">反 AI 味门禁审计通过</strong><span class="sub" data-i18n="card3_s">综合评分 100/100 · 零报错交付</span></div>
+                <span class="mono-num" style="font-size:11px;opacity:0.75;">#4</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 Big-Tech Layouts -->
+  <section class="chapter" id="transitions">
+    <div class="rail">
+      <div class="chap-head">
+        <div>
+          <div class="chap-index" data-i18n="c4_idx">04 / 一线大厂排版与转场纪律</div>
+          <h2 data-i18n="c4_t">六套大厂排版蓝图与原生界面过渡</h2>
+          <p class="chap-sub" data-i18n="c4_s">切换左侧方案，体验原生页面过渡的空间连贯性与克制排版参数。</p>
+        </div>
+      </div>
+      <div class="vt-stage">
+        <div class="vt-nav" id="vtNav">
+          <button class="vt-tab active" data-vt="claude" data-i18n="vt_t1">01 · 编辑级温润栅格</button>
+          <button class="vt-tab" data-vt="linear" data-i18n="vt_t2">02 · 精密暗黑工程风</button>
+          <button class="vt-tab" data-vt="vercel" data-i18n="vt_t3">03 · 瑞士建筑细线网</button>
+          <button class="vt-tab" data-vt="motion" data-i18n="vt_t4">04 · 弹性可中断动效</button>
+        </div>
+        <div class="vt-panel" id="vtPanel"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 Plain-Talk Decoder -->
+  <section class="chapter" id="decoder" style="border-bottom:0;">
+    <div class="rail">
+      <div class="chap-head">
+        <div>
+          <div class="chap-index" data-i18n="c5_idx">05 / 大白话意图翻译引擎</div>
+          <h2 data-i18n="c5_t">大白话实时解码器</h2>
+          <p class="chap-sub" data-i18n="c5_s">不用背专业术语——输入你平时对助手说的大白话，立刻看到精准转译出的工程指令与避坑提醒。</p>
+        </div>
+      </div>
+      <div class="decoder-box">
+        <input class="decoder-input" id="decoderInput" value="看着有点土，切页面很机械，还要苹果液态玻璃卡片堆叠" />
+        <div class="chip-row" id="chipRow"></div>
+        <div class="decoder-out" id="decoderOut"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing Obsidian Band -->
+  <div class="closing-band">
+    <div class="rail">
+      <div class="closing-grid">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span><span data-i18n="close_eyebrow">开源免费 · MIT 协议</span></div>
+          <h2 data-i18n="close_title">十秒钟，让你的编程助手拥有真正的高级审美。</h2>
+          <p class="closing-sub" data-i18n="close_sub">一行命令即可接入 Claude Code、Cursor、Codex 或 Google Antigravity，零外部依赖，自带自动验收门禁。</p>
+          <div class="install-box">
+            <code>npx skills add https://github.com/cxc1344/taste-engine --skill "taste-engine"</code>
+            <button class="cmd-pill" id="footerCopyBtn" style="background:#262623;color:#fff;border-color:rgba(255,255,255,0.18);" data-i18n="copy_btn">复制命令</button>
+          </div>
+        </div>
+        <div class="steps-list">
+          <div class="step-item">
+            <span class="step-num">01</span>
+            <div><strong data-i18n="st1_t">一次安装，全工具生效</strong><span data-i18n="st1_s">遵循通用技能规范，自动挂载结束前反 AI 味静态检查钩子。</span></div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">02</span>
+            <div><strong data-i18n="st2_t">直接说大白话提需求</strong><span data-i18n="st2_s">写代码前自动联网调研案例、明确视觉目标并按清单逐步推进。</span></div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">03</span>
+            <div><strong data-i18n="st3_t">交付大厂级丝滑成品</strong><span data-i18n="st3_s">告别紫蓝渐变与生硬跳切，手机与电脑双端开箱即达商业水准。</span></div>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <span data-i18n="foot_l">Taste Engine v5.4.0 · 自主设计审美与动效引擎</span>
+        <span>MIT License © 2026 cxc1344</span>
+      </footer>
+    </div>
+  </div>
+</main>
+
+<script>
+  const INSTALL_CMD = 'npx skills add https://github.com/cxc1344/taste-engine --skill "taste-engine"';
+  let currentLang = 'zh';
+  let currentCompareMode = 'after';
+  let currentVtKey = 'claude';
+
+  const I18N = {
+    zh: {
+      doc_title: 'Taste Engine — 自主审美与动效引擎',
+      nav_compare: '前后对比', nav_glass: '液态玻璃', nav_stack: '堆叠动效', nav_layout: '大厂排版', nav_decoder: '大白话解码',
+      nav_install: '复制安装', copied: '已复制 ✓',
+      hero_eyebrow: '自主设计审美与动效引擎',
+      hero_title: '让每一页，都有自己的笔迹。',
+      hero_lead: '用一句话讲清你要做什么。让编程助手从 28 种风格里选出适合的构图、字形和手感，再到浏览器里看成品。',
+      hero_cta_copy: '复制一行安装命令', hero_cta_lab: '体验实时实验室 ↓', compat_label: '原生支持',
+      term_title: '前置调研与自动验收门禁',
+      term_s1: '01 · 大白话意图解码（84 条规则）', term_ok1: '已命中',
+      term_s2: '02 · 对照风格规范与适用场景', term_ok2: '已校验',
+      term_s3: '03 · 锁定视觉目标与分步执行清单', term_ok3: '已锁定',
+      term_s4: '04 · 结束前自动反 AI 味代码审计',
+      b1_t: '大白话意图词典', b1_d: '说“太肥了”“切页生硬”“鱼骨图出图”，毫秒级转译成精准前端与动效参数。',
+      b2_t: '一线大厂排版蓝图', b2_d: '提炼 Anthropic、Apple、Linear、Vercel、Stripe、Raycast 结构栅格与光学字距纪律。',
+      b3_t: '独立风格样页', b3_d: '原生页面过渡、展开缩回伸缩回弹、合成层性能红线与双轴液态玻璃堆叠。',
+      b4_t: '零外部依赖 · 自动门禁', b4_d: '纯本地脚本运行，内置结束钩子自动拦截紫蓝渐变与布局动画回归。',
+      c1_idx: '01 / 去 AI 味实景对比', c1_t: '同一份需求，加载前后的质感差距', c1_s: '点击切换对比默认生成的紫蓝塑料卡片与加载本套件后的克制编辑感界面。',
+      c1_after: '加载本套件后', c1_before: '默认 AI 模板',
+      c2_idx: '02 / 苹果 iOS 27 液态玻璃光学规范', c2_t: 'iOS 27 液态玻璃静动态实验室', c2_s: '拖动下方连续透明度滑块，滚动玻璃背后的卡片，并点击右侧搜索胶囊体验弹性伸缩变形。',
+      tile1_t: '深海暗色背景', tile1_s: '测试暗调媒体上的通透光感',
+      tile2_t: '高光纸白区域', tile2_s: '检验亮色正文下的前景可读性',
+      tile3_t: '向上滚动穿越', tile3_s: '顶部边缘自动压暗分离层级',
+      tile4_t: '暖陶土色环境', tile4_s: '玻璃边缘自然折射背景环境色',
+      lg_bar: 'iOS 27 悬浮工具栏', dock_1: '探索', dock_2: '资料库', dock_3: '工作室', dock_search: '⌕ 搜索', search_ph: '弹性展开...',
+      slider_lbl: 'iOS 27 连续透明度滑块', slider_note: '0.00 = 清透（富媒体透光） · 0.50 = 苹果默认 · 1.00 = 着色磨砂（高扩散强可读）',
+      glass_rule: '规范要点：液态玻璃仅用于顶部栏、底部胶囊等悬浮功能层；正文卡片严禁叠玻璃；边缘必须具备暗化对比带、高光扩散与无障碍降级。',
+      reduce_trans_lbl: '模拟「降低透明度」无障碍模式',
+      lg_clear: '清透', lg_default: '标准', lg_tinted: '磨砂',
+      c3_idx: '03 / 渐进加载与液态堆叠交互', c3_t: '鱼骨图渐变出图与双轴液态玻璃堆叠', c3_s: '加载期先以静默骨架占位再平滑渐变出图；多条内容支持顶卡锚定「上下轻重叠堆叠」与点后卡飞走循环的「侧面斜向堆叠」。',
+      skel_title: '鱼骨图预览 → 渐变出图', skel_btn: '重播渐变出图', skel_tag: '零布局跳动 · 280 毫秒柔和淡入', skel_headline: '高质感主视觉已平滑呈现',
+      stack_title: '液态玻璃卡片堆叠', stack_axis_v: '模式：上下堆叠', stack_axis_h: '模式：侧面堆叠', stack_toggle: '展开 / 收起', stack_next: '下一张 →', badge_main: '主',
+      card0_t: '前置联网调研已完成', card0_s: '顶卡锚定不动，下方弹性轻重叠展开',
+      card1_t: '丝滑界面过渡已挂载', card1_s: '展开缩回弹性回弹 · 120 帧合成层',
+      card2_t: 'iOS 27 液态材质已校准', card2_s: '连续透明度光谱与滚动边缘压暗',
+      card3_t: '反 AI 味门禁审计通过', card3_s: '综合评分 100/100 · 零报错交付',
+      c4_idx: '04 / 一线大厂排版与转场纪律', c4_t: '六套大厂排版蓝图与原生界面过渡', c4_s: '切换左侧方案，体验原生页面过渡的空间连贯性与克制排版参数。',
+      vt_t1: '01 · 编辑级温润栅格', vt_t2: '02 · 精密暗黑工程风', vt_t3: '03 · 瑞士建筑细线网', vt_t4: '04 · 弹性可中断动效',
+      c5_idx: '05 / 大白话意图翻译引擎', c5_t: '大白话实时解码器', c5_s: '不用背专业术语——输入你平时对助手说的大白话，立刻看到精准转译出的工程指令与避坑提醒。',
+      dec_default: '看着有点土，切页面很机械，还要苹果液态玻璃卡片堆叠',
+      dec_ph: '输入大白话，例如：太挤了不透气 / 鱼骨图渐变出图 / 像Claude那种高级感...',
+      dec_chips: ['看着有点土，一股AI味', '加载时先鱼骨图预览再渐变出图', '多条的时候液态玻璃卡片堆叠，带伸缩回弹', '像Claude那种高级感，太挤了不透气'],
+      dec_say_lbl: '执行指令：', dec_trap_lbl: '常见坑点：',
+      close_eyebrow: '开源免费 · MIT 协议', close_title: '十秒钟，让你的编程助手拥有真正的高级审美。',
+      close_sub: '一行命令即可接入 Claude Code、Cursor、Codex 或 Google Antigravity，零外部依赖，自带自动验收门禁。',
+      copy_btn: '复制命令',
+      st1_t: '一次安装，全工具生效', st1_s: '遵循通用技能规范，自动挂载结束前反 AI 味静态检查钩子。',
+      st2_t: '直接说大白话提需求', st2_s: '写代码前自动联网调研案例、明确视觉目标并按清单逐步推进。',
+      st3_t: '交付大厂级丝滑成品', st3_s: '告别紫蓝渐变与生硬跳切，手机与电脑双端开箱即达商业水准。',
+      foot_l: 'Taste Engine v5.4.0 · 自主设计审美与动效引擎'
+    },
+    en: {
+      doc_title: 'Taste Engine — Autonomous Design & Motion Taste OS',
+      nav_compare: 'Before / After', nav_glass: 'Liquid Glass', nav_stack: 'Fluid Stacks', nav_layout: 'Layouts', nav_decoder: 'Plain-Talk',
+      nav_install: 'Copy Install', copied: 'Copied ✓',
+      hero_eyebrow: 'Autonomous Design & Motion Taste OS',
+      hero_title: 'Give every page its own handwriting.',
+      hero_lead: 'Describe the project. Let your coding agent choose a composition, a type system and a motion language from 28 styles, then inspect the result in a browser.',
+      hero_cta_copy: 'Copy Install Command', hero_cta_lab: 'Explore Live Labs ↓', compat_label: 'Works with',
+      term_title: 'Gate 0 Research & Finish-Gate Audit',
+      term_s1: '01 · Plain-Talk Intent Decoder (84 rules)', term_ok1: 'MATCHED',
+      term_s2: '02 · Live Web Research & HIG Check', term_ok2: 'VERIFIED',
+      term_s3: '03 · Lock Visual Goal & Step TodoList', term_ok3: 'LOCKED',
+      term_s4: '04 · Stop-Hook Anti-Slop Code Audit',
+      b1_t: 'Plain-Talk Dictionary', b1_d: 'Say "feels clunky", "hard cut", or "blur-up reveal" — decoded in milliseconds into exact UI & motion specs.',
+      b2_t: '6 Big-Tech Blueprints', b2_d: 'Distilled structural grids and optical typography from Anthropic, Apple, Linear, Vercel, Stripe, and Raycast.',
+      b3_t: 'Interactive specimens', b3_d: 'Native View Transitions, spring overshoot & recoil, compositor-only redlines, and dual-axis glass card stacks.',
+      b4_t: 'Zero-Dep Auto Gate', b4_d: 'Runs locally on Node 20+ with a built-in Stop Hook that blocks purple-gradient and layout-thrash regressions.',
+      c1_idx: '01 / Anti-Slop Transformation', c1_t: 'Same brief. Night-and-day craft.', c1_s: 'Switch between default AI-generated purple glow cards and a restrained editorial surface built with Taste Engine.',
+      c1_after: 'With Taste Engine', c1_before: 'Default AI Slop',
+      c2_idx: '02 / Apple iOS 27 Optical Material', c2_t: 'iOS 27 Liquid Glass Static & Motion Lab', c2_s: 'Drag the continuous transparency slider, scroll tiles behind the glass bar, and tap Search for elastic pill morphing.',
+      tile1_t: 'Deep Ocean Layer', tile1_s: 'Translucency over dark rich media',
+      tile2_t: 'High-Key Paper', tile2_s: 'Foreground legibility on bright white',
+      tile3_t: 'Scroll Underneath', tile3_s: 'Automatic top scroll-edge darkening',
+      tile4_t: 'Warm Terracotta', tile4_s: 'Environmental hue bleed via saturate()',
+      lg_bar: 'iOS 27 Floating Toolbar', dock_1: 'Explore', dock_2: 'Library', dock_3: 'Studio', dock_search: '⌕ Search', search_ph: 'Elastic morph...',
+      slider_lbl: 'iOS 27 Transparency Slider', slider_note: '0.00 = Clear (rich media) · 0.50 = Apple Default · 1.00 = Tinted (high diffusion legibility)',
+      glass_rule: 'Rule: Reserve Liquid Glass for floating chrome (toolbars, docks, pills). Never stack glass on content cards; always enforce edge darkening and accessibility overrides.',
+      reduce_trans_lbl: 'Simulate Reduce Transparency override',
+      lg_clear: 'Clear', lg_default: 'Default', lg_tinted: 'Tinted',
+      c3_idx: '03 / Progressive Loading & Fluid Decks', c3_t: 'Skeleton Blur-Up Reveal & Dual-Axis Glass Stacks', c3_s: 'Preview loading media with a 1:1 quiet skeleton before crossfading in; stack multiple cards vertically (top-pinned) or diagonally (tap trailing card to fly-out & cycle).',
+      skel_title: 'Skeleton Preview → Blur-Up Reveal', skel_btn: 'Replay Reveal', skel_tag: 'ZERO CLS · 280MS BLUR-UP REVEAL', skel_headline: 'Editorial Hero Visual Loaded Smoothly',
+      stack_title: 'Liquid Glass Card Stack', stack_axis_v: 'Mode: Vertical', stack_axis_h: 'Mode: Side Deck', stack_toggle: 'Expand / Collapse', stack_next: 'Next Card →', badge_main: 'MAIN',
+      card0_t: 'Gate 0 Web Research Done', card0_s: 'Top card stays pinned; lower cards fan smoothly',
+      card1_t: 'View Transitions Mounted', card1_s: 'Elastic spring recoil · 120fps compositor layer',
+      card2_t: 'iOS 27 Material Calibrated', card2_s: 'Clear ↔ Tinted optical spectrum & scroll edge',
+      card3_t: 'Finish Gate Audit Passed', card3_s: 'Anti-Slop Score 100/100 · Zero Errors',
+      c4_idx: '04 / Big-Tech Layout Grammar', c4_t: 'Six Big-Tech Blueprints & Native View Transitions', c4_s: 'Switch blueprints to experience native View Transition continuity and exact visual system tokens.',
+      vt_t1: '01 · Editorial Warm Grid', vt_t2: '02 · Precision Dark Craft', vt_t3: '03 · Swiss Hairline Grid', vt_t4: '04 · Elastic Spring Motion',
+      c5_idx: '05 / Plain-Talk Intent Engine', c5_t: 'Live Plain-Talk Decoder', c5_s: 'No design jargon required — describe what feels off in everyday words and get exact engineering rules plus common traps.',
+      dec_default: 'looks generic, hard cut transitions, iOS 27 liquid glass stack',
+      dec_ph: 'Describe in plain words: cramped layout, robotic motion, blur-up loading...',
+      dec_chips: ['looks generic & AI-made', 'skeleton blur-up reveal on load', 'stacked liquid glass cards with bounce', 'warm editorial feel, too cramped'],
+      dec_say_lbl: 'Agent Spec: ', dec_trap_lbl: 'Watch Out: ',
+      close_eyebrow: 'Open Source · MIT License', close_title: 'Give your coding agent real taste in 10 seconds.',
+      close_sub: 'Install with one command across Claude Code, Cursor, Codex, or Google Antigravity — zero external dependencies, automatic anti-slop gate included.',
+      copy_btn: 'Copy',
+      st1_t: 'Install Once, Run Everywhere', st1_s: 'Follows open Agent Skills standards with an automatic Stop-Hook anti-slop linter.',
+      st2_t: 'Speak Plain Language', st2_s: 'Automatically researches live references, locks a clear Goal, and executes a step-by-step TodoList.',
+      st3_t: 'Ship Flagship Craft', st3_s: 'Ditch purple gradients and jarring cuts for commercial-grade mobile and desktop interfaces.',
+      foot_l: 'Taste Engine v5.4.0 · Autonomous Design & Motion Taste OS'
+    }
+  };
+
+  const COMPARE_VIEWS = {
+    zh: {
+      after: `
+        <div class="preview-craft">
+          <div>
+            <div class="craft-tag">克制壳层 · 编辑级视觉焦点</div>
+            <div class="craft-title">克制精密，把质感留给真正的主角。</div>
+            <p class="craft-desc">温润纸白画布配深炭墨字，以 1px 细线替代脏阴影，用光学字号对比和真实指标建立商业信任，零紫蓝渐变与廉价光晕。</p>
+            <button class="btn-primary">开始实时体检 →</button>
+          </div>
+          <div class="craft-metric-card">
+            <div class="craft-metric-row"><span>反 AI 味综合评分</span><span class="mono-num">100 / 100</span></div>
+            <div class="craft-metric-row"><span>合成层动画帧率</span><span class="mono-num">120 fps</span></div>
+            <div class="craft-metric-row"><span>正文对比度</span><span class="mono-num">13.4 : 1</span></div>
+            <div class="craft-metric-row"><span>强调色面积占比</span><span class="mono-num">4.2%</span></div>
+          </div>
+        </div>`,
+      before: `
+        <div class="preview-slop">
+          <div class="slop-pill">✨ AI-Powered 新一代智能平台</div> <!-- taste-ignore: intentional before-demo -->
+          <div class="slop-title">全面赋能你的超级工作流</div>
+          <p style="font-size:13.5px;color:#cbd5e1;">解锁无缝协同与极速未来感解决方案。</p>
+          <div class="slop-grid">
+            <div class="slop-box"><h4>🚀 极速体验</h4><p>千篇一律的紫蓝发光卡片 #1，缺乏信息层级。</p></div>
+            <div class="slop-box"><h4>⚡ 智能驱动</h4><p>千篇一律的紫蓝发光卡片 #2，堆砌空洞大词。</p></div>
+            <div class="slop-box"><h4>🔥 无缝协同</h4><p>千篇一律的紫蓝发光卡片 #3，一眼 AI 模板味。</p></div>
+          </div>
+        </div>`
+    },
+    en: {
+      after: `
+        <div class="preview-craft">
+          <div>
+            <div class="craft-tag">QUIET CHROME · EDITORIAL FOCUS</div>
+            <div class="craft-title">Calm precision, one focal moment.</div>
+            <p class="craft-desc">Warm paper neutrals paired with deep ink, crisp 1px hairlines instead of muddy shadows, and real metrics carrying trust — zero purple-gradient noise.</p>
+            <button class="btn-primary">Start live audit →</button>
+          </div>
+          <div class="craft-metric-card">
+            <div class="craft-metric-row"><span>Anti-Slop Score</span><span class="mono-num">100 / 100</span></div>
+            <div class="craft-metric-row"><span>Compositor FPS</span><span class="mono-num">120 fps</span></div>
+            <div class="craft-metric-row"><span>Contrast Ratio</span><span class="mono-num">13.4 : 1</span></div>
+            <div class="craft-metric-row"><span>Accent Pixel Budget</span><span class="mono-num">4.2%</span></div>
+          </div>
+        </div>`,
+      before: `
+        <div class="preview-slop">
+          <div class="slop-pill">✨ AI-Powered Next-Gen Platform</div> <!-- taste-ignore: intentional before-demo -->
+          <div class="slop-title">Supercharge Your Workflow With AI</div>
+          <p style="font-size:13.5px;color:#cbd5e1;">Unlock seamless synergy with blazing fast futuristic solutions.</p>
+          <div class="slop-grid">
+            <div class="slop-box"><h4>🚀 Blazing Fast</h4><p>Generic purple glow card #1 with zero visual hierarchy.</p></div>
+            <div class="slop-box"><h4>⚡ Smart AI</h4><p>Generic purple glow card #2 repeating the same template.</p></div>
+            <div class="slop-box"><h4>🔥 Seamless UX</h4><p>Generic purple glow card #3 shouting buzzwords.</p></div>
+          </div>
+        </div>`
+    }
+  };
+
+  const VT_DATA = {
+    zh: {
+      claude: { title: 'Anthropic / Claude 编辑级温润栅格', desc: '纸白暖灰底色（#F7F5F0）配深炭墨字（#181816）与单一陶土强调色，非对称 7:5 布局与 60ch 舒适阅读行宽。', code: '画布 #F7F5F0 | 主墨 #181816 | 强调色 #C96442 (<8%) | 行宽 60ch' },
+      linear: { title: 'Linear 精密暗黑工程风', desc: '近黑画布（#0A0B0D）配 1px 半透明结构线与真实快捷键提示，靠表面明度差而非黑底阴影拉开层级。', code: '画布 #0A0B0D | 表面 #141518 | 细线 rgba(255,255,255,0.08)' },
+      vercel: { title: 'Vercel 瑞士建筑细线网格', desc: '外露贯穿全宽的 1px 十字网格线，严格同心圆角与左右外缘对齐，把真实交互终端直接嵌入网格单元。', code: '外圆角 = 内圆角 + 内边距 | 8px 节奏 | 等宽数字 tabular-nums' },
+      motion: { title: '弹性伸缩回弹与 120 帧红线', desc: '展开缩回必带弹性过冲回弹；只动画 transform / opacity / clip-path；严禁 transition: all 与匀速缓动。', code: '展开曲线 cubic-bezier(0.34, 1.38, 0.64, 1) | 按压缩放 0.96 (≤100ms)' }
+    },
+    en: {
+      claude: { title: 'Anthropic / Claude Editorial Grid', desc: 'Warm paper canvas (#F7F5F0), deep charcoal ink (#181816), single terracotta accent (<8%), asymmetric 7:5 split, and 60ch reading measure.', code: 'canvas: #F7F5F0 | ink: #181816 | accent: #C96442 (<8%) | measure: 60ch' },
+      linear: { title: 'Linear Precision Dark Craft', desc: 'Near-black canvas (#0A0B0D) with crisp 1px translucent hairlines and real keyboard shortcuts — elevation via surface luminance, never black shadows.', code: 'canvas: #0A0B0D | surface: #141518 | hairline: rgba(255,255,255,0.08)' },
+      vercel: { title: 'Vercel Swiss Hairline Grid', desc: 'Exposed architectural 1px structural rails, concentric border radii, equal outer edges, and live interactive widgets inside grid cells.', code: 'R_outer = R_inner + padding | strict 8px rhythm | tabular-nums' },
+      motion: { title: 'Elastic Spring Recoil & 120fps Redline', desc: 'Every expand/collapse uses calibrated spring overshoot; animate only transform/opacity/clip-path; ban transition: all and linear UI easing.', code: 'expand: cubic-bezier(0.34, 1.38, 0.64, 1) | press: scale(0.96) <= 100ms' }
+    }
+  };
+
+  const TERMS = {
+    zh: [
+      { term: '去 AI 味 / 克制壳层', ref: 'references/01-claude-aesthetic.md', triggers: ['土', 'AI味', '塑料', '紫蓝', '模板', '花哨'], say: '剥离紫蓝渐变与霓虹光晕，导航与容器降噪为暖灰/炭黑中性表面，只留 1 个强调色与 1–2 个高质感内容焦点。', trap: '去 AI 味不是做成惨白骨架，需靠字号对比与真实产品焦点撑起质感。' },
+      { term: '编辑级温润审美', ref: 'references/01-claude-aesthetic.md', triggers: ['Claude', '高级感', '克制', '杂志', '温润', '耐看'], say: '纸白暖灰底（#F7F5F0）配深炭墨（#181816），标题收紧字距（-0.03em），正文行宽 60ch，1px 细线替代脏阴影。', trap: '纯白配纯黑显生硬；温润感来自极低饱和度的暖调中性色阶。' },
+      { term: '鱼骨图预览与渐变出图', ref: 'references/03-fluid-transitions.md', triggers: ['鱼骨图', '骨架', '渐变出图', '白屏', '加载'], say: '加载期先以 1:1 静默骨架占位防跳动（零 CLS），就绪后 280ms 柔和模糊淡入平滑出图。', trap: '骨架高度与真图不一致会导致出图瞬间整页往下跳。' },
+      { term: '双轴液态玻璃堆叠与伸缩回弹', ref: 'references/04-ios27-liquid-glass.md', triggers: ['堆叠', '液态玻璃', '苹果', 'iOS27', '伸缩', '回弹', '飞走'], say: '上下堆叠顶卡锚定、下方轻重叠展开；侧面堆叠保留少量遮掩，点后卡则前卡飞走、新卡渐隐浮出，展开缩回均带弹性回弹。', trap: '同时叠加超过 3–4 层大面积模糊会拖垮移动端帧率。' },
+      { term: '呼吸感与 8px 节奏', ref: 'references/02-bigtech-layouts.md', triggers: ['挤', '不透气', '密密麻麻', '排版', '乱'], say: '严格 8px 倍数间距：区块间距 80–120px，组内紧、组间松，单屏只聚焦一个核心信息单元。', trap: '全页统一间距会让视觉层级彻底扁平化。' },
+      { term: '丝滑切换与弹簧物理', ref: 'references/03-fluid-transitions.md', triggers: ['生硬', '跳', '丝滑', '机械', '转场', 'PPT'], say: '使用原生页面过渡与弹性回弹曲线，仅动画 transform 与 opacity，支持随时打断反转。', trap: '禁用 transition: all 与匀速缓动；高频切换严禁超过 280ms。' }
+    ],
+    en: [
+      { term: 'Quiet Chrome & Anti-Slop', ref: 'references/01-claude-aesthetic.md', triggers: ['generic', 'slop', 'purple', 'ai', 'cheap', 'template'], say: 'Strip decorative gradients and neon glows; ground nav and cards in warm neutrals with one accent (<8%) and 1–2 real focal moments.', trap: 'De-slopping is not stripping personality — replace cheap effects with typographic contrast and real product UI.' },
+      { term: 'Warm Editorial Restraint', ref: 'references/01-claude-aesthetic.md', triggers: ['warm', 'editorial', 'claude', 'minimal', 'cramped', 'spacing'], say: 'Pair warm paper (#F7F5F0) with charcoal ink (#181816), tight display tracking (-0.03em), 60ch reading measure, and strict 8px spacing rhythm.', trap: 'Pure #FFFFFF on #000000 with uniform gap-4 flattens visual hierarchy.' },
+      { term: 'Skeleton Blur-Up Reveal', ref: 'references/03-fluid-transitions.md', triggers: ['skeleton', 'blur', 'load', 'loading', 'reveal', 'flash'], say: 'Render a 1:1 quiet skeleton placeholder first (zero CLS), then crossfade real media in over 280ms with subtle blur-up.', trap: 'Mismatched skeleton height causes jarring layout jumps the moment images load.' },
+      { term: 'Dual-Axis Liquid Glass Stack & Bounce', ref: 'references/04-ios27-liquid-glass.md', triggers: ['glass', 'stack', 'stacked', 'ios', 'bounce', 'morph', 'liquid'], say: 'Pin the top card in vertical stacks with subtle overlap; in side decks, fly-out the front card and fade-in the next card with elastic spring overshoot.', trap: 'Stacking more than 3–4 full backdrop-filter layers tanks mobile GPU frame rate.' },
+      { term: 'Fluid View Transitions', ref: 'references/03-fluid-transitions.md', triggers: ['hard cut', 'cut', 'transition', 'robotic', 'motion', 'stiff'], say: 'Connect view changes with native document.startViewTransition() and elastic spring curves; animate transform/opacity only.', trap: 'Never use transition: all or linear easing; keep frequent transitions ≤280ms.' }
+    ]
+  };
+
+  const runVT = (fn) => {
+    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(fn);
+    } else {
+      fn();
+    }
+  };
+
+  const bindCopy = (id, key) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', () => {
+      navigator.clipboard?.writeText(INSTALL_CMD);
+      el.textContent = I18N[currentLang].copied;
+      setTimeout(() => (el.textContent = I18N[currentLang][key]), 1600);
+    });
+  };
+  bindCopy('navInstallBtn', 'nav_install');
+  bindCopy('heroCopyBtn', 'hero_cta_copy');
+  bindCopy('footerCopyBtn', 'copy_btn');
+
+  // Renderers
+  const compareStage = document.getElementById('compareStage');
+  const renderCompare = () => { compareStage.innerHTML = COMPARE_VIEWS[currentLang][currentCompareMode]; };
+
+  const vtPanel = document.getElementById('vtPanel');
+  const renderVT = () => {
+    const d = VT_DATA[currentLang][currentVtKey];
+    vtPanel.innerHTML = `<div><h3>${d.title}</h3><p style="margin-top:8px;">${d.desc}</p></div><div class="vt-code">${d.code}</div>`;
+  };
+
+  const decoderInput = document.getElementById('decoderInput');
+  const decoderOut = document.getElementById('decoderOut');
+  const chipRow = document.getElementById('chipRow');
+  const renderChips = () => {
+    chipRow.innerHTML = I18N[currentLang].dec_chips.map((c) => `<button class="sample-chip" data-q="${c}">${c}</button>`).join('');
+    chipRow.querySelectorAll('.sample-chip').forEach((c) => {
+      c.addEventListener('click', () => { decoderInput.value = c.dataset.q; runDecode(); });
+    });
+  };
+  const runDecode = () => {
+    const q = decoderInput.value.toLowerCase();
+    const pool = TERMS[currentLang];
+    const hits = pool.filter((t) => t.triggers.some((k) => q.includes(k.toLowerCase())));
+    const list = hits.length ? hits : pool.slice(0, 2);
+    const t = I18N[currentLang];
+    decoderOut.innerHTML = list.map((item) => `
+      <div class="term-card">
+        <span class="term-ref">${item.ref}</span>
+        <h4>${item.term}</h4>
+        <div class="term-say"><strong>${t.dec_say_lbl}</strong>${item.say}</div>
+        <div class="term-trap"><strong>${t.dec_trap_lbl}</strong>${item.trap}</div>
+      </div>`).join('');
+  };
+
+  const slider = document.getElementById('tintSlider');
+  const readout = document.getElementById('tintReadout');
+  const badge = document.getElementById('lgBadge');
+  const updateGlassReadout = () => {
+    const v = parseFloat(slider.value);
+    const t = I18N[currentLang];
+    const label = v < 0.25 ? t.lg_clear : v > 0.75 ? t.lg_tinted : t.lg_default;
+    readout.textContent = `${v.toFixed(2)} (${label})`;
+    badge.textContent = `${label} ${Math.round(v * 100)}%`;
+  };
+
+  const glassDeck = document.getElementById('glassDeck');
+  const switchAxisBtn = document.getElementById('switchStackAxis');
+  const nextCardBtn = document.getElementById('nextCardBtn');
+  const updateBadges = () => {
+    glassDeck.querySelectorAll('.glass-stack-item').forEach((card) => {
+      const b = card.querySelector('.primary-badge, .mono-num');
+      if (!b) return;
+      if (card.dataset.slot === '0') {
+        b.className = 'primary-badge';
+        b.textContent = I18N[currentLang].badge_main;
+      } else {
+        b.className = 'mono-num';
+        b.style.fontSize = '11px';
+        b.style.opacity = '0.75';
+        b.textContent = `#${Number(card.dataset.slot) + 1}`;
+      }
+    });
+  };
+
+  const applyLanguage = (lang, resetInput = true) => {
+    currentLang = lang;
+    const t = I18N[lang];
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = t.doc_title;
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const k = el.getAttribute('data-i18n');
+      if (t[k] !== undefined) el.textContent = t[k];
+    });
+    const isH = glassDeck.classList.contains('mode-horizontal');
+    switchAxisBtn.textContent = isH ? t.stack_axis_h : t.stack_axis_v;
+    document.getElementById('lgMorphInput').placeholder = t.search_ph;
+    decoderInput.placeholder = t.dec_ph;
+    if (resetInput) decoderInput.value = t.dec_default;
+    document.querySelectorAll('.lang-btn').forEach((b) => b.classList.toggle('active', b.dataset.lang === lang));
+    renderCompare();
+    renderVT();
+    renderChips();
+    runDecode();
+    updateGlassReadout();
+    updateBadges();
+  };
+
+  document.querySelectorAll('.lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.lang === currentLang) return;
+      runVT(() => applyLanguage(btn.dataset.lang, true));
+    });
+  });
+
+  // 01 Compare events
+  document.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentCompareMode = btn.dataset.mode;
+      runVT(renderCompare);
+    });
+  });
+
+  // 02 Glass events
+  const lgStage = document.getElementById('lgStage');
+  slider.addEventListener('input', () => {
+    document.documentElement.style.setProperty('--lg-tint', parseFloat(slider.value).toFixed(2));
+    updateGlassReadout();
+  });
+  document.getElementById('reduceTransToggle').addEventListener('change', (e) => {
+    lgStage.classList.toggle('reduced-transparency', e.target.checked);
+  });
+  document.querySelectorAll('[data-glass]').forEach((el) => {
+    el.addEventListener('pointermove', (e) => {
+      const r = el.getBoundingClientRect();
+      el.style.setProperty('--mx', `${e.clientX - r.left}px`);
+      el.style.setProperty('--my', `${e.clientY - r.top}px`);
+    });
+  });
+  document.querySelectorAll('.lg-dock .lg-dock-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.lg-dock .lg-dock-btn').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+    });
+  });
+  const lgBackdrop = document.querySelector('.lg-backdrop-content');
+  const lgScrollEdge = document.getElementById('lgScrollEdge');
+  lgBackdrop?.addEventListener('scroll', () => {
+    lgScrollEdge?.classList.toggle('scrolled', lgBackdrop.scrollTop > 12);
+  });
+  const lgMorphPill = document.getElementById('lgMorphPill');
+  const lgMorphInput = document.getElementById('lgMorphInput');
+  document.getElementById('lgMorphBtn')?.addEventListener('click', () => {
+    const open = lgMorphPill.classList.toggle('expanded');
+    if (open) setTimeout(() => lgMorphInput.focus(), 140);
+  });
+
+  // 03 Skeleton & Dual-Axis Stack events
+  const skelFrame = document.getElementById('skelFrame');
+  const playSkel = () => {
+    skelFrame.classList.remove('loaded');
+    setTimeout(() => skelFrame.classList.add('loaded'), 900);
+  };
+  document.getElementById('replaySkel')?.addEventListener('click', playSkel);
+  playSkel();
+
+  let deckAnimating = false;
+  const advanceSideDeck = () => {
+    if (deckAnimating || !glassDeck.classList.contains('mode-horizontal')) return;
+    deckAnimating = true;
+    const cards = Array.from(glassDeck.querySelectorAll('.glass-stack-item'));
+    const front = cards.find((c) => c.dataset.slot === '0');
+    if (!front) { deckAnimating = false; return; }
+    front.classList.add('fly-out');
+    setTimeout(() => {
+      front.classList.remove('fly-out');
+      front.classList.add('emerge-start');
+      cards.forEach((c) => {
+        const s = Number(c.dataset.slot);
+        c.dataset.slot = String(s === 0 ? cards.length - 1 : s - 1);
+      });
+      updateBadges();
+      void front.offsetWidth;
+      front.classList.remove('emerge-start');
+      setTimeout(() => { deckAnimating = false; }, 340);
+    }, 280);
+  };
+
+  const toggleStack = () => glassDeck?.classList.toggle('expanded');
+  document.getElementById('toggleStack')?.addEventListener('click', toggleStack);
+  nextCardBtn?.addEventListener('click', advanceSideDeck);
+  glassDeck?.addEventListener('click', (e) => {
+    const card = e.target.closest('.glass-stack-item');
+    if (glassDeck.classList.contains('mode-horizontal')) {
+      if (card && card.dataset.slot !== '0') advanceSideDeck();
+      else toggleStack();
+    } else {
+      toggleStack();
+    }
+  });
+  switchAxisBtn?.addEventListener('click', () => {
+    const isH = glassDeck.classList.toggle('mode-horizontal');
+    glassDeck.classList.toggle('mode-vertical', !isH);
+    switchAxisBtn.textContent = isH ? I18N[currentLang].stack_axis_h : I18N[currentLang].stack_axis_v;
+    if (nextCardBtn) nextCardBtn.style.display = isH ? 'inline-flex' : 'none';
+  });
+
+  // 04 VT events
+  document.querySelectorAll('.vt-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.vt-tab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      currentVtKey = tab.dataset.vt;
+      runVT(renderVT);
+    });
+  });
+
+  // 05 Decoder input
+  decoderInput.addEventListener('input', runDecode);
+
+  // Boot cleanly in pure Chinese
+  applyLanguage('zh', true);
+</script>
+</body>
+</html>

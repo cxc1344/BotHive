@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARDUST 99 — 街机 CRT 样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: arcade-crt — the page is a cabinet: a convex CRT with scanlines and a tiny REAL game on it (attract mode plays itself; any key / tap = insert coin). 4-colour arcade palette, pixel type, motion in hard frames (steps()). No glow-gradients, no rounded cards. */
+:root{--black:#07070b;--yellow:#ffd51f;--red:#ff3b30;--cyan:#2fe6ff;--white:#f4f1ea;--cab:#1a1a26;--pix:"Silkscreen","Space Mono",monospace;--mono:"Space Mono",monospace;--f:"Chakra Petch","Noto Sans SC",sans-serif}
+*{box-sizing:border-box;margin:0}
+html{background:var(--black);color:var(--white)}
+body{font:500 16px/1.6 var(--f);min-height:100svh;overflow-x:hidden;background:var(--black)}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+a{color:inherit;text-decoration:none}
+.px{font-family:var(--pix);text-transform:uppercase;letter-spacing:.08em}
+.marq{background:var(--yellow);color:var(--black);overflow:hidden;white-space:nowrap;font:400 14px var(--pix);letter-spacing:.14em;padding:8px 0}
+.marq div{display:inline-block;animation:mq 22s steps(60) infinite}@keyframes mq{to{translate:-50% 0}}
+.marq span{margin:0 26px}
+.cab{max-width:1200px;margin:0 auto;padding:clamp(18px,4vw,54px) clamp(12px,3vw,40px);display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(18px,3vw,48px);align-items:center}
+.bezel{background:var(--cab);padding:clamp(12px,2vw,26px);border-radius:22px;box-shadow:inset 0 0 0 3px #343450,inset 0 0 0 10px #101018,0 0 0 4px #000;position:relative}
+.bezel::after{content:"STARDUST 99";position:absolute;left:50%;bottom:6px;translate:-50% 0;font:400 11px var(--pix);letter-spacing:.3em;color:#5a5a7a}
+.crt{position:relative;border-radius:34px/28px;overflow:hidden;background:#000;box-shadow:inset 0 0 40px #000,0 0 0 4px #000}
+.crt canvas{display:block;width:100%;aspect-ratio:4/3;image-rendering:pixelated;background:#000}
+.crt::before{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:repeating-linear-gradient(0deg,rgb(0 0 0 / .32) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+.crt::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;box-shadow:inset 0 0 90px 22px rgb(0 0 0 / .75);border-radius:inherit}
+.coin{position:absolute;z-index:4;left:0;right:0;bottom:12%;text-align:center;font:400 clamp(14px,2.2vw,22px) var(--pix);letter-spacing:.2em;color:var(--yellow);animation:bl 1s steps(1) infinite;pointer-events:none}
+@keyframes bl{50%{opacity:0}}
+.crt.play .coin{display:none}
+.pads{display:none;gap:10px;margin-top:14px}
+.pad{flex:1;font:400 20px var(--pix);padding:18px 0;border:0;background:var(--red);color:var(--white);box-shadow:inset 0 -6px 0 rgb(0 0 0 / .3);touch-action:none;user-select:none}
+.pad.b{background:var(--cyan);color:var(--black)}
+.copy h1{font:400 clamp(38px,6.4vw,92px)/.95 var(--pix);letter-spacing:-.02em;text-transform:uppercase}
+.copy h1 b{color:var(--yellow);font-weight:400;display:block}
+.copy p{max-width:36ch;margin:20px 0 26px;color:#c9c6d6}
+.btn{display:inline-block;font:400 18px var(--pix);letter-spacing:.14em;padding:14px 26px;background:var(--yellow);color:var(--black);border:0;box-shadow:0 6px 0 #a88900;cursor:pointer;transition:translate .1s steps(2),box-shadow .1s steps(2)}
+.btn:hover{background:var(--white)}.btn:active{translate:0 5px;box-shadow:0 1px 0 #a88900}
+.hud{display:flex;gap:26px;margin-top:26px;font:400 13px var(--pix);letter-spacing:.14em;flex-wrap:wrap}.hud b{color:var(--cyan);font-weight:400;display:block;font-size:22px}
+.lb{max-width:1200px;margin:0 auto;padding:10px clamp(12px,3vw,40px) clamp(50px,8vw,110px)}
+.lb h2{font:400 clamp(22px,3vw,38px) var(--pix);color:var(--cyan);letter-spacing:.1em;margin-bottom:18px}
+.rows{display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,auto);grid-template-columns:repeat(2,1fr);gap:0 clamp(20px,4vw,60px)}
+.row{display:grid;grid-template-columns:44px 90px 1fr auto;gap:10px;padding:10px 0;border-bottom:2px dashed #2b2b40;font:400 16px var(--pix);letter-spacing:.1em}
+.row:nth-child(1){color:var(--yellow)}.row:nth-child(2){color:var(--white)}.row:nth-child(3){color:var(--red)}.row i{font-style:normal;color:#6e6e8c}
+footer{padding:26px clamp(12px,3vw,40px) 40px;font:400 11px var(--pix);letter-spacing:.2em;color:#6e6e8c;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:4px solid var(--cab);max-width:1200px;margin:0 auto}
+@media (max-width:860px){.cab{grid-template-columns:1fr}.pads{display:flex}.rows{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:1fr}.copy{order:-1}.copy h1{font-size:clamp(36px,12vw,60px)}.row{grid-template-columns:34px 70px 1fr auto}}
+@media (prefers-reduced-motion:reduce){.marq div,.coin{animation:none}}
+.bezel{padding-bottom:30px;box-shadow:inset 0 0 0 3px #494964,inset 0 0 0 10px #101018,0 12px 0 #080811,0 18px 66px #2fe6ff18}
+.bezel::after{color:#a9a9c6}.crt::after{background:linear-gradient(159deg,#b7f6ff1c,transparent 42%);box-shadow:inset 0 0 55px 13px #000b}
+.pad{color:#090910}.pad:active{translate:0 3px;box-shadow:inset 0 -2px 0 #0006}
+@media(max-width:600px){.cab{gap:22px}.copy h1{font-size:10vw}.pads{margin-top:24px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="marq" aria-hidden="true"><div><span>INSERT COIN</span><span>★ HI-SCORE 099,990</span><span>1 PLAYER</span><span>INSERT COIN</span><span>★ HI-SCORE 099,990</span><span>1 PLAYER</span><span>INSERT COIN</span><span>★ HI-SCORE 099,990</span><span>1 PLAYER</span><span>INSERT COIN</span><span>★ HI-SCORE 099,990</span><span>1 PLAYER</span></div></div>
+<main class="cab">
+  <div><div class="bezel"><div class="crt" id="crt"><canvas id="g" width="320" height="240" aria-label="可以游玩的迷你街机游戏"></canvas><div class="coin">PRESS ANY KEY · TAP TO PLAY</div></div></div>
+    <div class="pads"><button class="pad" id="L" type="button">◀</button><button class="pad b" id="F" type="button">FIRE</button><button class="pad" id="R" type="button">▶</button></div></div>
+  <div class="copy"><h1>STAR<b>DUST 99</b></h1><p>一台能放进浏览器的街机。左右键移动，空格开火。没人操作时，它会自己打给你看。</p><button class="btn" id="start" type="button">INSERT COIN ▶</button>
+    <div class="hud"><div>HI-SCORE<b id="hi">009990</b></div><div>LIVES<b id="lv">3</b></div><div>SCORE<b id="sc">000000</b></div></div></div>
+</main>
+<section class="lb"><h2>TOP PILOTS</h2><div class="rows" id="rows"></div></section>
+<footer><span>STARDUST 99 © 2027 · 1 COIN = 1 PLAY</span><span>← → MOVE · SPACE FIRE</span></footer>
+<script>
+(()=>{'use strict';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const cv=document.getElementById('g'),cx=cv.getContext('2d'),W=320,H=240,crt=document.getElementById('crt');
+cx.imageSmoothingEnabled=false;
+/* 8-bit sprites as strings → cached canvases */
+const SP={ship:['...##...','...##...','..####..','.######.','########','########','##.##.##','#......#'],a:['..#..#..','...##...','..####..','.##..##.','########','#.####.#','#.#..#.#','..#..#..'],b:['..####..','.######.','##.##.##','########','..#..#..','.#.##.#.','#.#..#.#','.#....#.'],c:['...##...','..####..','.######.','##.##.##','########','.#.##.#.','#......#','.#....#.']};
+function spr(rows,col){const c=document.createElement('canvas');c.width=8;c.height=8;const x=c.getContext('2d');x.fillStyle=col;rows.forEach((r,y)=>[...r].forEach((p,i)=>{if(p==='#')x.fillRect(i,y,1,1)}));return c}
+const IMG={ship:spr(SP.ship,'#2fe6ff'),a:spr(SP.a,'#ff3b30'),b:spr(SP.b,'#ffd51f'),c:spr(SP.c,'#f4f1ea')};
+const rd=(id,n,p)=>document.getElementById(id).textContent=String(n).padStart(p,'0');
+let hi=9990,st;const keys={};
+function reset(demo){st={demo,t:0,x:W/2-4,bul:[],ebul:[],inv:[],dir:1,spd:.25,score:0,lives:3,cool:0,over:false,flash:0};
+  for(let r=0;r<4;r++)for(let c=0;c<9;c++)st.inv.push({x:40+c*24,y:30+r*18,k:['a','b','b','c'][r],alive:true});rd('sc',0,6);document.getElementById('lv').textContent=3}
+reset(true);
+function step(){const s=st;s.t++;
+  let mv=0;if(s.demo){const alive=s.inv.filter(i=>i.alive);if(alive.length){const tgt=alive.reduce((a,b)=>Math.abs(b.x-s.x)<Math.abs(a.x-s.x)?b:a);mv=Math.sign(tgt.x-s.x+(Math.sin(s.t/30)*8))*1.4;if(Math.abs(tgt.x-s.x)<6&&s.cool<=0)fire()}}
+  else{mv=(keys.ArrowRight||keys.d?1.8:0)-(keys.ArrowLeft||keys.a?1.8:0);if(keys[' ']&&s.cool<=0)fire()}
+  s.x=Math.max(4,Math.min(W-12,s.x+mv));s.cool--;
+  s.bul.forEach(b=>b.y-=4);s.bul=s.bul.filter(b=>b.y>-4);s.ebul.forEach(b=>b.y+=1.6);
+  let edge=false;const al=s.inv.filter(i=>i.alive);al.forEach(i=>{i.x+=s.dir*s.spd;if(i.x<6||i.x>W-14)edge=true});
+  if(edge){s.dir*=-1;al.forEach(i=>i.y+=6)}
+  if(al.length&&s.t%50===0){const sh=al[Math.floor(Math.random()*al.length)];s.ebul.push({x:sh.x+4,y:sh.y+8})}
+  s.bul.forEach(b=>al.forEach(i=>{if(i.alive&&b.x>i.x-1&&b.x<i.x+9&&b.y>i.y&&b.y<i.y+8){i.alive=false;b.y=-9;s.score+=10;s.spd+=.012;if(!s.demo)rd('sc',s.score,6)}}));
+  s.ebul.forEach(b=>{if(b.y>H-22&&b.y<H-12&&b.x>s.x&&b.x<s.x+8){b.y=999;s.flash=12;if(!s.demo){s.lives--;document.getElementById('lv').textContent=Math.max(0,s.lives)}else if(Math.random()<.4)s.lives--}});
+  s.ebul=s.ebul.filter(b=>b.y<H);
+  if(!al.length)reset(s.demo);else if(al.some(i=>i.y>H-34)||s.lives<=0){if(!s.demo&&s.score>hi){hi=s.score;rd('hi',hi,6)}reset(true);crt.classList.remove('play')}}
+function fire(){st.bul.push({x:st.x+4,y:H-22});st.cool=14}
+function draw(){cx.fillStyle='#000';cx.fillRect(0,0,W,H);
+  for(let i=0;i<40;i++){cx.fillStyle=i%5?'#2a2a44':'#5a5a88';cx.fillRect((i*83+st.t*(i%3+1)*.2)%W|0,(i*47)%H,1,1)}
+  const fr=(st.t>>4)&1;st.inv.forEach(i=>{if(i.alive)cx.drawImage(IMG[i.k],i.x|0,(i.y|0)+(fr?1:0))});
+  if(!(st.flash>0&&st.t%4<2))cx.drawImage(IMG.ship,st.x|0,H-20);if(st.flash>0)st.flash--;
+  cx.fillStyle='#ffd51f';st.bul.forEach(b=>cx.fillRect(b.x|0,b.y|0,2,6));cx.fillStyle='#f4f1ea';st.ebul.forEach(b=>cx.fillRect(b.x|0,b.y|0,2,5));
+  cx.fillStyle='#2fe6ff';cx.fillRect(0,H-6,W,1)}
+let last=0,acc=0,vis=true;
+function loop(t){if(!vis)return;acc+=Math.min(50,t-last);last=t;while(acc>=16.7){if(!(RM&&st.demo))step();acc-=16.7}draw();requestAnimationFrame(loop)}
+new IntersectionObserver(e=>{vis=e[0].isIntersecting;if(vis){last=performance.now();requestAnimationFrame(loop)}}).observe(cv);
+function coin(){if(st.demo){reset(false);crt.classList.add('play');document.getElementById('start').textContent='PLAYING…'}}
+document.getElementById('start').onclick=coin;cv.addEventListener('pointerdown',coin);
+addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight',' '].includes(e.key)&&!/INPUT|BUTTON/.test(document.activeElement.tagName))e.preventDefault();keys[e.key]=true;if(e.key.length===1||e.key.startsWith('Arrow')){if(st.demo&&!e.metaKey&&!e.ctrlKey)coin()}});
+addEventListener('keyup',e=>keys[e.key]=false);
+[['L','ArrowLeft'],['R','ArrowRight'],['F',' ']].forEach(([id,k])=>{const b=document.getElementById(id);b.addEventListener('pointerdown',()=>{keys[k]=true;coin()});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+const names=['KAZ','MOO','NYX','ROB','LEE','JUN','ZED','AYA','BEN','TOM'];document.getElementById('rows').innerHTML=names.map((n,i)=>`<div class="row"><span>${i+1}.</span><span>${n}</span><i>WAVE ${12-i}</i><span>${String(99990-i*7310).padStart(6,'0')}</span></div>`).join('');
+})();
+</script>
+</body>
+</html>

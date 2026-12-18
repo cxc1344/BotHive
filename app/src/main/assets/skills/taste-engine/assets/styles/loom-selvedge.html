@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>经纬织场 · 布幅研究所</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+:root{color-scheme:light;--bone:#f5efe4;--ink:#241f25;--muted:#655a57;--dust:#cdbcb5;--oxide:#a5322f;--stage:#292330;--stage-ink:#fff3dd;--warp:#ac5140;--weft:#4e536c;--display:"Barlow Condensed","Noto Sans SC",system-ui,sans-serif;--work:"IBM Plex Mono","Noto Sans SC",monospace;--text:"Noto Sans SC",system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bone);color:var(--ink);font:400 15px/1.65 var(--text)}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:4px}
+:where(a,button):focus-visible{outline:2px solid var(--oxide);outline-offset:4px}
+main,.mast,.base{width:min(1520px,100% - clamp(32px,8vw,120px));margin-inline:auto}
+.mast{min-height:72px;border-bottom:1px solid var(--ink);display:flex;align-items:center;justify-content:space-between;gap:14px}
+.mark,.serial,.label{font:500 11px/1.35 var(--work);letter-spacing:.095em}
+.mark{display:flex;align-items:center;gap:12px;min-height:44px}
+.mark::before{content:"";width:23px;height:23px;border:1px solid var(--ink);background:repeating-linear-gradient(90deg,var(--ink) 0 1px,transparent 1px 5px),repeating-linear-gradient(0deg,transparent 0 3px,var(--ink) 3px 4px)}
+.mark span{font-weight:700;white-space:nowrap}
+.mast a{min-height:44px;display:inline-flex;align-items:center;font:500 11px var(--work);gap:9px;white-space:nowrap}
+.mast a::after{content:"↘";color:var(--oxide);font-size:18px}
+.workbench{display:grid;grid-template-columns:minmax(0,.79fr) minmax(0,1.43fr);grid-template-areas:"lead cloth" "text controls";column-gap:clamp(26px,4.4vw,72px);row-gap:34px;align-items:start;padding-top:36px}
+.lead{grid-area:lead;min-width:0;display:flex;flex-direction:column;min-height:100%;padding:7px 0 5px}
+.mini{display:flex;align-items:center;gap:11px;margin:0 0 25px;color:var(--oxide)}
+.mini::before{content:"";width:23px;height:1px;background:var(--oxide)}
+h1{margin:0 0 24px;font:700 clamp(74px,10.2vw,160px)/.76 var(--display);letter-spacing:-.034em;text-wrap:balance}
+h1 span{display:block}
+h1 span+span{margin-top:.072em;color:var(--oxide)}
+.intro{margin:0 0 18px;max-width:23em;font-size:clamp(15px,1.34vw,19px);color:var(--muted);line-height:1.77;text-wrap:pretty}
+.lead .serial{display:flex;align-items:center;gap:10px;margin:auto 0 0;padding-top:8px;color:var(--muted)}
+.lead .serial::before{content:"";width:10px;height:10px;border:1px solid var(--oxide);border-radius:50%;background:linear-gradient(45deg,transparent 46%,var(--oxide) 46% 54%,transparent 54%)}
+figure{grid-area:cloth;min-width:0;margin:0;background:var(--stage);color:var(--stage-ink);position:relative}
+.figure-index{min-height:38px;padding:9px 16px 8px;border-bottom:1px solid #e8cfff33;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.figure-index span:last-child{color:#e4cbc7}
+.cloth-bed{position:relative;width:100%;aspect-ratio:1.69;isolation:isolate;overflow:hidden;background:#272231}
+.cloth-bed canvas{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:-1}
+.guide{position:absolute;left:18px;top:16px;display:flex;align-items:center;gap:8px;font:500 11px var(--work);text-shadow:0 1px 2px #211826}
+.guide::before{content:"";width:13px;height:13px;display:block;border-top:1px solid #e8cfc5;border-left:1px solid #e8cfc5}
+figcaption[data-selvedge]{border-top:1px solid #e8cfff38;min-height:42px;padding:9px 16px;display:flex;gap:10px;align-items:center;font:500 11px/1.3 var(--work);letter-spacing:.035em}
+figcaption .measure{margin-left:auto;min-width:42px;text-align:right;white-space:nowrap}
+figcaption::before{content:"";width:33px;height:8px;margin-right:2px;background:repeating-linear-gradient(90deg,#f9d0ba 0 1px,transparent 1px 4px);opacity:.8}
+.description{grid-area:text;border-top:1px solid var(--dust);padding:16px 0 0}
+.description .label{color:var(--oxide);margin:0 0 9px}
+.description p:last-child{font-size:14px;max-width:26em;color:var(--muted);margin:0}
+.working-row{grid-area:controls;display:grid;grid-template-columns:minmax(0,1fr) 176px;gap:26px;border-top:1px solid var(--ink);padding-top:14px;min-width:0;align-items:start}
+.control-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:7px}
+.control-title h2{font:800 18px/1.4 var(--text);margin:0}
+.control-title .label{color:var(--muted)}
+.weave-key{margin:0;padding:0;list-style:none;border-top:1px solid var(--dust)}
+.weave-key button{background:none;color:var(--ink);border:0;border-bottom:1px solid var(--dust);margin:0;width:100%;display:grid;grid-template-columns:29px minmax(0,1fr) auto;gap:7px;align-items:center;min-height:47px;text-align:left;font:400 15px/1.3 var(--text);cursor:pointer;padding:7px 10px}
+.weave-key button .serial{color:var(--oxide)}
+.weave-key button .thread-count{font-family:var(--work);font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.weave-key button:hover{background:#eee0d3}
+.weave-key button[aria-pressed=true]{color:var(--bone);background:var(--oxide)}
+.weave-key button[aria-pressed=true] :is(.serial,.thread-count){color:var(--bone)}
+.draft-pane{margin:1px 0 0;min-width:0}
+.draft-pane .label{color:var(--oxide);display:block;margin-bottom:9px}
+[data-weave-draft]{display:block;width:min(100%,122px);height:auto;aspect-ratio:1;border:1px solid var(--dust);background:#f0e5db}
+.draft-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;color:var(--muted);font:400 11px/1.4 var(--work)}
+.draft-legend span{white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.draft-legend span::before{content:"";display:inline-block;width:8px;height:8px;background:var(--warp)}
+.draft-legend span:last-child::before{background:var(--weft)}
+.live-note{display:block;min-height:2.6em;color:var(--muted);font-size:13px;line-height:1.6;margin-top:12px}
+.base{display:flex;justify-content:space-between;gap:12px;margin-top:41px;border-top:1px solid var(--ink);padding:14px 0 23px;color:var(--muted)}
+@media(max-width:1000px){.working-row{grid-template-columns:minmax(0,1fr) 135px;gap:15px}h1{font-size:clamp(74px,10.9vw,126px)}}
+@media(max-width:800px){
+  .workbench{grid-template-columns:minmax(0,1fr);grid-template-areas:"lead" "cloth" "controls" "text";row-gap:20px;padding-top:22px}
+  .mast{min-height:59px}.lead{min-height:0;padding:0}.mini{margin-bottom:19px}.lead h1{margin-bottom:13px;font-size:clamp(70px,15.1vw,121px);line-height:.88}
+  h1 span{display:inline-block}h1 span+span{margin:0 0 0 .055em}
+  .intro{margin-bottom:0;max-width:30em;font-size:15px}.lead .serial{display:none}
+  .working-row{padding-top:10px;grid-template-columns:minmax(0,1fr) 124px;column-gap:16px}.base{margin-top:28px}
+  .description{padding-top:12px}
+}
+@media(max-width:420px){
+  .mast a .long,.figure-index .long{display:none}.mark{gap:8px}
+  .workbench{row-gap:15px}.mini{margin-bottom:12px}.lead h1{font-size:clamp(56px,17.8vw,72px)}
+  .figure-index,figcaption[data-selvedge]{padding-inline:10px}.figure-index{min-height:33px}.guide{top:12px;left:12px}
+  .working-row{grid-template-columns:minmax(0,1fr) 92px;gap:13px}.control-title .label{display:none}
+  .weave-key button{padding:7px 5px;grid-template-columns:22px minmax(0,1fr) auto;gap:5px}
+  .base{font-size:11px}.draft-legend{gap:5px 7px;font-size:11px}
+}
+@keyframes shuttle-reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="mark"><span>WEFT / 布幅研究所</span></div>
+  <a href="#weave-switch"><span class="long">组织档案&nbsp;/&nbsp;</span>布样索引</a>
+</header>
+<main>
+  <article class="workbench">
+    <header class="lead">
+      <p class="label mini">布档 03 / INTERLACE</p>
+      <h1><span>The</span> <span>Loom.</span></h1>
+      <p class="intro">用同一束缎红经纱和一梭靛蓝纬纱，只改它们交错的次序。</p>
+      <p class="serial">经纬织场 · 交织实验</p>
+    </header>
+    <figure>
+      <div class="figure-index label"><span>布样 / <span id="specimen-code">02</span></span><span>微距<span class="long">观察</span> / WOVEN STUDY</span></div>
+      <div class="cloth-bed">
+        <canvas data-weft-cloth role="img" aria-label="斜纹织物微距画面"></canvas>
+        <span class="guide" aria-hidden="true">布面正视</span>
+      </div>
+      <figcaption data-selvedge><span>色不变&nbsp; 只改织法</span><span class="measure" id="cloth-caption">02／斜纹</span></figcaption>
+      <noscript><p>启用脚本后可以比较三种织法的纱线交错。</p></noscript>
+    </figure>
+    <aside class="description">
+      <p class="label">看懂交叉点</p>
+      <p>红格是经纱盖住纬纱，蓝格则相反。有时一根线连续跨过好几格，布面就有了自己的方向。</p>
+    </aside>
+    <section class="working-row" id="weave-switch">
+      <div>
+        <div class="control-title"><h2>换一种织法</h2><span class="label">横向一梭</span></div>
+        <ul class="weave-key">
+          <li><button type="button" aria-pressed="false" data-weave="plain"><span class="serial">01</span><span>平纹</span><span class="thread-count">1 / 1</span></button></li>
+          <li><button type="button" aria-pressed="true" data-weave="twill"><span class="serial">02</span><span>斜纹</span><span class="thread-count">2 / 2</span></button></li>
+          <li><button type="button" aria-pressed="false" data-weave="satin"><span class="serial">03</span><span>缎纹</span><span class="thread-count">4 / 1</span></button></li>
+        </ul>
+        <output class="live-note" id="weave-note" aria-live="polite">两上两下，每一行错开一格，浮线沿对角线相接。</output>
+      </div>
+      <div class="draft-pane">
+        <span class="label">组织图</span>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" data-weave-draft role="img" aria-label="斜纹经纬组织图"></svg>
+        <div class="draft-legend"><span>经在上</span><span>纬在上</span></div>
+      </div>
+    </section>
+  </article>
+</main>
+<footer class="base label"><span>THREADS IN TENSION</span><span>织物模拟 · 非实测</span></footer>
+<script>
+(() => {
+  const by = (query) => document.querySelector(query);
+  const layer = by('[data-weft-cloth]'), bed = layer.parentElement;
+  const draft = by('[data-weave-draft]'), buttons = [...document.querySelectorAll('[data-weave]')];
+  const c = layer.getContext('2d');
+  if (!c) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const loom = {
+    plain: ['01','平纹', '一根经纱压一根纬纱，下一行交换，布面像细小的棋盘。',2],
+    twill: ['02','斜纹', '两上两下，每一行错开一格，浮线沿对角线相接。',4],
+    satin: ['03','缎纹', '一根经纱连跨四根纬纱，交叉点彼此错开，布面更显纵向。',5]
+  };
+  const frac = (v) => v - Math.floor(v);
+  const mod = (x,y) => ((x % y) + y) % y;
+  const clip = (n,lo,hi) => Math.max(lo,Math.min(hi,n));
+  const lerp = (a,b,t) => a+(b-a)*t;
+  const warp = [[177,60,51],[206,83,65],[131,45,43]], weft = [[56,61,87],[70,76,102],[83,79,110]];
+  function warpOver(col,row,mode) {
+    if(mode === 'plain') return mod(col+row,2)===0;
+    if(mode === 'twill') return mod(col-row,4)<2;
+    return mod(col+row*2,5)!==0;
+  }
+  function drawThreadCrossing(col,row,u,v,variation,mode) {
+    const topWarp = warpOver(col,row,mode);
+    const x = u-.5, y = v-.5;
+    const aw = Math.abs(x), av = Math.abs(y);
+    const wd = .46 + .022*Math.sin(col*1.177+row*.68), fd = .454 + .016*Math.sin(row*.977+col);
+    const hideWarp = av<fd ? .64 + .36*clip((av-.31)/.22,0,1) : 1;
+    const hideWeft = aw<wd ? .56 + .44*clip((aw-.27)/.21,0,1) : 1;
+    const inW = aw<wd, inF = av<fd;
+    if(!inW && !inF)return [32,18,27,1];
+    const useWarp = inW && (topWarp||!inF);
+    const across=useWarp?x:y, along=useWarp?v:u;
+    const lit = Math.pow(Math.max(0,1-(across+.105)**2/.31),1.66);
+    const shoulder = Math.pow(Math.max(0,1-(across-.036)**2/.041),3);
+    const spun = Math.sin((across*9.9+along*.43+variation*.19)*36.7)*.056 + Math.sin((across+along*.32)*47+col*.31)*.046;
+    const drag = useWarp ? (topWarp?1:hideWarp) : (topWarp?hideWeft:1);
+    const shade = (.47+.62*lit + .28*shoulder + spun + .11*Math.sin((along+.12)*Math.PI))*drag;
+    const yarn = useWarp ? warp : weft;
+    const stripe = useWarp ? (mod(col,7)<2?1:0) : (mod(row,6)===2?2:0);
+    return [yarn[stripe][0],yarn[stripe][1],yarn[stripe][2],shade];
+  }
+  const cache = new Map();let mode='twill', timer=null;
+  // Solve the weave once per cloth size and motif. Present cached results and animate only the overlay.
+  function buildCloth(mode,w,h) {
+    const screen = document.createElement('canvas');screen.width=w;screen.height=h;
+    const ctx=screen.getContext('2d'), img=ctx.createImageData(w,h), data=img.data;
+    const nx=34,ny=23,scale=Math.min(w/1.62,h)*.943;
+    const ang=-.129,co=Math.cos(ang),si=Math.sin(ang);
+    for(let py=0;py<h;py++) for(let px=0;px<w;px++){
+      let sx=(px-w*.508)/scale,sy=(py-h*.505)/scale;
+      const rx=co*sx+si*sy, ry=-si*sx+co*sy;
+      const cx=(rx+.685)/1.37, cy=(ry+.386)/.784;
+      const bend=Math.sin(cx*10+1.63), wave=Math.cos(cx*12.4+cy*4), r0=Math.sin(rx*8.3+ry*3.2)*.01;
+      const uRaw=(cx+.019*Math.sin(cy*3+rx*1.03)+ r0)*nx;
+      const vRaw=(cy+.034*bend+.016*wave)*ny;
+      const rr=frac(Math.sin((px+1.31)*83.32+(py+3.27)*99.43)*4375.72);
+      const left=.011*Math.sin(cy*8+1), right=.994+.012*Math.sin(cy*8.9+3), top=.02*Math.sin(cx*7+1), bottom=.974+.035*Math.sin(cx*5+1);
+      const margin=Math.max(left-cx,cx-right,top-cy,cy-bottom);
+      const shadow=Math.exp(-Math.pow(Math.max(0,margin+.011)*19,2))*(.31+.55*clip(cy,0,1));
+      const stage= Math.max(0,1-(sx+.31)**2*.75-(sy+.32)**2*1.42);
+      let R = 20 + stage*18-shadow*11 + rr*3, G=18+stage*12-shadow*8+rr*2, B=28+stage*19-shadow*11+rr*3;
+      if(margin<.005){
+        const j=Math.floor(uRaw),i=Math.floor(vRaw), warpU=frac(uRaw),weftV=frac(vRaw);
+        const e=drawThreadCrossing(j,i,warpU,weftV,rr,mode);
+        const fold = .82 + .20*bend + .13*wave + .23*Math.exp(-Math.pow((cx-.30+cy*.15)*3,2));
+        const edge = (1-.31*Math.exp(-Math.pow((right-cx)*15,2))) * (1-.12*Math.exp(-Math.pow((bottom-cy)*27,2)));
+        const pip = (rr-.5)*9, m=fold*edge*e[3];
+        R=e[0]*m+pip;G=e[1]*m+pip;B=e[2]*m+pip;
+        if(cx<left+.032||cx>right-.034){
+          const strip=clip(Math.sin((cx<.4?cx-left:right-cx)*181)*.5+.55,0,1);
+          R=lerp(R,189*m,strip*.62);G=lerp(G,111*m,strip*.75);B=lerp(B,79*m,strip*.74);
+        }
+      } else if(cy>bottom-.004&&cx>left-.003&&cx<right+.003&&cy-bottom<.079){
+        const fi=frac(uRaw-.065*Math.sin(cy*46+Math.floor(uRaw)*.55));
+        const length=.022+.048*frac(Math.sin(Math.floor(uRaw)*78.12)*34.3);
+        if(cy-bottom<length&&Math.abs(fi-.43)<(.33-2.8*(cy-bottom))){
+          const f=1-.39*(cy-bottom)/length, gleam=1-Math.abs(fi-.4)*1.36;
+          R=158*f*gleam+rr*6;G=73*f*gleam+rr*6;B=66*f*gleam+rr*6;
+        }
+      }
+      const v=(py*w+px)*4;data[v]=R;data[v+1]=G;data[v+2]=B;data[v+3]=255;
+    }
+    ctx.putImageData(img,0,0);
+    return screen;
+  }
+  function showCloth(next,previous){
+    const w=Math.ceil(bed.clientWidth),h=Math.ceil(bed.clientHeight);
+    if(!w||!h)return;
+    const dpr=Math.min(1.35,devicePixelRatio || 1);
+    const W=Math.round(w*dpr),H=Math.round(h*dpr);
+    function bitmap(id){
+      const key=[id,W,H].join('/');
+      if(!cache.has(key)){
+        if(cache.size>=6)cache.delete(cache.keys().next().value);
+        cache.set(key,buildCloth(id,W,H));
+      }
+      return cache.get(key);
+    }
+    layer.width=W;layer.height=H;
+    c.drawImage(bitmap(next),0,0);
+    timer?.cancel();
+    if(previous&&next!==previous&&!reduce.matches){
+      // Leave the old cloth on top, then let the new pick pass rightwards beneath it.
+      const shown = bitmap(previous);
+      const curtain = document.createElement('canvas');
+      curtain.width=W;curtain.height=H;curtain.setAttribute('aria-hidden','true');
+      curtain.getContext('2d').drawImage(shown,0,0);
+      curtain.className='shuttle-reveal';
+      bed.querySelector('.shuttle-reveal')?.remove();
+      bed.append(curtain);
+      timer = curtain.animate([{clipPath:'inset(0)'},{clipPath:'inset(0 0 0 100%)'}],{duration:410,easing:'cubic-bezier(.29,.67,.39,.99)'});
+      const clean = () => curtain.remove();
+      timer.onfinish=clean;timer.oncancel=clean;
+    }
+  }
+  function paintDraft(which) {
+    const tile=loom[which][3];draft.replaceChildren();
+    for(let row=0;row<tile;row++) for(let col=0;col<tile;col++){
+      const cell=document.createElementNS('http://www.w3.org/2000/svg','rect'), s=80/tile, pad=.85;
+      for(const [k,v] of Object.entries({x:col*s+pad,y:row*s+pad,width:s-2*pad,height:s-2*pad,fill:warpOver(col,row,which)?'var(--warp)':'var(--weft)'}))cell.setAttribute(k,v);
+      draft.append(cell);
+    }
+    draft.setAttribute('aria-label',loom[which][1]+'经纬组织图');
+  }
+  function select(which){
+    const old=mode;mode=which;
+    for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.weave===which));
+    const [id,name,note]=loom[which];
+    by('#specimen-code').textContent=id;by('#cloth-caption').textContent=id+'／'+name;by('#weave-note').textContent=note;
+    layer.setAttribute('aria-label',name+'织物微距画面');
+    paintDraft(which);showCloth(which,old);
+  }
+  for(const button of buttons)button.addEventListener('click',()=>select(button.dataset.weave));
+  const ro = new ResizeObserver(() => showCloth(mode));ro.observe(bed);
+  reduce.addEventListener('change',() => timer?.cancel());
+  select(mode);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+{
+  "composition_twists": [
+    "Break the hero's reading order: the headline is read bottom-to-top or along a curve, and the CTA sits where the eye ends, not where templates put it.",
+    "Replace the 'hero then three cards' rhythm with a single continuous object that the page scrolls THROUGH (a long strip, a tall tower, a spiral, a ledger).",
+    "Make one element absurdly large (≥ 60% of the viewport) and crop it with the viewport edge; everything else is tiny.",
+    "Use an asymmetric split with a 7:1 ratio and one off-grid element that deliberately breaks the grid.",
+    "Turn the navigation into content: it is a table of contents, a timeline, a legend or a set of coordinates that is part of the composition.",
+    "Put the primary action inside the set piece (the thing you click IS the artwork), not in a separate button row.",
+    "Invert the expected hierarchy: numbers/labels big, headline small and precise.",
+    "Stack layers with real depth: foreground type, mid-ground object, background field moving at three different speeds."
+  ],
+  "set_piece_swaps": [
+    "A procedural generative drawing made with canvas/SVG that responds to the pointer (not a stock illustration).",
+    "A single scroll-driven transformation of one object across the whole page (morph, unfold, assemble).",
+    "A data object rendered as a physical artefact (receipt, ticket, label, punch-card, ledger, specimen drawer).",
+    "A typographic machine: letters that sort, orbit, stack, or reveal as the cursor passes.",
+    "A tactile control (dial, slider, toggle bank, patch bay) that changes the page's content or theme in real time.",
+    "A timeline/map built from the page's own subject, interactive at least on hover/tap.",
+    "A material shader-free trick: masks, blend modes, SVG filters, conic gradients combined into an effect that has a name.",
+    "A sound-free 'audio-visual' piece: waveform / equaliser / oscilloscope made from CSS or canvas.",
+    "An opaque C²-continuous card-swap deck or velocity-tilted arc gallery with anti-flicker fast-scrub captions (zero opacity-fade cheating).",
+    "A material-matched tactile control (interruptible superposition spring switch, hold-to-charge confirm pill, or 42-tick damped dial) paired with opt-in zero-asset Web Audio foley.",
+    "A zero-WebGL Canvas 2D SDF optical glass lens with bilinear RGB chromatic dispersion and caustic glow strictly bounded to the focal control."
+  ],
+  "constraints": [
+    "Use no more than two font sizes above 20px.",
+    "Use exactly one accent colour and prove it by never using it twice in the same viewport.",
+    "No rectangles with rounded corners anywhere (use lines, circles, cut corners or nothing).",
+    "No horizontal centring of the headline; align to a visible axis instead.",
+    "Every section has a different layout skeleton from the previous one.",
+    "The first viewport contains no button; the action appears after the user does something.",
+    "All icons are drawn from the same single stroke width and are made specifically for this page (inline SVG).",
+    "Copy is written as a specific person with a specific voice — no marketing adjectives."
+  ],
+  "domains": [
+    "a tide-table printer",
+    "a night-bus network",
+    "a seed library",
+    "a beekeeping co-op",
+    "a repair café",
+    "a pigeon-racing club",
+    "an amateur observatory",
+    "a ceramics kiln schedule",
+    "a lighthouse keepers' archive",
+    "a street-food noodle stall",
+    "a vinyl cutting plant",
+    "a mountain hut booking system",
+    "a sleep clinic",
+    "a type foundry",
+    "a puppet theatre",
+    "a tool-lending library",
+    "a ferry timetable",
+    "a falconry school"
+  ],
+  "forbidden_moves": [
+    "Copying the specimen's section order or DOM",
+    "Reusing the specimen's class names, copy, numbers or domain",
+    "Only changing colours/fonts/text of a specimen",
+    "Hero → three equal feature cards → testimonial → CTA",
+    "A purple/blue gradient blob as 'the visual'",
+    "Stock emoji as icons"
+  ]
+}

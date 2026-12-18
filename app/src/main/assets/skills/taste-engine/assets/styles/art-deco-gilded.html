@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>金璧 · 1929 — 装饰艺术鎏金样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* STYLE: art-deco-gilded — 1929 Shanghai Bund jazz lounge. Lacquered emerald, gilt hairlines, strict bilateral SYMMETRY,
+   stepped (ziggurat) frames cut with clip-path, wide-tracked thin caps against a heavy didone. The set piece is a SUNBURST FAN of gilt rays
+   that unfolds from the bottom centre like a lacquer screen, and one beam of light that sweeps the gilt once. Nothing is rounded.
+   Not maison-noir: that is black satin, centred quiet luxury; this is GEOMETRY, colour and ornament. */
+:root{--lacquer:#0b3d2e;--lacquer2:#072a20;--gilt:#c9a24b;--gilt2:#e8cf8a;--ivory:#f3e9d2;--oxblood:#6e1f24;
+  --fd:"Playfair Display","Noto Serif SC",serif;--fc:"Jost","Noto Sans SC",sans-serif;--deco:cubic-bezier(.65,0,.15,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--lacquer2);color:var(--ivory)}
+body{font:300 16px/1.75 var(--fc);overflow-x:hidden}
+:focus-visible{outline:1px solid var(--gilt2);outline-offset:6px}
+a{color:inherit;text-decoration:none}
+h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}
+.caps{font:500 12px var(--fc);letter-spacing:.55em;text-transform:uppercase}
+/* bar: symmetric — monogram dead centre, two wings */
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:22px clamp(18px,4vw,60px);border-bottom:1px solid rgba(201,162,75,.45)}
+.bar nav{display:flex;gap:clamp(16px,3vw,44px)}.bar nav:last-child{justify-content:flex-end}
+.bar nav a{position:relative;padding:6px 0}.bar nav a::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--gilt);scale:0 1;transition:scale .7s var(--deco)}
+.bar nav a:hover::after{scale:1 1}
+.mono{width:54px;height:54px;display:grid;place-items:center;border:1px solid var(--gilt);rotate:45deg}
+.mono span{rotate:-45deg;font:900 22px var(--fd);color:var(--gilt2)}
+/* hero: stepped proscenium + fan */
+.stage{position:relative;min-height:max(94svh,660px);display:grid;place-items:end center;overflow:hidden;isolation:isolate;
+  background:radial-gradient(120% 80% at 50% 110%,#11553f 0,var(--lacquer) 46%,var(--lacquer2) 100%)}
+.fan{position:absolute;left:50%;bottom:-2px;width:min(1900px,170vw);aspect-ratio:2/1;translate:-50% 0;z-index:-1}
+.fan .ray{transform-origin:500px 500px;rotate:var(--r0);transition:rotate 2.2s var(--deco),opacity 1.4s var(--deco);opacity:0}
+.stage.open .fan .ray{rotate:var(--r);opacity:1}
+.sunburst-core{fill:var(--lacquer2);stroke:var(--gilt);stroke-width:1.2}
+.frame{position:relative;width:min(880px,90vw);padding:clamp(48px,7vw,96px) clamp(24px,5vw,80px) clamp(56px,7vw,100px);margin-bottom:6svh;text-align:center;
+  background:var(--lacquer2);clip-path:polygon(0 14%,6% 14%,6% 6%,14% 6%,14% 0,86% 0,86% 6%,94% 6%,94% 14%,100% 14%,100% 100%,0 100%)}
+.frame::before{content:"";position:absolute;inset:10px;border:1px solid var(--gilt);clip-path:inherit;pointer-events:none;
+  clip-path:polygon(0 14%,6% 14%,6% 6%,14% 6%,14% 0,86% 0,86% 6%,94% 6%,94% 14%,100% 14%,100% 100%,0 100%)}
+.frame .caps{color:var(--gilt)}
+.frame h1{font:900 clamp(64px,10vw,150px)/.92 var(--fd);letter-spacing:.02em;margin:22px 0 8px;color:var(--ivory);position:relative;overflow:hidden}
+.frame h1 em{font-style:italic;font-weight:400;color:var(--gilt2)}
+/* one beam of light that sweeps the title once (transform only) */
+.frame h1::after{content:"";position:absolute;inset:-20% auto -20% 0;width:22%;background:linear-gradient(100deg,transparent,rgba(243,233,210,.55),transparent);mix-blend-mode:overlay;translate:-120% 0;rotate:12deg}
+.stage.open .frame h1::after{translate:560% 0;transition:translate 2.4s 1.2s var(--deco)}
+.frame p.l{font:400 clamp(17px,1.6vw,21px)/1.6 var(--fd);font-style:italic;max-width:30em;margin:0 auto}
+.chev{display:flex;justify-content:center;gap:6px;margin-top:30px}.chev i{width:10px;height:10px;border-top:1px solid var(--gilt);border-left:1px solid var(--gilt);rotate:45deg}
+/* programme: a symmetric triptych, centre panel taller (ziggurat) */
+.bill{display:grid;grid-template-columns:1fr 1.25fr 1fr;align-items:end;gap:0;padding:clamp(70px,10vw,150px) clamp(18px,4vw,60px)}
+.act{padding:40px 30px;text-align:center;border:1px solid rgba(201,162,75,.5);border-right:0}
+.act:last-child{border-right:1px solid rgba(201,162,75,.5)}
+.act.mid{padding:70px 30px;background:var(--oxblood);border-color:var(--gilt)}
+.act .no{font:400 clamp(56px,6vw,96px)/1 var(--fd);color:var(--gilt);font-variant-numeric:lining-nums}
+.act h3{font:700 clamp(22px,2vw,30px)/1.25 var(--fd);margin:14px 0 8px}
+.act p{font-size:15px;color:rgba(243,233,210,.75)}
+.act time{display:block;margin-top:18px;color:var(--gilt2)}
+/* reservations: stepped button */
+.rsvp{text-align:center;padding:0 20px clamp(80px,10vw,150px)}
+.rsvp h2{font:400 clamp(40px,5.6vw,84px)/1.05 var(--fd);font-style:italic}
+.rsvp h2 b{font-style:normal;font-weight:900}
+.btn{display:inline-block;margin-top:36px;padding:18px 54px;background:var(--gilt);color:var(--lacquer2);font:500 13px var(--fc);letter-spacing:.55em;text-transform:uppercase;
+  clip-path:polygon(0 30%,8% 30%,8% 0,92% 0,92% 30%,100% 30%,100% 70%,92% 70%,92% 100%,8% 100%,8% 70%,0 70%);transition:background-color .5s var(--deco),scale .5s var(--deco)}
+.btn:hover{background:var(--gilt2);scale:1.03}
+footer{display:grid;grid-template-columns:1fr auto 1fr;gap:20px;align-items:center;padding:26px clamp(18px,4vw,60px);border-top:1px solid rgba(201,162,75,.45);color:var(--gilt)}
+footer span:last-child{text-align:right}
+footer .rule{width:120px;height:9px;background:linear-gradient(var(--gilt),var(--gilt)) 0 0/100% 1px no-repeat,linear-gradient(var(--gilt),var(--gilt)) 0 4px/100% 1px no-repeat,linear-gradient(var(--gilt),var(--gilt)) 0 8px/100% 1px no-repeat}
+.js .rv{opacity:0;translate:0 26px;transition:opacity 1s var(--deco),translate 1s var(--deco)}.js .rv.on{opacity:1;translate:0 0}
+@media (max-width:860px){
+  .bar{grid-template-columns:auto 1fr}.bar nav:first-child{display:none}.bar nav:last-child a:not(:last-child){display:none}
+  .stage{place-items:start center;padding-top:7svh}.fan{width:220vw}.frame{margin-bottom:0}
+  .bill{grid-template-columns:1fr;gap:14px}.act,.act:last-child{border:1px solid rgba(201,162,75,.5)}.act.mid{order:-1;padding:50px 24px}
+  footer{grid-template-columns:1fr;text-align:center}footer span:last-child{text-align:center}footer .rule{margin:0 auto}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.fan .ray{rotate:var(--r)!important;opacity:1!important}.rv{opacity:1!important;translate:0 0!important}.frame h1::after{display:none}}
+.snd{position:fixed;left:50%;translate:-50% 0;bottom:16px;z-index:40;display:flex;gap:1.2em;align-items:center;padding:.6em 1.6em;background:var(--lacquer2);color:var(--gilt2);border:1px solid var(--gilt);font:500 11px/1 var(--fc);letter-spacing:.4em;cursor:pointer;clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px)}.snd b{font-weight:500;color:var(--ivory)}.snd[aria-pressed=true]{background:var(--gilt);color:var(--lacquer2)}.snd[aria-pressed=true] b{color:var(--lacquer2)}.snd:focus-visible{outline:1px solid var(--gilt2);outline-offset:4px}
+.stage{place-items:center}.frame{width:min(800px,86vw);padding-block:clamp(40px,5.5vw,82px);margin:5svh 0 0}
+.frame h1{line-height:1.08;font-size:clamp(56px,min(9vw,13svh),130px);padding-bottom:.12em}.frame h1 em{letter-spacing:-.025em}
+.fan{width:min(1500px,140vw)}.frame .caps{letter-spacing:.32em;color:#ebd08a}
+@media(max-width:860px){.stage{place-items:start center;padding-top:9svh}.frame{margin:0}.frame h1{font-size:min(13.8vw,84px)}.fan{width:215vw}.frame .caps{letter-spacing:.16em}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<header class="bar"><nav class="caps"><a href="#bill">节目</a><a href="#bill">酒单</a></nav><a class="mono" href="#top" aria-label="金璧"><span>金</span></a><nav class="caps"><a href="#rsvp">订座</a><a href="#rsvp">包场</a></nav></header>
+
+<section class="stage" id="top">
+  <svg class="fan" viewBox="0 0 1000 500" aria-hidden="true" id="fan"></svg>
+  <div class="frame">
+    <p class="caps">外滩 二十号 · 九楼 · since 1929</p>
+    <h1>金璧<br><em>after dark</em></h1>
+    <p class="l">一支七人乐队，一盏水晶吊灯，一张从不提前打烊的吧台。</p>
+    <div class="chev" aria-hidden="true"><i></i><i></i><i></i></div>
+  </div>
+</section>
+
+<section class="bill" id="bill">
+  <article class="act rv"><div class="no">I</div><h3>黄昏场</h3><p>钢琴独奏，Gershwin 与黎锦晖</p><time class="caps">19:30</time></article>
+  <article class="act mid rv"><div class="no">II</div><h3>大乐队</h3><p>七人摇摆乐团，主唱戴白手套上台</p><time class="caps">21:00</time></article>
+  <article class="act rv"><div class="no">III</div><h3>午夜后</h3><p>灯暗一半，只留萨克斯与鸡尾酒</p><time class="caps">23:45</time></article>
+</section>
+
+<section class="rsvp rv" id="rsvp"><h2>周五晚，<b>只剩十二席</b></h2><a class="btn" href="#top">预留座位</a></section>
+<footer class="caps"><span>The Aurelian Room</span><i class="rule" aria-hidden="true"></i><span>着正装 · 21 岁以上</span></footer>
+
+<script>
+(()=>{
+const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// SET PIECE: the sunburst fan — 33 gilt rays + stepped halo rings, built once, unfolded with rotate (compositor only)
+const NS='http://www.w3.org/2000/svg',fan=document.getElementById('fan');const cx=500,cy=500,R=520,n=33;
+const g=document.createElementNS(NS,'g');fan.appendChild(g);
+for(let i=0;i<n;i++){const a=-90+(i-(n-1)/2)*(176/(n-1));const w=i%2?1.6:3.2;
+  const ray=document.createElementNS(NS,'path');const len=i%2?R*.82:R;
+  ray.setAttribute('d',`M${cx-w} ${cy} L${cx} ${cy-len} L${cx+w} ${cy} Z`);ray.setAttribute('fill',i%4===0?'#e8cf8a':'#c9a24b');ray.setAttribute('class','ray');
+  ray.style.setProperty('--r',(a+90)+'deg');ray.style.setProperty('--r0','0deg');ray.style.transitionDelay=(Math.abs(i-(n-1)/2)*45)+'ms';g.appendChild(ray);}
+[150,190,230].forEach((r,k)=>{const c=document.createElementNS(NS,'path');c.setAttribute('d',`M${cx-r} ${cy} A${r} ${r} 0 0 1 ${cx+r} ${cy}`);c.setAttribute('fill','none');c.setAttribute('stroke','#c9a24b');c.setAttribute('stroke-width',k===1?2.4:1);c.setAttribute('class','ray');c.style.setProperty('--r','0deg');c.style.setProperty('--r0','0deg');g.appendChild(c)});
+const core=document.createElementNS(NS,'path');core.setAttribute('d',`M${cx-130} ${cy} A130 130 0 0 1 ${cx+130} ${cy} Z`);core.setAttribute('class','sunburst-core');g.appendChild(core);
+const st=document.getElementById('top');
+if(rm)st.classList.add('open');else requestAnimationFrame(()=>requestAnimationFrame(()=>st.classList.add('open')));
+const rv=document.querySelectorAll('.rv');
+if(rm||!('IntersectionObserver' in window))rv.forEach(e=>e.classList.add('on'));else{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.25});rv.forEach((e,i)=>{e.style.transitionDelay=(i%3)*140+'ms';io.observe(e)})}
+})();
+</script>
+<button class="snd" id="snd" type="button" aria-pressed="false" aria-label="乐声（默认关闭）"><span>乐声</span><b>OFF</b></button>
+<script>
+(()=>{
+// zero-asset procedural foley (references/18 §6): muted by default, opt-in toggle, unlocked by that tap
+const A={c:null,o:null,nb:null};
+const ac=()=>{if(!A.c){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;A.c=new C();A.o=A.c.createGain();A.o.gain.value=.9;A.o.connect(A.c.destination);
+  const b=A.c.createBuffer(1,A.c.sampleRate*2,A.c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;A.nb=b}
+  if(A.c.state==='suspended')A.c.resume();return A.c};
+const tone=(t0,dur,type,f0,f1,peak,dest=A.o)=>{const c=A.c,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(Math.max(20,f0),t0);
+  if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t0+dur);g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(peak,t0+Math.min(.006,dur*.2));
+  g.gain.exponentialRampToValueAtTime(.0001,t0+dur);o.connect(g);g.connect(dest);o.start(t0);o.stop(t0+dur+.02)};
+const burst=(t0,dur,ft,f,q,peak,dest=A.o)=>{const c=A.c,s=c.createBufferSource(),bq=c.createBiquadFilter(),g=c.createGain();s.buffer=A.nb;bq.type=ft;bq.frequency.value=f;bq.Q.value=q;
+  g.gain.setValueAtTime(peak,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(bq);bq.connect(g);g.connect(dest);s.start(t0,Math.random());s.stop(t0+dur+.02)};
+const bed=(chain)=>{const c=A.c,s=c.createBufferSource();s.buffer=A.nb;s.loop=true;let n=s;for(const [t,f,q] of chain){const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q||.7;n.connect(b);n=b}
+  const g=c.createGain();g.gain.value=0;n.connect(g);g.connect(A.o);s.start();return g};
+const ramp=(g,v,s=.25)=>{if(!g)return;const t=A.c.currentTime;g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(v,t,s/3)};
+// FOLEY: the fan opens on a vibraphone E♭maj9 spread ray by ray (same 45 ms stagger as the gilt), each link a single struck bar
+const sb=document.getElementById('snd'),st=document.getElementById('top');let on=false;
+const N=t=>440*Math.pow(2,(t-69)/12),CH=[63,67,70,74,77,79,82,86,89];
+function vibe(at,midi,peak){const f=N(midi),c=A.c,g=c.createGain(),lfo=c.createOscillator(),lg=c.createGain();g.gain.value=1;lfo.frequency.value=5.6;lg.gain.value=.28;lfo.connect(lg);lg.connect(g.gain);g.connect(A.o);lfo.start(at);lfo.stop(at+2.4);
+  tone(at,2.2,'sine',f,f,peak,g);tone(at,.6,'sine',f*4,f*4,peak*.22,g);tone(at,.04,'triangle',f*10,f*8,peak*.08,g)}
+function open(){const t=A.c.currentTime+.06;st.classList.remove('open');void st.offsetWidth;requestAnimationFrame(()=>st.classList.add('open'));
+  for(let k=0;k<=16;k++){vibe(t+k*.045,CH[k%CH.length]+(k>=CH.length?12:0),.085*(1-k/24))}}
+sb.addEventListener('click',()=>{if(!ac())return;on=!on;sb.setAttribute('aria-pressed',on);sb.querySelector('b').textContent=on?'ON':'OFF';if(on)open()});
+const PENT=[63,65,67,70,72,75];document.querySelectorAll('header a,.btn').forEach((a,i)=>a.addEventListener('pointerenter',()=>{if(on)vibe(A.c.currentTime,PENT[i%PENT.length]+12,.06)}));
+document.addEventListener('visibilitychange',()=>{if(A.c&&on)document.hidden?A.c.suspend():A.c.resume()});
+})();
+</script>
+</body>
+</html>

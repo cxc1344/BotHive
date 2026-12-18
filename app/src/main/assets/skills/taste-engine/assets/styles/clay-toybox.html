@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>团团积木 TUAN-TUAN — 黏土玩具样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: clay-toybox — everything is soft squishy clay: huge radii, inner-light + inner-shadow "puffy" surfaces, pastel candy palette, springy overshoot motion, wobbly idle. */
+:root{--bg:#fff1e3;--ink:#4a2f4f;--pk:#ff9ec0;--bl:#8cc8ff;--yl:#ffd86b;--gr:#9be3b2;--pu:#c3a6ff;--r:44px;
+  --puff:inset 6px 6px 12px rgb(255 255 255 / .75),inset -8px -10px 18px rgb(74 47 79 / .16),0 18px 30px -10px rgb(74 47 79 / .28);
+  --f:"Baloo 2","Nunito","PingFang SC",system-ui,sans-serif;--spring:cubic-bezier(.34,1.8,.5,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--ink)}
+body{font:700 18px/1.5 var(--f);min-height:100svh;overflow-x:hidden;background:radial-gradient(60vw 50vh at 85% 0,#ffd9e8,transparent 70%),radial-gradient(50vw 50vh at 0 70%,#d7ecff,transparent 70%),var(--bg)}
+:focus-visible{outline:5px solid var(--pu);outline-offset:4px;border-radius:30px}
+a{color:inherit;text-decoration:none}
+nav{display:flex;justify-content:space-between;align-items:center;margin:18px auto 0;width:min(1180px,calc(100% - 28px));padding:10px 14px 10px 24px;background:#fff;border-radius:999px;box-shadow:var(--puff);position:sticky;top:14px;z-index:5}
+nav b{font:800 26px var(--f);color:var(--pk);-webkit-text-stroke:0;letter-spacing:.02em}
+nav ul{display:flex;gap:6px;list-style:none;padding:0}
+nav a{display:block;padding:10px 20px;border-radius:999px;font-weight:800;font-size:16px;transition:transform 380ms var(--spring),background-color 200ms}
+nav a:hover{background:var(--yl);transform:scale(1.1) rotate(-3deg)}
+.hero{width:min(1180px,calc(100% - 28px));margin:36px auto 0;display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:center}
+.hero h1{font:800 clamp(54px,8.4vw,128px)/.98 var(--f);letter-spacing:-.01em;text-wrap:balance}
+.hero h1 span{display:inline-block;padding:0 .14em;border-radius:.4em;box-shadow:var(--puff);margin:.04em 0;animation:bob 3.2s ease-in-out infinite}
+.hero h1 span:nth-child(1){background:var(--pk);color:#fff;rotate:-3deg}.hero h1 span:nth-child(2){background:var(--yl);rotate:2deg;animation-delay:-.8s}.hero h1 span:nth-child(3){background:var(--bl);color:#fff;rotate:-2deg;animation-delay:-1.6s}
+@keyframes bob{50%{translate:0 -8px}}
+.hero p{margin:24px 0 28px;max-width:30ch;font-size:clamp(18px,1.6vw,22px)}
+.btn{display:inline-flex;align-items:center;gap:10px;background:var(--pk);color:#fff;font:800 24px var(--f);padding:16px 36px;border-radius:999px;box-shadow:var(--puff);border:0;cursor:pointer;transition:transform 420ms var(--spring),box-shadow 200ms}
+.btn:hover{transform:scale(1.08) rotate(-2deg)}.btn:active{transform:scale(.94,.9);box-shadow:inset 6px 6px 12px rgb(255 255 255 / .6),inset -4px -6px 12px rgb(74 47 79 / .22),0 6px 10px -6px rgb(74 47 79 / .3)}
+.pile{position:relative;aspect-ratio:1;min-height:340px}
+.blob{position:absolute;box-shadow:var(--puff);animation:bob 4s ease-in-out infinite;transition:transform 500ms var(--spring)}
+.blob:hover{transform:scale(1.12) rotate(6deg)}
+.b1{width:56%;aspect-ratio:1;border-radius:50%;background:var(--pk);left:4%;bottom:6%}
+.b2{width:44%;aspect-ratio:1;border-radius:30%;background:var(--bl);right:2%;top:6%;rotate:12deg;animation-delay:-1s}
+.b3{width:34%;aspect-ratio:1;background:var(--yl);border-radius:50% 50% 12% 50%;right:12%;bottom:10%;animation-delay:-2s}
+.b4{width:22%;aspect-ratio:1;border-radius:50%;background:var(--gr);left:10%;top:6%;animation-delay:-.4s}
+.face{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;gap:14%;padding-top:4%}
+.face i{width:11%;aspect-ratio:.7;background:var(--ink);border-radius:50%;animation:blink 4.6s infinite}
+.face::after{content:"";position:absolute;left:50%;top:62%;width:22%;height:11%;translate:-50% 0;border-bottom:7px solid var(--ink);border-radius:0 0 100px 100px}
+@keyframes blink{0%,94%,100%{scale:1}97%{scale:1 .1}}
+.toys{width:min(1180px,calc(100% - 28px));margin:80px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:26px}
+.toy{background:#fff;border-radius:var(--r);padding:28px;box-shadow:var(--puff);display:flex;flex-direction:column;gap:10px;transition:transform 480ms var(--spring)}
+.toy:hover{transform:translateY(-10px) rotate(-1.5deg)}
+.toy .ic{width:96px;height:96px;border-radius:32px;box-shadow:var(--puff);display:grid;place-items:center;font:800 44px var(--f);color:#fff}
+.toy:nth-child(1) .ic{background:var(--pk)}.toy:nth-child(2) .ic{background:var(--bl);border-radius:50%}.toy:nth-child(3) .ic{background:var(--gr);border-radius:40% 60% 50% 50%}
+.toy h2{font:800 32px/1.1 var(--f);margin-top:8px}.toy p{color:#7a617d;font-size:17px}
+.toy .p{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font:800 28px var(--f)}
+.toy .p span{background:var(--yl);border-radius:999px;padding:4px 18px;box-shadow:var(--puff);font-size:15px}
+.strip{margin:90px 0 0;padding:20px 0;background:var(--pu);color:#fff;font:800 34px var(--f);white-space:nowrap;overflow:hidden;box-shadow:inset 0 10px 18px rgb(255 255 255 / .35),inset 0 -10px 18px rgb(74 47 79 / .2)}
+.strip div{display:inline-block;animation:run 22s linear infinite}@keyframes run{to{translate:-50% 0}}
+footer{padding:36px 20px 60px;text-align:center;font-size:16px;color:#7a617d}
+@media (max-width:860px){
+  nav ul li:not(:last-child){display:none}.hero{grid-template-columns:1fr;margin-top:24px}.pile{min-height:300px;max-width:420px;width:100%;margin:0 auto}.toys{grid-template-columns:1fr;margin-top:50px}.strip{font-size:26px;margin-top:60px}.btn{font-size:21px;padding:14px 30px}
+}
+@media (prefers-reduced-motion:reduce){.hero h1 span,.blob,.strip div,.face i{animation:none}*{transition:none!important}}
+.hero h1{line-height:1.11}.hero h1 span:nth-child(odd),.btn,nav a{color:var(--ink)}.btn{text-decoration:none}
+.face{background:radial-gradient(ellipse 10% 5% at 24% 61%,#ed568b90,transparent),radial-gradient(ellipse 10% 5% at 76% 61%,#ed568b90,transparent)}
+.face i{background:radial-gradient(circle at 34% 27%,white 0 10%,transparent 12%),var(--ink)}
+.blob{background-image:radial-gradient(ellipse at 28% 22%,#fff6,transparent 40%)}
+@media(max-width:600px){.hero h1 span{font-size:12vw}.pile{min-height:260px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<nav><b>团团积木</b><ul><li><a href="#t">玩具</a></li><li><a href="#t">故事</a></li><li><a href="#t">买买买</a></li></ul></nav>
+<header class="hero">
+  <div><h1><span>软软的</span><span>圆圆的</span><span>超好玩</span></h1><p>一颗球，两块砖，再添一座小山。今天想搭什么？</p><a class="btn" href="#t">去挑积木 ↘</a></div>
+  <div class="pile" aria-hidden="true"><div class="blob b1"><div class="face"><i></i><i></i></div></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div></div>
+</header>
+<main>
+  <section class="toys" id="t">
+    <article class="toy"><div class="ic">○</div><h2>圆圆球</h2><p>12 颗一盒，会弹会滚，抓握力度刚刚好。</p><div class="p">¥ 89<span>6 个月+</span></div></article>
+    <article class="toy"><div class="ic">□</div><h2>方方砖</h2><p>能叠高高，倒了也不疼。可以拼出一座小城堡。</p><div class="p">¥ 119<span>1 岁+</span></div></article>
+    <article class="toy"><div class="ic">△</div><h2>尖尖山</h2><p>软尖角，不扎手。搭配水浴洗澡时一起玩。</p><div class="p">¥ 69<span>1 岁+</span></div></article>
+  </section>
+</main>
+<div class="strip" aria-hidden="true"><div>✦ 食品级硅胶 ✦ 无 BPA ✦ 可水洗 ✦ 可啃咬 ✦ 食品级硅胶 ✦ 无 BPA ✦ 可水洗 ✦ 可啃咬 ✦ 食品级硅胶 ✦ 无 BPA ✦ 可水洗 ✦ 可啃咬 ✦ 食品级硅胶 ✦ 无 BPA ✦ 可水洗 ✦ 可啃咬</div></div>
+<footer>团团积木 © 2027 · 每买一盒，捐一盒给乡村幼儿园</footer>
+</body>
+</html>

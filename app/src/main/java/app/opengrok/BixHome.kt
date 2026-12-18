@@ -75,20 +75,22 @@ private fun BixDevice(store: Store, go: (Screen) -> Unit) {
         Text("Agent 在你授权后才能使用手机工具。Bot 在独立工作区运行，不会因为切换页面就获得设备权限。",
             style = HiveType.body, color = HiveColors.ink2)
         if (cli) {
-            BixBubble("原主智能体仍使用 CLI。想操作手机，先配好设备模型，再切换到 Key 模式。原会话不会被自动改写。")
-            HiveButton("打开原 CLI 对话", Modifier.fillMaxWidth(), kind = HiveButtonKind.Secondary) { go(Screen.AgentChat) }
-            HiveButton(if (needsApi) "配置设备模型" else "切换至设备模式", Modifier.fillMaxWidth()) {
-                if (needsApi) go(Screen.EditAgent) else switch = true
-            }
+            BixBubble("当前使用 " + CliParsers.engineLabel(device?.engine.orEmpty()) +
+                "，在手机上运行独立 Agent 会话，不会接管 Bot 的会话或手机权限。操作手机请使用已授权的 Key 模式。")
+            HiveButton("进入 Agent 对话", Modifier.fillMaxWidth()) { go(Screen.AgentChat) }
+            if (needsApi) HiveButton("配置手机工具的 Key 模型", Modifier.fillMaxWidth(), kind = HiveButtonKind.Secondary) { go(Screen.EditAgent) }
         } else {
             HiveButton(if (needsApi) "配置设备模型" else "进入 Agent 对话", Modifier.fillMaxWidth()) {
                 go(if (needsApi) Screen.EditAgent else Screen.AgentChat)
             }
         }
+        HiveButton("选择本机 CLI 引擎", Modifier.fillMaxWidth(), kind = HiveButtonKind.Secondary) { switch = true }
         HiveListRow("设备与权限", "按需开启，随时可以撤回", onClick = { go(Screen.AgentSettings) })
         if (device != null) HiveListRow("主智能体资料", device.name, onClick = { go(Screen.AgentProfile(AGENT_ID)) })
     }
-    if (switch) EngineSwitchDialog(store, AGENT_ID, go) { switch = false }
+    if (switch) DisclaimerGate(onDecline = { switch = false }) {
+        EngineSwitchDialog(store, AGENT_ID, go) { switch = false }
+    }
 }
 
 @Composable
@@ -109,6 +111,7 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
     val report = setup.report
     val pending = setup.login
     var code by remember(pending?.id) { mutableStateOf("") }
+    var useKey by rememberSaveable { mutableStateOf(false) }
     val list = rememberScrollState()
     val engine = CliParsers.engineLabel(setup.engine)
     OnResume { setup.onReturn() }
@@ -116,22 +119,22 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
         if (!pending?.url.isNullOrEmpty() && !setup.opened) setup.open()
     }
     LaunchedEffect(stage) { list.scrollTo(0) }
-    BackHandler(enabled = stage == BixStage.Method) { setup.back() }
+    BackHandler(enabled = useKey || stage == BixStage.Method) { if (useKey) useKey = false else setup.back() }
     Column(Modifier.fillMaxSize()) {
         BixHeader(store, null, go)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(list).padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BixBubble(BixIdentity.WELCOME)
-            when (stage) {
+            if (useKey) BixKeyForm(store, setup) { useKey = false }
+            else when (stage) {
                 BixStage.Hello -> {
                     val local = BixRuntime.deviceArch != null
-                    BixBubble(if (local) "我的工作区就装在这个应用里。先在手机上解包，再选你想用的账号。"
-                        else "这台设备没有内置工作区，需要先联网准备。")
-                    BixBubble("Ubuntu  ·  Node.js  ·  npm\nCodex  ·  Claude Code  ·  Antigravity")
-                    Text(if (local) "第一步无需网络，建议预留 1 GB 空间。三个 AI 工具会在下一步单独征求同意后下载。"
-                        else "仅支持的旧版 ARM 设备可在线安装。建议连接 Wi-Fi，已配置的账号会保留。",
+                    BixBubble("一个模型就够了。用已经登录的工具，或连接一个支持的 API。其他工具随时再装。")
+                    Text(if (local) "CLI 的 Ubuntu 与 Node.js 随包提供。使用 API Key 不需要解包或安装工具。"
+                        else "这台设备的 CLI 工作区可能需要联网准备。使用 API Key 不需要下载。",
                         style = HiveType.caption, modifier = Modifier.padding(horizontal = 6.dp))
                     HiveButton("一键准备工作区", icon = Ic.Bolt) { start() }
+                    TextButton(onClick = { useKey = true }) { Text("使用 API Key", color = HiveColors.accentInk) }
                     TextButton(onClick = { UiState.selectAgent(true) }) { Text("我想让 Agent 操作手机", color = HiveColors.ink2) }
                 }
                 BixStage.Preparing, BixStage.Cancelling -> {
@@ -145,41 +148,44 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
                         HiveButton("暂停准备", kind = HiveButtonKind.Secondary) { setup.cancel() }
                     }
                 }
-                BixStage.Workspace -> {
-                    val present = report?.tools?.all { it.present } == true
-                    BixBubble("本机工作区已就绪，桥也接通了。")
-                    if (report != null) BixChecks(report, inventory = true)
-                    Text(if (present) "已找到工具文件。下一步会实际运行它们，核对版本和登录状态。"
-                        else "还缺的工具将从发布方下载，可能需要数百 MB。建议连接 Wi-Fi，已可用的工具会保留。",
-                        style = HiveType.caption, modifier = Modifier.padding(horizontal = 6.dp))
-                    HiveButton(if (present) "核对三个工具" else "联网准备三个工具", icon = Ic.Bolt) { setup.prepare() }
-                    TextButton(onClick = { go(Screen.CliHub) }) { Text("打开 CLI 舱", color = HiveColors.ink2) }
-                }
-                BixStage.Choose -> {
-                    BixBubble("都准备好了。你想用哪个账号开始？其他的可以以后再配。")
-                    if (report?.ready == true) {
-                        Text("Ubuntu   /   Node.js " + report.node, style = HiveType.caption)
-                        for (tool in report.tools) {
-                            val label = CliParsers.engineLabel(tool.id)
-                            val provider = when (tool.id) {
-                                "codex" -> "ChatGPT"
-                                "claude" -> "Claude 或 Console"
-                                else -> "Google"
-                            }
-                            BixProvider(label, if (tool.signedIn) "已核实登录 · 继续使用" else provider, tool.id) { setup.choose(tool.id) }
+                BixStage.Workspace, BixStage.Choose -> {
+                    BixBubble("只选一个就能开始。已经登录的工具不用重装。")
+                    if (report != null) Text("Ubuntu   /   Node.js " + report.node, style = HiveType.caption)
+                    for (id in EngineSwitch.CLI_ENGINES) {
+                        val tool = report?.tool(id)
+                        val label = CliParsers.engineLabel(id)
+                        val detail = when {
+                            tool?.signedIn == true && tool.runnable -> "已核实登录 · 继续使用"
+                            tool?.present == true -> "已安装 · 核对登录"
+                            else -> "未安装 · 可稍后再装"
                         }
+                        BixProvider(label, detail, id) { setup.choose(id) }
                     }
+                    BixProvider("API Key", "使用已有服务商或填写接口 · 不安装工具", "api") { useKey = true }
+                    TextButton(onClick = { go(Screen.CliHub) }) { Text("打开 CLI 舱", color = HiveColors.ink2) }
                 }
                 BixStage.Method -> {
                     BixBubble(engine, own = true)
-                    val current = report?.authorized(setup.engine) == true
-                    BixBubble(if (current) "检测到了已登录的账号。要直接使用它吗？" else "选择登录方式。请在官方页面完成授权，再回到这里。")
-                    if (current) HiveButton("使用已登录账号") { setup.signIn("current") }
-                    for ((id, name) in BixAuth.methods(setup.engine)) {
-                        HiveButton(name + " 登录", kind = if (!current && id == BixAuth.methods(setup.engine).first().first)
-                            HiveButtonKind.Primary else HiveButtonKind.Secondary) { setup.signIn(id) }
+                    val id = setup.engine
+                    val current = report?.authorized(id) == true
+                    val usable = report?.usable(id) == true
+                    val present = report?.tool(id)?.present == true
+                    if (!usable) {
+                        BixBubble(if (present) "$engine 已存在，但没通过本机版本检查。可以只修复这一项。"
+                            else "$engine 还没装。确认后只下载这个工具，其他两个先不动。")
+                        HiveButton(if (present) "修复 $engine" else "安装 $engine") {
+                            setup.prepare(install = true, repair = present)
+                        }
+                    } else {
+                        BixBubble(if (current) "这个账号已经登录，可以直接开始聊天。" else "只需登录这一项。也可以换用已有配置。")
+                        if (current) HiveButton("使用已登录账号") { setup.signIn("current") }
+                        for ((method, name) in BixAuth.methods(id)) {
+                            HiveButton(name + " 登录", kind = if (!current && method == BixAuth.methods(id).first().first)
+                                HiveButtonKind.Primary else HiveButtonKind.Secondary) { setup.signIn(method) }
+                        }
                     }
                     TextButton(onClick = { setup.back() }) { Text("换一个工具", color = HiveColors.ink2) }
+                    TextButton(onClick = { useKey = true }) { Text("使用 API Key", color = HiveColors.accentInk) }
                 }
                 BixStage.Opening, BixStage.Waiting, BixStage.Verifying -> {
                     BixBubble(engine, own = true)
@@ -203,8 +209,11 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
                 BixStage.Error -> {
                     BixBubble(setup.notice.ifBlank { "还没准备好，再试一次？" })
                     if (report != null) BixChecks(report)
-                    val repair = report?.tools?.any { it.present && !it.runnable } == true
-                    HiveButton(if (repair) "修复不可用的工具" else "重新检查") { setup.retry(repair) }
+                    val t = report?.tool(setup.engine)
+                    val repair = t?.present == true && !t.runnable
+                    HiveButton(if (repair) "重试当前工具" else "重新检查") { setup.retry(repair) }
+                    TextButton(onClick = { setup.back() }) { Text("换一个工具", color = HiveColors.ink2) }
+                    TextButton(onClick = { useKey = true }) { Text("使用 API Key", color = HiveColors.accentInk) }
                     HiveButton("打开 CLI 舱", kind = HiveButtonKind.Secondary) { go(Screen.CliHub) }
                     TextButton(onClick = { setup.cancel() }) { Text("返回", color = HiveColors.ink2) }
                 }
@@ -218,6 +227,39 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
             }
         }
     }
+}
+
+@Composable
+private fun BixKeyForm(store: Store, setup: BixSetup, back: () -> Unit) {
+    var provider by remember { mutableStateOf("") }
+    var endpoint by remember { mutableStateOf("https://api.openai.com/v1") }
+    var secret by remember { mutableStateOf("") } // never save in Compose state bundles
+    var model by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    BixBubble("一个支持 Chat Completions 的 API 配置就可以。只在本机保存，本次不会发送试用请求。")
+    if (store.providers.isNotEmpty()) {
+        Text("使用已有服务商", style = HiveType.caption)
+        for (item in store.providers) {
+            BixProvider(item.name, if (provider == item.id) "已选" else "使用此配置", "api") {
+                provider = item.id
+                secret = ""
+                error = ""
+            }
+        }
+        TextButton(onClick = { provider = ""; error = "" }) { Text("手动填写") }
+    }
+    if (provider.isEmpty()) {
+        Field("OpenAI 兼容接口地址", endpoint, { endpoint = it.take(2048) })
+        Field("API Key", secret, { secret = it.take(8192) },
+            visual = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    }
+    Field("服务商的模型名", model, { model = it.take(180) })
+    if (error.isNotBlank()) Text(error, color = HiveColors.danger, style = HiveType.caption)
+    HiveButton("使用 API 开始聊天") {
+        error = setup.startKey(provider, endpoint, secret, model).orEmpty()
+        if (error.isEmpty()) secret = ""
+    }
+    TextButton(onClick = { secret = ""; back() }) { Text("返回") }
 }
 
 @Composable

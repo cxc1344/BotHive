@@ -3,13 +3,17 @@ package app.opengrok
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * v0.9.2: agents whose engine is a CLI. Each such Bot has exactly one conversation: a session in the
@@ -17,6 +21,7 @@ import kotlinx.coroutines.sync.withLock
  * send it (bot_send, marked with the sender) and its group-chat turns all land in that session.
  */
 object CliAgents {
+    const val DEVICE_WORKSPACE = "/bots/agent"
     /** botId → what it is doing right now ("正在 npm test", "思考中"); empty when idle. */
     val working = mutableStateMapOf<String, String>()
 
@@ -27,53 +32,118 @@ object CliAgents {
     fun usesHive(bot: Bot): Boolean = bot.id == AGENT_ID && bot.isCli
 
     /** Folder of the agent in the hub: its Bot workspace, bound at /bots/<id>. */
-    fun cwdFor(bot: Bot): String = "/bots/" + bot.id.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }.orEmpty().ifBlank { "shared" }
+    fun cwdFor(bot: Bot): String = if (bot.id == AGENT_ID) DEVICE_WORKSPACE else "/bots/" + bot.id.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }.orEmpty().ifBlank { "shared" }
 
     fun computerJson(bot: Bot): JSONObject =
-        if (bot.computer == "cloud" && bot.cloudMachineId.isNotBlank()) JSONObject().put("kind", "cloud").put("machineId", bot.cloudMachineId).put("workdir", "/data/home/" + bot.id)
+        if (bot.id != AGENT_ID && bot.computer == "cloud" && bot.cloudMachineId.isNotBlank()) JSONObject().put("kind", "cloud").put("machineId", bot.cloudMachineId).put("workdir", "/data/home/" + bot.id)
         else JSONObject().put("kind", "local")
 
     private val opening = ConcurrentHashMap<String, Mutex>()
+    private val creating = ConcurrentHashMap<CliChatOwner, String>()
     fun openingSession(id: String): Boolean = opening[id]?.isLocked == true
 
-    /** Concurrent chat entry / delegation must not fork a child's first conversation into two. */
-    suspend fun ensureSession(store: Store, botId: String): String =
-        opening.computeIfAbsent(botId) { Mutex() }.withLock { openSession(store, botId) }
+    /** Concurrent chat entry or delegation must not fork a child's first conversation into two. */
+    suspend fun ensureSession(store: Store, botId: String, expectedEngine: String? = null): String =
+        opening.computeIfAbsent(botId) { Mutex() }.withLock { openSession(store, botId, expectedEngine) }
 
-    private suspend fun openSession(store: Store, botId: String): String {
+    private suspend fun openSession(store: Store, botId: String, expectedEngine: String?): String {
         val ctx = store.appContext()
-        val bot = store.anyBot(botId) ?: throw IOException("没有这个 Agent")
-        if (!bot.isCli) throw IOException("${bot.name} 不是 CLI Agent")
-        if (bot.id in store.changingBots) throw IOException("助手正在切换状态")
-        if (bot.cliSessionId.isNotBlank()) {
+        val bot = withContext(Dispatchers.Main) {
+            val current = store.anyBot(botId) ?: throw IOException("没有这个 Agent")
+            if (!current.isCli || expectedEngine != null && current.engine != expectedEngine || botId in store.changingBots)
+                throw IOException("助手正在切换状态")
+            current
+        }
+        val owner = CliChatOwner(bot.id, bot.engine)
+        if (bot.cliSessionId.matches(Regex("s_[0-9a-f]{12}"))) {
             val meta = try {
-                CliHub.aget(ctx, "/v1/sessions/${bot.cliSessionId}/events?after=999999999").getJSONObject("meta")
-            } catch (_: java.io.FileNotFoundException) { null }
-            // Legacy duplicates can have the same id. A network error is not proof a session vanished.
-            if (meta != null && meta.optString("botId") == bot.id && meta.optString("engine") == bot.engine &&
-                meta.optString("state") != "closed") return bot.cliSessionId
+                CliHub.aget(ctx, "/v1/sessions/${bot.cliSessionId}/events?after=999999999", 8).optJSONObject("meta")
+                    ?: throw IOException("没有读到会话状态")
+            } catch (_: FileNotFoundException) { null }
+            // A timeout/cancellation is never proof that a session vanished.
+            if (meta != null && owner.owns(meta, bot.cliSessionId) &&
+                (bot.id != AGENT_ID || meta.optString("cwd") == cwdFor(bot) &&
+                    meta.optJSONObject("computer")?.optString("kind") == "local")) return bot.cliSessionId
         }
-        val r = CliHub.apost(ctx, "/v1/sessions", JSONObject()
-            .put("engine", bot.engine).put("model", bot.cliModel).put("effort", bot.cliEffort).put("mode", bot.cliMode)
-            .put("cwd", cwdFor(bot)).put("title", bot.name).put("botId", bot.id).put("bixRoot", bot.bixRoot).put("agentName", bot.name)
-            .put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)).put("handoff", bot.handoff))
-        val sid = r.getString("id")
-        // The handoff now belongs to the new session (sent ahead of its first prompt); clear it here.
-        withContext(Dispatchers.Main) {
-            val current = store.anyBot(bot.id) ?: throw IOException("助手已释放")
-            if (current.engine != bot.engine || !store.saveAnyBot(current.copy(cliSessionId = sid, handoff = "")))
-                throw IOException("会话未保存，请重试")
+        val requested = creating.computeIfAbsent(owner) { "s_" + UUID.randomUUID().toString().replace("-", "").take(12) }
+        // If the screen is popped after the request leaves, finish saving the session binding.
+        // Retry a lost ACK with the same id, not a newly generated session.
+        return withContext(NonCancellable) {
+            val r = try {
+                CliHub.apost(ctx, "/v1/sessions", JSONObject()
+                    .put("sessionId", requested)
+                    .put("engine", bot.engine).put("model", bot.cliModel).put("effort", bot.cliEffort).put("mode", bot.cliMode)
+                    .put("cwd", cwdFor(bot)).put("title", bot.name).put("botId", bot.id).put("bixRoot", bot.bixRoot).put("agentName", bot.name)
+                    .put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)).put("handoff", bot.handoff), 12)
+            } catch (e: CliBridgeRejected) {
+                if (e.status == 409) creating.remove(owner, requested)
+                throw e
+            }
+            if (!owner.owns(r, requested)) throw IOException("会话绑定不匹配")
+            withContext(Dispatchers.Main) {
+                val current = store.anyBot(bot.id) ?: throw IOException("助手已释放")
+                if (current.engine != bot.engine || botId in store.changingBots || current.cliSessionId != bot.cliSessionId ||
+                    !store.saveAnyBot(current.copy(cliSessionId = requested, handoff = "")))
+                    throw IOException("会话未保存，请重试")
+            }
+            creating.remove(owner, requested)
+            requested
         }
-        return sid
     }
+
+    // This short-lived outbox belongs to the app, not to a Composable that is discarded on Back.
+    internal val chatSubmissions = mutableStateMapOf<CliChatOwner, CliChatSubmission>()
+
+    internal fun submitChat(store: Store, bot: Bot, lease: CliChatLease, text: String, onboarding: Boolean,
+        selection: BixCliSelection? = null, draftText: String = text, profileIntent: Boolean = false,
+        handoff: BixHandoffIntent.Request? = null): Boolean {
+        val key = lease.owner
+        fun owned() = store.anyBot(bot.id)?.let {
+            it.id == key.botId && it.engine == key.engine && it.cliSessionId == lease.id && it.id !in store.changingBots
+        } == true
+        if (!owned() || key in chatSubmissions || text.isBlank() ||
+            profileIntent && (bot.id == AGENT_ID || BixProfileIntent.parse(text) == null) ||
+            handoff != null && (profileIntent || !bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
+                !store.appVisible || store.visibleBot.value != bot.id || store.bixHandoff.request(bot,text) != handoff)) return false
+        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff)
+        chatSubmissions[key] = CliChatSubmission(m)
+        store.touchBot(bot.id)
+        store.scope.launch {
+            if (onboarding && bot.id == AGENT_ID && owned()) {
+                val current = store.anyBot(bot.id)
+                if (current != null && current.prompt.isBlank()) {
+                    val configured = current.copy(prompt = "用户希望我帮忙：$text")
+                    if (store.saveAnyBot(configured)) syncSettings(store, configured)
+                }
+            }
+            val ctx = store.appContext()
+            val warning = deliverCliChat(m, ::owned,
+                submit = { CliHub.apost(ctx, "/v1/sessions/${it.lease.id}/send", it.json(), 10) },
+                received = {
+                    CliHub.aget(ctx, "/v1/sessions/${it.lease.id}/turn?clientMsgId=${it.id}", 5).optBoolean("received")
+                })
+            if (warning == null) chatSubmissions.remove(key)
+            else chatSubmissions[key] = CliChatSubmission(m, warning)
+        }
+        return true
+    }
+
+    internal fun takeUnconfirmedChat(key: CliChatOwner): String? =
+        chatSubmissions[key]?.takeIf { it.warning.isNotBlank() }?.let {
+            chatSubmissions.remove(key)
+            it.envelope.draftText
+        }
 
     /** Pushes the agent's profile (engine settings, instructions, computer) to its session. */
     suspend fun syncSettings(store: Store, bot: Bot) {
         if (!bot.isCli || bot.cliSessionId.isBlank()) return
         runCatching {
             CliHub.apost(store.appContext(), "/v1/sessions/${bot.cliSessionId}/settings", JSONObject()
-                .put("model", bot.cliModel).put("effort", bot.cliEffort).put("mode", bot.cliMode).put("title", bot.name)
-                .put("agentName", bot.name).put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)))
+                .put("mode", bot.cliMode).put("title", bot.name)
+                .put("agentName", bot.name).put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)).apply {
+                    // Bix model/effort belong to each submitted turn, not a mutable live session.
+                    if (bot.id == AGENT_ID) put("model", bot.cliModel).put("effort", bot.cliEffort)
+                })
         }
     }
 

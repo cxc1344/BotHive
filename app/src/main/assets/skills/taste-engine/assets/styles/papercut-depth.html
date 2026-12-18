@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>纸上旅行社 PAPER ROUTES — 剪纸层叠样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* STYLE: papercut-depth — everything is a sheet of coloured paper with a scissor-cut edge, lying on the sheet below. Depth comes ONLY from honest paper shadows (hard contact line + soft fall-off) and parallax between layers. Flat stepped colours — never a gradient fill. */
+:root{--paper-1:#f6e6c8;--paper-2:#f2b266;--paper-3:#ea7a54;--paper-4:#c4484d;--paper-5:#7a3350;--paper-6:#2f2540;--ink:#2f2540;
+  --f:"Fraunces","Noto Serif SC","Songti SC",serif;--fs:"Jost","Noto Sans SC",system-ui,sans-serif;--sh:drop-shadow(0 4px 0 rgb(47 37 64 / .3)) drop-shadow(0 14px 16px rgb(47 37 64 / .28))}
+*{box-sizing:border-box;margin:0}
+html{background:var(--paper-6);color:var(--ink)}
+body{font:400 17px/1.75 var(--fs);min-height:100svh;overflow-x:hidden}
+:focus-visible{outline:3px dashed var(--paper-1);outline-offset:4px}
+a{color:inherit;text-decoration:none}
+.bar{position:fixed;left:0;right:0;top:0;z-index:20;background:var(--paper-6);box-shadow:0 4px 0 rgb(0 0 0 / .22);display:flex;justify-content:space-between;align-items:center;padding:16px clamp(18px,4vw,56px);color:var(--paper-1);mix-blend-mode:normal}
+.bar b{font:600 22px var(--f);letter-spacing:.02em}
+.bar nav{display:flex;gap:24px;font:500 14px var(--fs);letter-spacing:.14em;text-transform:uppercase}
+.bar a{padding:4px 0;border-bottom:2px solid transparent;transition:border-color .3s}.bar a:hover{border-color:var(--paper-1)}
+/* hero diorama */
+.dio{position:relative;height:max(100svh,640px);overflow:hidden;background:var(--paper-1);isolation:isolate}
+.layer{position:absolute;inset:-4% -3% 0 -3%;width:106%;height:104%;filter:var(--sh);will-change:transform;transition:transform .25s ease-out}
+.layer svg{width:100%;height:100%;display:block}
+.moon{position:absolute;left:50%;top:15%;width:clamp(120px,18vw,260px);aspect-ratio:1;translate:-50% 0;z-index:0}
+.dio h1{position:absolute;z-index:3;left:50%;top:clamp(80px,17vh,170px);translate:-50% 0;text-align:center;font:600 clamp(48px,9.6vw,150px)/.95 var(--f);letter-spacing:-.025em;color:var(--paper-6);width:100%;padding:0 20px;filter:drop-shadow(0 3px 0 rgb(246 230 200 / .9))}
+.dio h1 em{font-style:italic;font-weight:400;color:var(--paper-4)}
+.dio .sub{position:absolute;z-index:3;left:50%;top:calc(clamp(80px,17vh,170px) + clamp(110px,18vw,260px));translate:-50% 0;font:500 clamp(14px,1.3vw,18px) var(--fs);letter-spacing:.3em;text-transform:uppercase;color:var(--paper-6);text-align:center;width:90%}
+.train{position:absolute;bottom:23%;left:0;z-index:2;width:clamp(260px,32vw,460px);filter:var(--sh);animation:run 26s linear infinite}
+@keyframes run{from{translate:-30vw 0}to{translate:130vw 0}}
+.cut{position:relative;z-index:4;margin-top:-1px}
+/* paper sheets */
+.sheet{position:relative;filter:var(--sh)}
+.sheet>div{padding:clamp(70px,10vw,150px) clamp(18px,6vw,100px) clamp(70px,9vw,140px)}
+.s1>div{background:var(--paper-2)}.s2>div{background:var(--paper-3);color:var(--paper-1)}.s3>div{background:var(--paper-4);color:var(--paper-1)}
+.sheet h2{font:600 clamp(36px,6vw,88px)/1 var(--f);letter-spacing:-.02em;max-width:12em}
+.sheet h2 em{font-style:italic;font-weight:400}
+.sheet>div>p{max-width:46ch;margin-top:18px;font-size:clamp(16px,1.4vw,19px)}
+.tickets{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(16px,2.4vw,34px);margin-top:clamp(36px,5vw,70px)}
+.tk{position:relative;background:var(--paper-1);color:var(--ink);padding:26px 26px 26px 38px;filter:var(--sh);transition:translate .5s cubic-bezier(.2,1.4,.4,1),rotate .5s cubic-bezier(.2,1.4,.4,1);-webkit-mask:radial-gradient(circle 9px at 0 50%,transparent 97%,#000) left/51% 100% no-repeat,radial-gradient(circle 9px at 100% 50%,transparent 97%,#000) right/51% 100% no-repeat;mask:radial-gradient(circle 9px at 0 50%,transparent 97%,#000) left/51% 100% no-repeat,radial-gradient(circle 9px at 100% 50%,transparent 97%,#000) right/51% 100% no-repeat}
+.tk:nth-child(1){rotate:-1.4deg}.tk:nth-child(2){rotate:.8deg;translate:0 14px}.tk:nth-child(3){rotate:-.6deg}
+.tk:hover{translate:0 -12px;rotate:0deg}
+.tk small{font:500 12px var(--fs);letter-spacing:.2em;text-transform:uppercase;color:var(--paper-4)}
+.tk h3{font:600 30px/1.15 var(--f);margin:6px 0 8px}.tk p{font-size:15px;line-height:1.6}
+.tk .px{margin-top:16px;padding-top:14px;border-top:2px dashed var(--paper-3);display:flex;justify-content:space-between;font:600 20px var(--f)}
+.fold{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:clamp(30px,5vw,60px)}
+.fold div{padding:26px 24px;background:var(--paper-5);color:var(--paper-1)}.fold div:nth-child(2){background:#8d3d58}.fold div:nth-child(3){background:var(--paper-6)}
+.fold b{font:600 clamp(40px,5vw,72px)/1 var(--f);display:block}.fold span{font:500 12px var(--fs);letter-spacing:.2em;text-transform:uppercase}
+footer{background:var(--paper-6);color:var(--paper-1);padding:60px clamp(18px,6vw,100px) 50px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;font:500 13px var(--fs);letter-spacing:.14em;text-transform:uppercase}
+.js .pop{opacity:0;translate:0 40px;transition:opacity .8s,translate .8s cubic-bezier(.2,1.2,.4,1)}.js .pop.on{opacity:1;translate:0 0}
+@media (max-width:860px){
+  .bar nav a:nth-child(n+2){display:none}
+  .dio{height:max(100svh,700px)}.dio h1{top:92px;font-size:clamp(46px,14vw,80px)}.dio .sub{top:calc(92px + clamp(100px,32vw,180px));letter-spacing:.2em}.moon{top:34%;width:36vw}.train{bottom:19%}
+  .tickets{grid-template-columns:none;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:18px;padding:20px 18px 34px;margin-inline:calc(-1 * clamp(18px,6vw,100px));padding-inline:clamp(18px,6vw,100px)}
+  .tk{flex:0 0 78%;scroll-snap-align:center}.tk:nth-child(n){translate:0 0}
+  .fold{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.train{animation:none;translate:30vw 0}.layer{transition:none}.js .pop{opacity:1;translate:0 0;transition:none}}
+.dio h1{font-size:clamp(48px,min(8vw,13svh),126px);line-height:1.13}.dio .sub{top:calc(clamp(80px,17vh,170px) + min(19.6vw,31svh))}
+.moon{left:77%;top:22%;width:min(16vw,20svh)}.train{animation-delay:-6s}
+@media(max-width:860px){.dio h1{font-size:min(13vw,78px)}.dio .sub{top:calc(92px + min(33vw,196px))}.moon{top:36%;left:65%;width:36vw}.train{animation-delay:-9s}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<header class="bar"><b>纸上旅行社</b><nav><a href="#r">路线</a><a href="#r">预订</a></nav></header>
+<section class="dio" id="dio" aria-label="层层叠叠的剪纸风景">
+  <svg class="moon" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#fbf3df"/><circle cx="50" cy="50" r="34" fill="none" stroke="#f2b266" stroke-width="3" stroke-dasharray="6 5"/></svg>
+  <div class="layer" data-d="6"></div><div class="layer" data-d="12"></div><div class="layer" data-d="22"></div><div class="layer" data-d="36"></div><div class="layer" data-d="54"></div>
+  <svg class="train" viewBox="0 0 460 120" aria-hidden="true"><rect x="0" y="30" width="150" height="70" fill="#fbf3df"/><rect x="156" y="30" width="150" height="70" fill="#fbf3df"/><rect x="312" y="30" width="148" height="70" fill="#fbf3df"/><rect x="400" y="8" width="26" height="30" fill="#fbf3df"/><g fill="#c4484d"><rect x="14" y="44" width="30" height="24"/><rect x="54" y="44" width="30" height="24"/><rect x="94" y="44" width="30" height="24"/><rect x="170" y="44" width="30" height="24"/><rect x="210" y="44" width="30" height="24"/><rect x="250" y="44" width="30" height="24"/><rect x="326" y="44" width="30" height="24"/><rect x="366" y="44" width="30" height="24"/></g><rect x="0" y="100" width="460" height="6" fill="#fbf3df"/></svg>
+  <h1>把远方<br><em>折成一张纸</em></h1><p class="sub">Paper Routes · 手工纸艺 · 慢旅行</p>
+</section>
+<main>
+<section class="sheet s1" id="r"><div><h2 class="pop">三条路线，<em>都靠火车</em></h2><p class="pop">每一条线路都由我们亲自走过两遍。车票是真纸做的，印在背面的是沿途手绘的地图。</p>
+  <div class="tickets">
+    <article class="tk pop"><small>Route 01 · 7 days</small><h3>北方的雪与灯</h3><p>夜里出发，清晨到达。窗外从城市退到林海。</p><div class="px"><span>¥ 5,800</span><span>→</span></div></article>
+    <article class="tk pop"><small>Route 02 · 5 days</small><h3>南方的雾与茶</h3><p>慢车，木椅，铁轨边的小站每一个都停。</p><div class="px"><span>¥ 3,900</span><span>→</span></div></article>
+    <article class="tk pop"><small>Route 03 · 10 days</small><h3>西边的盐与风</h3><p>从高原到湖边，路上会遇见很大的天。</p><div class="px"><span>¥ 8,600</span><span>→</span></div></article>
+  </div></div></section>
+<section class="sheet s2"><div><h2 class="pop">折一折，<em>就出发</em></h2><p class="pop">我们把地图折成一本口袋小书，放进行李的最上层。每到一站，你可以撕下一页寄给想念的人。</p>
+  <div class="fold pop"><div><b>38</b><span>手绘站点</span></div><div><b>12</b><span>人以内小团</span></div><div><b>0</b><span>塑料包装</span></div></div></div></section>
+<section class="sheet s3"><div><h2 class="pop">下一班车，<em>在春天</em></h2><p class="pop">报名截止到 2月28日。每条路线只留十二个座位。</p></div></section>
+</main>
+<footer><span>纸上旅行社 © 2027</span><span>手工纸艺 · 慢旅行 · 杭州</span></footer>
+<script>
+(()=>{'use strict';
+const NS='http://www.w3.org/2000/svg',RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rnd=s=>()=>(s=(s*1664525+1013904223)>>>0)/4294967296;
+/* scissor-cut ridges: straight segments only — that is what paper cut with scissors looks like */
+const COL=['#f2b266','#ea7a54','#c4484d','#7a3350','#2f2540'],BASE=[.62,.68,.74,.82,.9],AMP=[.2,.17,.15,.13,.1];
+document.querySelectorAll('.layer').forEach((el,i)=>{const r=rnd(i*97+13),W=1600,H=900;let d='M0 '+H,x=0;const pts=[];
+  while(x<=W+80){const y=H*BASE[i]-r()*H*AMP[i]*(i<3?1:.7);pts.push([x,y]);x+=40+r()*(i<3?150:70)}
+  pts.forEach(p=>d+=' L'+p[0].toFixed(0)+' '+p[1].toFixed(0));d+=' L'+W+' '+H+' Z';
+  let extra='';if(i>=2){for(let k=0;k<(i===4?7:4);k++){const p=pts[Math.floor(r()*pts.length)],h=22+r()*34*(3.4-i*.4),w=h*.42;extra+=`<path d="M${p[0]-w} ${p[1]+4} L${p[0]} ${p[1]-h} L${p[0]+w} ${p[1]+4}Z M${p[0]-w*.8} ${p[1]-h*.3} L${p[0]} ${p[1]-h*1.35} L${p[0]+w*.8} ${p[1]-h*.3}Z" fill="${COL[i]}"/>`}}
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="${d}" fill="${COL[i]}"/>${extra}</svg>`});
+/* parallax between sheets: pointer + scroll */
+const L=[...document.querySelectorAll('.layer')],dio=document.getElementById('dio');let mx=0,my=0,tick=0;
+function f(){tick=0;const y=Math.min(scrollY,innerHeight);L.forEach(l=>{const d=+l.dataset.d;l.style.transform=`translate3d(${-mx*d}px,${-my*d*.4-y*d/90}px,0)`})}
+const k=()=>{if(!tick&&!RM)tick=requestAnimationFrame(f)};
+dio.addEventListener('pointermove',e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5;k()});addEventListener('scroll',k,{passive:true});
+/* die-cut zig-zag edge on every sheet's top */
+document.querySelectorAll('.sheet>div').forEach((el,i)=>{const r=rnd(i*31+5);let p=['0 0'];const n=22;for(let j=0;j<=n;j++)p.push((j/n*100).toFixed(1)+'% '+(r()*22).toFixed(0)+'px');p.push('100% 100%','0 100%');el.style.clipPath='polygon('+p.join(',')+')';el.style.marginTop='-1px'});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.15});
+document.querySelectorAll('.pop').forEach((e,i)=>{e.style.transitionDelay=(i%3)*120+'ms';io.observe(e)});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raster 27 — 瑞士国际主义样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* STYLE: swiss-international — Müller-Brockmann, not Bauhaus. Objective, ASYMMETRIC 12-column grid that you can actually reveal (press G),
+   flush-left / ragged-right neo-grotesk, one signal red, numbers as structure, generous unprinted white. Hierarchy comes from size, weight
+   and position alone: no boxes, no shadows, no icons, no centred anything. The set piece is the grid itself plus a scroll-scrubbed index:
+   a red bar on the left edge measures progress and a fixed index reads the section you are in. */
+:root{--paper:#f4f4f0;--ink:#111;--grey:#7a7a76;--swiss-red:#e4002b;--f:"Geist","Noto Sans SC",system-ui,sans-serif;--fm:"Geist Mono",ui-monospace,monospace;
+  --col:clamp(16px,2vw,28px);--gut:clamp(12px,1.6vw,24px);--snap:cubic-bezier(.75,0,.25,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--paper);color:var(--ink)}
+body{font:400 17px/1.45 var(--f);overflow-x:hidden;font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--swiss-red);outline-offset:3px}
+a{color:inherit}
+h1,h2,h3{text-wrap:balance;font-weight:700}p{text-wrap:pretty;hyphens:auto}
+.g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--gut);padding-inline:var(--col)}
+/* grid overlay: the system made visible */
+.gridlines{position:fixed;inset:0;z-index:50;pointer-events:none;opacity:0;transition:opacity .35s var(--snap)}
+.gridlines.on{opacity:1}
+.gridlines i{background:rgba(228,0,43,.08);border-inline:1px solid rgba(228,0,43,.28)}
+.gridlines .g{height:100%}
+/* index bar */
+.meter{position:fixed;left:0;top:0;width:6px;height:100svh;background:var(--swiss-red);transform-origin:0 0;scale:1 var(--p,0);z-index:40}
+.pos{position:fixed;right:var(--col);bottom:var(--col);z-index:40;font:500 13px var(--fm);background:var(--paper);padding:4px 8px;border:1px solid var(--ink)}
+.pos b{color:var(--swiss-red);font-weight:500}
+.bar{padding-block:18px;font:500 13px/1.3 var(--f);align-items:start;border-bottom:1px solid var(--ink)}
+.bar b{grid-column:1/4;font-weight:700}
+.bar span{grid-column:4/7;color:var(--grey)}
+.bar nav{grid-column:7/13;display:flex;gap:var(--gut);justify-content:flex-start}
+.bar nav a{text-decoration:none;border-bottom:2px solid transparent;transition:border-color .3s var(--snap)}.bar nav a:hover{border-color:var(--swiss-red)}
+.bar button{margin-left:auto;white-space:nowrap;min-height:44px;font:500 12px var(--fm);background:none;border:1px solid var(--ink);padding:2px 8px;cursor:pointer}
+/* hero: type is the image. Numeral bleeds off the right edge */
+.hero{min-height:max(88svh,600px);align-content:end;padding-bottom:var(--col);position:relative;overflow:hidden}
+.hero .num{position:absolute;right:-.06em;top:-.12em;font:700 clamp(300px,52vw,860px)/.8 var(--f);letter-spacing:-.07em;color:var(--swiss-red);z-index:-1}
+.hero h1{grid-column:1/9;font-size:clamp(54px,8.4vw,148px);line-height:.92;letter-spacing:-.045em}
+.hero .meta{grid-column:1/4;margin-top:clamp(30px,5vw,70px);font:500 14px/1.4 var(--f)}
+.hero .meta+.meta{grid-column:4/7}.hero .meta+.meta+.meta{grid-column:7/10}
+.hero .meta dt{color:var(--grey)}
+/* sections: numbered, label column 1-3, text 4-10 (never centred) */
+.sec{padding-block:clamp(70px,10vw,150px);border-top:1px solid var(--ink)}
+.sec .idx{grid-column:1/3;font:700 clamp(64px,8vw,130px)/.85 var(--f);letter-spacing:-.05em}
+.sec .lab{grid-column:3/4;font:500 13px var(--f);color:var(--grey);padding-top:.6em}
+.sec h2{grid-column:4/11;font-size:clamp(30px,3.6vw,58px);line-height:1.02;letter-spacing:-.03em}
+.sec .cols{grid-column:4/13;display:grid;grid-template-columns:repeat(3,1fr);column-gap:var(--gut);margin-top:clamp(28px,4vw,56px)}
+.sec .cols p{font-size:16px;max-width:34ch}
+/* timetable: tabular rows aligned to the grid, hover swaps to red rule */
+.tt{grid-column:4/13;margin-top:40px;border-top:2px solid var(--ink)}
+.tt li{list-style:none;display:grid;grid-template-columns:2fr 5fr 2fr;gap:var(--gut);padding:14px 0;border-bottom:1px solid var(--ink);font-size:17px;transition:color .25s var(--snap)}
+.tt li time{font-family:var(--fm);font-size:15px}.tt li span:last-child{color:var(--grey)}
+.tt li:hover{color:var(--swiss-red)}
+.tt{padding:0}
+.end{padding-block:var(--col) calc(var(--col)*3);border-top:6px solid var(--swiss-red);align-items:end}
+.end a{grid-column:1/8;font:700 clamp(44px,6.4vw,112px)/.95 var(--f);letter-spacing:-.045em;text-decoration:none;padding-top:30px}
+.end a:hover{color:var(--swiss-red)}
+.end small{grid-column:10/13;font:500 13px/1.4 var(--f);color:var(--grey)}
+.js .rv{opacity:0;translate:0 16px;transition:opacity .6s var(--snap),translate .6s var(--snap)}.js .rv.on{opacity:1;translate:0 0}
+@media (max-width:860px){
+  .g{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .gridlines i:nth-child(n+5){display:none}
+  .bar b{grid-column:1/3}.bar span{display:none}.bar nav{grid-column:3/5;justify-content:flex-end}.bar nav a{display:none}
+  .hero .num{font-size:96vw;top:4%;bottom:auto;right:-.1em}
+  .hero h1,.hero .meta,.hero .meta+.meta,.hero .meta+.meta+.meta{grid-column:1/-1}.hero .meta{margin-top:18px}
+  .sec .idx{grid-column:1/3}.sec .lab{grid-column:3/5}.sec h2,.sec .cols,.tt{grid-column:1/-1}.sec h2{margin-top:24px}
+  .sec .cols{grid-template-columns:1fr;row-gap:16px}.tt li{grid-template-columns:1fr 3fr}.tt li span:last-child{grid-column:2}
+  .end a,.end small{grid-column:1/-1}.end small{margin-top:20px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.rv{opacity:1!important;translate:0 0!important}.meter,.pos{display:none}}
+.bar .snd{position:static;margin-left:0;white-space:nowrap;padding:6px 10px;background:var(--paper);color:var(--ink);border:1.5px solid var(--ink);font:500 13px/1 var(--fm);cursor:pointer}.bar .snd span{display:inline}.snd b{font-weight:500;color:var(--swiss-red)}.snd[aria-pressed=true]{background:var(--ink);color:var(--paper)}.snd:focus-visible{outline:2px solid var(--swiss-red);outline-offset:2px}
+:root{--grey:#565650}.hero h1{font-size:clamp(48px,min(7.4vw,11svh),138px);line-height:1.1;text-wrap:balance}
+.hero .num{font-size:min(49vw,66svh);top:-.08em}.hero .meta{border-top:1px solid #111;padding-block-start:12px;line-height:1.65}
+@media(max-width:860px){.hero .num{font-size:min(91vw,46svh);top:0}.hero{padding-top:min(78vw,42svh)}.hero h1{font-size:min(11vw,72px)}.hero .meta{display:flex;justify-content:space-between;gap:18px;padding-top:8px;margin-top:14px}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<div class="gridlines" id="gl" aria-hidden="true"><div class="g"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<div class="meter" aria-hidden="true"></div><div class="pos" aria-hidden="true"><b id="pos">00</b> / 03</div>
+<header class="bar g"><b>Raster 27</b><span>网格与版式研讨会<br>苏黎世 / 上海</span><nav><a href="#s1">议程</a><a href="#s2">讲者</a><a href="#s3">报名</a><button id="gbtn" aria-pressed="false" title="Toggle grid (G)">Grid G</button><button class="snd" id="snd" type="button" aria-pressed="false" aria-label="Sound, off by default"><span>Ton</span> <b>0</b></button></nav></header>
+
+<section class="hero g">
+  <div class="num" aria-hidden="true">27</div>
+  <h1 class="rv">网格不是限制，<br>是一种礼貌。</h1>
+  <dl class="meta rv"><dt>日期</dt><dd>2027 年 6 月 11—13 日</dd></dl>
+  <dl class="meta rv"><dt>地点</dt><dd>西岸美术馆 · 二号厅</dd></dl>
+  <dl class="meta rv"><dt>席位</dt><dd>340 / 400</dd></dl>
+</section>
+
+<section class="sec g" id="s1" data-n="01">
+  <div class="idx">01</div><div class="lab">Programme</div>
+  <h2 class="rv">三天，十二场讲座，一个问题：信息怎样被诚实地排列。</h2>
+  <ol class="tt rv">
+    <li><time>06.11 09:30</time><span>从约瑟夫·米勒-布罗克曼的海报出发</span><span>主讲 / 2h</span></li>
+    <li><time>06.11 14:00</time><span>中文字体在 12 栏网格里的行长</span><span>工作坊 / 3h</span></li>
+    <li><time>06.12 10:00</time><span>时刻表、地图与药品说明书</span><span>圆桌 / 90min</span></li>
+    <li><time>06.13 16:00</time><span>闭幕：把一张海报拆回网格</span><span>现场 / 1h</span></li>
+  </ol>
+</section>
+
+<section class="sec g" id="s2" data-n="02">
+  <div class="idx">02</div><div class="lab">Speakers</div>
+  <h2 class="rv">讲者都是排过一万页的人。</h2>
+  <div class="cols rv"><p>七位来自苏黎世、巴塞尔和上海的版式设计师，平均从业二十一年。没有人会讲"灵感"。</p><p>每场讲座之后有四十分钟的样张批改：带上你的打印稿，红笔现场改。</p><p>全部讲座提供中英同传，讲义在会后两周内以 PDF 寄出。</p></div>
+</section>
+
+<section class="sec g" id="s3" data-n="03">
+  <div class="idx">03</div><div class="lab">Register</div>
+  <h2 class="rv">学生票 680 元，全价票 1,480 元，含三天午餐。</h2>
+</section>
+
+<footer class="end g"><a href="#s1">立即报名 →</a><small>报名截止 2027.05.20<br>按 G 查看本页网格</small></footer>
+
+<script>
+(()=>{
+const rm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// SET PIECE 1: the grid, revealed on demand
+const gl=document.getElementById('gl'),b=document.getElementById('gbtn');
+const tog=()=>{const on=gl.classList.toggle('on');b.setAttribute('aria-pressed',on)};
+b.addEventListener('click',tog);addEventListener('keydown',e=>{if((e.key==='g'||e.key==='G')&&!e.metaKey&&!e.ctrlKey&&!/input|textarea/i.test(e.target.tagName))tog()});
+// SET PIECE 2: scroll-scrubbed index — red meter + the hero numeral counts the section you are in
+const m=document.querySelector('.meter'),num=document.getElementById('pos'),secs=[...document.querySelectorAll('.sec')];let t=0;
+if(!rm)addEventListener('scroll',()=>{if(t)return;t=requestAnimationFrame(()=>{t=0;const max=document.documentElement.scrollHeight-innerHeight;m.style.setProperty('--p',(scrollY/max).toFixed(4));
+  let cur='00';for(const s of secs)if(s.getBoundingClientRect().top<innerHeight*.5)cur=s.dataset.n;if(num.textContent!==cur)num.textContent=cur;})},{passive:true});
+const rv=document.querySelectorAll('.rv');
+if(rm||!('IntersectionObserver' in window))rv.forEach(e=>e.classList.add('on'));else{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.2});rv.forEach((e,i)=>{e.style.transitionDelay=(i%4)*70+'ms';io.observe(e)})}
+})();
+</script>
+
+<script>
+(()=>{
+// zero-asset procedural foley (references/18 §6): muted by default, opt-in toggle, unlocked by that tap
+const A={c:null,o:null,nb:null};
+const ac=()=>{if(!A.c){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;A.c=new C();A.o=A.c.createGain();A.o.gain.value=.9;A.o.connect(A.c.destination);
+  const b=A.c.createBuffer(1,A.c.sampleRate*2,A.c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;A.nb=b}
+  if(A.c.state==='suspended')A.c.resume();return A.c};
+const tone=(t0,dur,type,f0,f1,peak,dest=A.o)=>{const c=A.c,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(Math.max(20,f0),t0);
+  if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t0+dur);g.gain.setValueAtTime(.0001,t0);g.gain.linearRampToValueAtTime(peak,t0+Math.min(.006,dur*.2));
+  g.gain.exponentialRampToValueAtTime(.0001,t0+dur);o.connect(g);g.connect(dest);o.start(t0);o.stop(t0+dur+.02)};
+const burst=(t0,dur,ft,f,q,peak,dest=A.o)=>{const c=A.c,s=c.createBufferSource(),bq=c.createBiquadFilter(),g=c.createGain();s.buffer=A.nb;bq.type=ft;bq.frequency.value=f;bq.Q.value=q;
+  g.gain.setValueAtTime(peak,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(bq);bq.connect(g);g.connect(dest);s.start(t0,Math.random());s.stop(t0+dur+.02)};
+const bed=(chain)=>{const c=A.c,s=c.createBufferSource();s.buffer=A.nb;s.loop=true;let n=s;for(const [t,f,q] of chain){const b=c.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q||.7;n.connect(b);n=b}
+  const g=c.createGain();g.gain.value=0;n.connect(g);g.connect(A.o);s.start();return g};
+const ramp=(g,v,s=.25)=>{if(!g)return;const t=A.c.currentTime;g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(v,t,s/3)};
+// FOLEY: the grid is a machined switch (CNC metal toggle, up = higher), the index is a split-flap that snaps per section
+const sb=document.getElementById('snd'),gl=document.getElementById('gl'),pos=document.getElementById('pos');let on=false;
+function toggle(up){const t=A.c.currentTime,k=up?1:.78;tone(t,.018,'triangle',1650*k,920*k,.10);tone(t,.009,'square',3200*k,1900*k,.05);burst(t,.014,'highpass',4200,.7,.05);
+  tone(t+.034,.014,'triangle',1250*k,820*k,.045)}
+function flap(){const t=A.c.currentTime;for(let i=0;i<2;i++){burst(t+i*.042,.016,'bandpass',1800,1.4,.12);tone(t+i*.042,.032,'triangle',160,75,.07)}}
+sb.addEventListener('click',()=>{if(!ac())return;on=!on;sb.setAttribute('aria-pressed',on);sb.querySelector('b').textContent=on?'1':'0';if(on)toggle(true)});
+new MutationObserver(()=>{if(on)toggle(gl.classList.contains('on'))}).observe(gl,{attributes:true,attributeFilter:['class']});
+new MutationObserver(()=>{if(on)flap()}).observe(pos,{childList:true,characterData:true,subtree:true});
+document.addEventListener('visibilitychange',()=>{if(A.c&&on)document.hidden?A.c.suspend():A.c.resume()});
+})();
+</script>
+</body>
+</html>

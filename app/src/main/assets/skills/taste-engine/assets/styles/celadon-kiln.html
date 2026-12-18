@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雨过 · 青瓷器物志</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+*{box-sizing:border-box}
+:root{--glaze:#8db7ad;--ink:#203d35;--slip:#e8e6d9}
+body{margin:0;color:var(--ink);background:var(--slip);font:300 16px/1.85 "Noto Serif SC",serif}
+main{min-height:max(100svh,680px);display:grid;grid-template-columns:100px 1fr 28%;background:radial-gradient(ellipse at 36% 70%,#f8f4e7,transparent 55%),linear-gradient(128deg,#ccd5c8,transparent 66%)}
+header{border-inline-end:1px solid #203d3538;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding-block:54px}
+header b{font-weight:700;font-size:23px;letter-spacing:.22em;writing-mode:vertical-rl}
+header span{font:400 14px "Cormorant Garamond",serif;letter-spacing:.22em;writing-mode:vertical-rl;transform:rotate(180deg)}
+figure{position:relative;align-self:center;margin:0;padding-block:50px;text-align:center;isolation:isolate}
+figure::before{content:"";position:absolute;width:86%;aspect-ratio:1;left:7%;top:48%;transform:translateY(-50%);border:1px solid #203d3530;border-radius:50%;z-index:-1}
+figure::after{content:"";position:absolute;inset:74% 3% 5% 16%;background:radial-gradient(ellipse,#26493854,transparent 62%);transform:skewX(38deg);z-index:-1}
+canvas{display:block;width:min(99%,70svh);height:auto;margin:auto}
+figcaption{position:absolute;inset:auto 0 16px;font:italic 400 21px "Cormorant Garamond",serif}
+aside{align-self:center;padding:48px 5vw 48px 0}
+h1{font-size:clamp(68px,7.3vw,148px);font-weight:300;letter-spacing:.08em;line-height:1.25;margin:14px 0}
+small,legend,output{font:400 13px/1.6 "Noto Sans SC",sans-serif;letter-spacing:.18em}
+h2{font:italic 400 36px/1.15 "Cormorant Garamond",serif;margin:0}
+p{margin:28px 0 48px;max-width:17em}
+fieldset{border:none;padding:0;margin:0;display:flex;gap:14px}
+legend{margin-bottom:16px}
+button{font:inherit;min-width:52px;background:none;color:inherit;border:none;cursor:pointer;padding:0}
+button::before{content:"";width:36px;height:36px;display:block;margin:5px auto 14px;background:radial-gradient(circle at 30% 22%,#fffa,transparent 38%),var(--glaze);border-radius:50%;box-shadow:inset -3px -4px 9px #213b3540}
+button[aria-pressed=true]::before{outline:1px solid var(--ink);outline-offset:5px}
+button:focus-visible{outline:2px solid;outline-offset:4px}
+@media(max-width:860px){
+ main{grid-template-columns:1fr;min-height:100svh;padding:0 7vw 34px}
+ header{flex-direction:row;border:none;border-bottom:1px solid #203d3538;padding:19px 0}
+ header b,header span{writing-mode:horizontal-tb;transform:none}header b{font-size:18px}header span{font-size:12px}
+ figure{padding:24px 0 40px}figure::before{width:min(86%,42svh);left:50%;transform:translate(-50%,-50%)}
+ canvas{width:min(94%,42svh)}figcaption{font-size:18px;bottom:4px}
+ aside{padding:18px 0 0}h1{font-size:52px;display:inline-block;margin:4px 16px 0 0}small{display:block}
+ h2{display:inline;font-size:26px}p{font-size:14px;margin:14px 0 20px;max-width:33em}fieldset{gap:20px}
+}
+</style></head>
+<body><main>
+<header><b>雨过器物志</b><span>THE KILN STUDIES</span></header>
+<figure><canvas width="850" height="960" role="img" aria-label="天青釉长颈瓶与细密开片"></canvas><figcaption>Long-neck bottle　/　青瓷长颈瓶</figcaption></figure>
+<aside>
+<small>宋瓷形制习作　其一</small>
+<h1>天青</h1><h2>After Rain</h2>
+<p>瓶口留了一线深色。光从左肩滑下，到了腹部，才看清釉里细细的冰裂纹。</p>
+<fieldset><legend>选一层釉色</legend>
+<button aria-pressed="true">天青</button><button style="--glaze:#769082" aria-pressed="false">梅青</button><button style="--glaze:#ebe4c8" aria-pressed="false">月白</button>
+</fieldset>
+</aside></main>
+<script>
+const vase=document.querySelector('canvas');
+const brush=vase.getContext('2d');
+const glazes=[[147,190,184],[105,152,128],[226,223,198]];
+const names=['After Rain','Plum Green','Moon White'];
+const notes=['瓶口留了一线深色。光从左肩滑下，到了腹部，才看清釉里细细的冰裂纹。','青色在转折处沉下来。瓶肩稍薄，透出一层淡绿，近足处的积釉像一小汪深潭。','釉里掺进了月光的暖白。细纹藏在柔光里，沿瓶口绕一圈，才慢慢显出来。'];
+const w=vase.width,h=vase.height;
+const surface=brush.createImageData(w,h);
+const profile=[[62,94],[78,96],[96,64],[124,57],[270,57],[340,67],[421,118],[520,232],[602,278],[680,285],[776,252],[843,187],[861,158],[877,161],[891,157]];
+// Cubic interpolation keeps the neck and shoulder tangent across profile samples.
+function radius(y){
+  const i=profile.findIndex(p=>p[0]>=y);
+  if(i<=0)return i===0?94:157;
+  const a=profile[Math.max(0,i-2)],b=profile[i-1],c=profile[i],d=profile[Math.min(profile.length-1,i+1)];
+  const span=c[0]-b[0],t=(y-b[0])/span;
+  const start=(c[1]-a[1])/(c[0]-a[0]),end=(d[1]-b[1])/(d[0]-b[0]);
+  return b[1]+(c[1]-b[1])*t*t*(3-2*t)+span*t*(1-t)*((1-t)*start-t*end);
+}
+function noise(x,y){
+  const n=Math.sin(27.17*x+y*91.26)*43279.34;
+  return n-Math.floor(n);
+}
+// The two closest cell centres define a fine, curved glaze fracture.
+function crackle(x,y){
+  const u=(x+4*Math.sin(y/16)+2*Math.sin(y/7))/43;
+  const v=(y+5*Math.sin(x/21)+1.3*Math.cos(x/6))/45;
+  let first=10,second=10;
+  for(let i=Math.floor(u)-1;i<=Math.floor(u)+1;i++){
+    for(let j=Math.floor(v)-1;j<=Math.floor(v)+1;j++){
+      const dist=(i+noise(i,j)-u)**2+(j+noise(j,i+4)-v)**2;
+      if(dist<first){second=first;first=dist}
+      else if(dist<second)second=dist;
+    }
+  }
+  return Math.exp(-42*(Math.sqrt(second)-Math.sqrt(first)));
+}
+const shade=new Float32Array(w*h),shine=new Float32Array(w*h);
+for(let y=62;y<=891;y+=.5){
+  const r=radius(y);
+  const slope=(radius(y+1)-radius(y-1))/2;
+  for(let x=Math.ceil(-r);x<=r;x++){
+    const nx=x/r,nz=Math.sqrt(1-nx*nx);
+    const screenY=Math.round(y+(5+17*y/h)*nz);
+    const k=screenY*w+x+w/2;
+    const falloff=Math.max(0,(-.57*nx+.65*nz+.35*slope)/Math.hypot(1,slope));
+    const u=Math.asin(nx)*(110+r*.65);
+    const windowLight=Math.exp(-(((nx+.48)*5.4)**2+((slope-.32)*2.6)**2));
+    const sheen=Math.exp(-(((nx+.47)*19)**2+((slope-.38)*5)**2));
+    const edge=.12*Math.exp(-((nx-.84)**2)*72);
+    const grit=(noise(x,y)-.5)*9;
+    shade[k]=.56+.55*falloff+edge+.07*nz;
+    shine[k]=windowLight*47+sheen*81+grit-40*crackle(u,y)-18*crackle(u*2.22,y*2.22);
+    if(y>=877)shine[k]-=46;
+  }
+}
+// Close small projection gaps along the lower rim.
+for(let k=w;k<shade.length-w;k++){
+  if(!shade[k] && shade[k-w] && shade[k+w]){
+    shade[k]=(shade[k-w]+shade[k+w])/2;
+    shine[k]=(shine[k-w]+shine[k+w])/2;
+  }
+}
+function glaze(index){
+  const color=glazes[index];
+  for(let k=0;k<shade.length;k++){
+    if(!shade[k])continue;
+    for(let c=0;c<3;c++)surface.data[4*k+c]=color[c]*shade[k]+shine[k];
+    surface.data[4*k+3]=255;
+  }
+  brush.putImageData(surface,0,0);
+  function oval(y,rx,ry,fill){
+    brush.beginPath();brush.ellipse(w/2,y,rx,ry,0,0,Math.PI*2);
+    brush.fillStyle=fill;brush.fill();
+  }
+  oval(62,94,12,'rgb('+color.join(',')+')');
+  oval(62,82,8,'#35504b');
+  oval(65,76,4,'#102c2d');
+}
+const buttons=document.querySelectorAll('button');
+buttons.forEach((button,index)=>button.onclick=()=>{
+  buttons.forEach(b=>b.setAttribute('aria-pressed',b===button));
+  document.querySelector('h1').textContent=button.textContent;
+  document.querySelector('h2').textContent=names[index];
+  document.querySelector('p').textContent=notes[index];
+  vase.setAttribute('aria-label',button.textContent+'釉长颈瓶与细密开片');
+  glaze(index);
+});
+glaze(0);
+</script>
+</body></html>

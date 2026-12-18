@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>形态学院 FORM SCHULE — 包豪斯构成样板</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+/* STYLE: bauhaus-construct — primary shapes (circle/square/triangle) in red/yellow/blue + black, on a strict modular grid; type is geometric sans, set at 0° and 90° only; shapes are the images. */
+:root{--paper:#f1ebdc;--k:#111;--r:#d7261e;--y:#f4c20d;--b:#1b4aa8;--u:calc(100vw / 12);--f:"Jost","Noto Sans SC",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0}
+html{background:var(--paper);color:var(--k)}
+body{font:500 17px/1.5 var(--f);overflow-x:hidden}
+:focus-visible{outline:4px solid var(--b);outline-offset:2px}
+a{color:inherit;text-decoration:none}
+nav{display:grid;grid-template-columns:repeat(12,1fr);border-bottom:4px solid var(--k);background:var(--paper);position:sticky;top:0;z-index:5}
+nav b{grid-column:1/4;padding:16px clamp(12px,2vw,28px);font:800 20px var(--f);letter-spacing:.14em;border-right:4px solid var(--k);background:var(--k);color:var(--paper)}
+nav a{padding:16px;font:700 13px var(--f);letter-spacing:.2em;text-transform:uppercase;border-right:4px solid var(--k);text-align:center;transition:background-color 160ms steps(2),color 160ms}
+nav a:nth-of-type(1){grid-column:4/6}nav a:nth-of-type(2){grid-column:6/8}nav a:nth-of-type(3){grid-column:8/10}
+nav a:hover{background:var(--y)}nav a:nth-of-type(2):hover{background:var(--r);color:var(--paper)}nav a:nth-of-type(3):hover{background:var(--b);color:var(--paper)}
+.hero{display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(6,minmax(0,1fr));height:calc(100svh - 56px);min-height:560px;border-bottom:4px solid var(--k)}
+.hero>*{border:0}
+.t{grid-column:1/8;grid-row:1/5;padding:clamp(16px,3vw,48px);display:flex;flex-direction:column;justify-content:space-between;border-right:4px solid var(--k);position:relative;z-index:2}
+.t h1{font:800 clamp(64px,11.5vw,190px)/.82 var(--f);letter-spacing:-.04em;text-transform:uppercase}
+.t h1 em{font-style:normal;color:var(--r)}
+.t p{max-width:34ch;font-weight:700;font-size:18px}
+.circ{grid-column:8/13;grid-row:1/5;background:var(--y);display:grid;place-items:center;position:relative;overflow:hidden;border-bottom:4px solid var(--k)}
+.circ::before{content:"";width:78%;aspect-ratio:1;border-radius:50%;background:var(--r);box-shadow:inset 0 0 0 0 var(--k);translate:calc(var(--sx,0) * 1px) 0;transition:translate 700ms cubic-bezier(.7,0,.2,1)}
+.circ::after{content:"";position:absolute;width:0;height:0;border-left:min(14vw,180px) solid transparent;border-right:min(14vw,180px) solid transparent;border-bottom:min(24vw,310px) solid var(--b);right:-4%;bottom:-6%;rotate:-14deg;animation:tilt 9s cubic-bezier(.45,0,.55,1) infinite alternate}
+@keyframes tilt{to{rotate:18deg}}
+.sq{grid-column:1/4;grid-row:5/7;background:var(--b);border-top:4px solid var(--k);border-right:4px solid var(--k);display:grid;place-items:center;color:var(--paper);font:800 clamp(40px,6vw,96px) var(--f);letter-spacing:-.04em}
+.bar{grid-column:4/9;grid-row:5/7;border-top:4px solid var(--k);border-right:4px solid var(--k);background:var(--paper);display:flex;flex-direction:column;justify-content:center;padding:0 clamp(16px,3vw,40px)}
+.bar span{font:700 12px var(--f);letter-spacing:.24em;text-transform:uppercase}.bar b{font:800 clamp(26px,3.6vw,56px)/1 var(--f);letter-spacing:-.02em}
+.cta{grid-column:9/13;grid-row:5/7;border-top:4px solid var(--k);background:var(--k);color:var(--paper);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(16px,3vw,40px);font:800 clamp(24px,3vw,44px) var(--f);transition:background-color 160ms steps(2)}
+.cta:hover{background:var(--r)}.cta i{font-style:normal;transition:translate 260ms cubic-bezier(.7,0,.2,1)}.cta:hover i{translate:12px 0}
+.courses{display:grid;grid-template-columns:repeat(3,1fr)}
+.c{padding:clamp(20px,3vw,44px);min-height:420px;display:flex;flex-direction:column;justify-content:space-between;border-right:4px solid var(--k);border-bottom:4px solid var(--k);position:relative;overflow:hidden}
+.c:last-child{border-right:0}
+.c h2{font:800 clamp(34px,4.6vw,72px)/.9 var(--f);letter-spacing:-.03em;text-transform:uppercase;position:relative;z-index:1}
+.c p{max-width:28ch;position:relative;z-index:1}.c small{font:700 12px var(--f);letter-spacing:.24em;text-transform:uppercase;position:relative;z-index:1}
+.c:nth-child(1){background:var(--y)}.c:nth-child(2){background:var(--paper)}.c:nth-child(3){background:var(--r);color:var(--paper)}
+.sh{position:absolute;right:-12%;bottom:-14%;width:62%;aspect-ratio:1;transition:rotate 700ms cubic-bezier(.7,0,.2,1)}
+.c:hover .sh{rotate:90deg}
+.c:nth-child(1) .sh{border-radius:50%;background:var(--k)}
+.c:nth-child(2) .sh{background:var(--b)}
+.c:nth-child(3) .sh{background:var(--y);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.num{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:4px solid var(--k)}
+.num div{padding:28px clamp(16px,2vw,32px);border-right:4px solid var(--k)}.num div:last-child{border:0}
+.num b{font:800 clamp(48px,6vw,96px)/1 var(--f);letter-spacing:-.04em;display:block}.num span{font:700 12px var(--f);letter-spacing:.2em;text-transform:uppercase}
+footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px clamp(12px,2vw,28px);font:700 12px var(--f);letter-spacing:.2em;text-transform:uppercase;background:var(--k);color:var(--paper)}
+@media (max-width:860px){
+  nav{grid-template-columns:1fr auto}nav b{grid-column:auto;border-right:0}nav a:not(:last-of-type){display:none}nav a:nth-of-type(3){grid-column:auto;display:block;border-right:0;border-left:4px solid var(--k)}
+  .hero{display:block;height:auto}.t{border-right:0;border-bottom:4px solid var(--k);min-height:62svh;gap:28px}.t h1{font-size:clamp(60px,21vw,120px)}
+  .circ{min-height:300px}.sq{min-height:120px;border-right:0}.bar{min-height:110px;padding:20px;border-right:0}.cta{min-height:92px}
+  .hero>.sq,.hero>.bar,.hero>.cta{display:flex;width:100%}
+  .courses{grid-template-columns:1fr}.c{border-right:0;min-height:320px}.num{grid-template-columns:repeat(2,1fr)}.num div:nth-child(2){border-right:0}.num div:nth-child(-n+2){border-bottom:4px solid var(--k)}
+}
+@media (prefers-reduced-motion:reduce){.circ::after{animation:none}*{transition:none!important}}
+.t h1{line-height:1.02}.circ::before{width:72%}.circ::after{bottom:-2%;right:3%}
+.sq{font-variant-numeric:tabular-nums}.bar{background-image:repeating-linear-gradient(-45deg,transparent 0 9px,#1b4aa81c 9px 11px);background-size:22% 100%;background-position:right;background-repeat:no-repeat}
+@media(max-width:860px){.t{min-height:auto;padding-block:8vw;gap:32px}.circ{min-height:72vw}.circ::after{border-left-width:26vw;border-right-width:26vw;border-bottom-width:46vw}.t h1{font-size:19vw}}
+:where(a,button,input,select,summary,[tabindex],[contenteditable]):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  :where(nav a,button,summary) { min-block-size: 44px; }
+}
+</style>
+</head>
+<body>
+<nav><b>FORM SCHULE</b><a href="#c">课程</a><a href="#n">数据</a><a href="#c">报名</a></nav>
+<header class="hero">
+  <div class="t"><h1>造<em>形</em><br>即思考</h1><p>三年制设计学院。第一年只学圆、方、三角，以及怎样把它们摆对。</p></div>
+  <div class="circ" aria-hidden="true"></div>
+  <div class="sq" aria-hidden="true">1919</div>
+  <div class="bar"><span>下一届开学</span><b>2027 · 09 · 01</b></div>
+  <a class="cta" href="#c">申请入学<i>→</i></a>
+</header>
+<main>
+  <section class="courses" id="c">
+    <article class="c"><small>01 · 基础</small><h2>平面<br>构成</h2><p>点、线、面；色彩三原色；对齐网格。</p><div class="sh" aria-hidden="true"></div></article>
+    <article class="c"><small>02 · 进阶</small><h2>字体<br>与秩序</h2><p>只用一种无衬线，把层级做出来。</p><div class="sh" aria-hidden="true"></div></article>
+    <article class="c"><small>03 · 综合</small><h2>空间<br>与物件</h2><p>从椅子到展厅，同一套几何语言。</p><div class="sh" aria-hidden="true"></div></article>
+  </section>
+  <section class="num" id="n"><div><b>36</b><span>名学生 / 届</span></div><div><b>9</b><span>个工坊</span></div><div><b>0</b><span>装饰性元素</span></div><div><b>3</b><span>种基本色</span></div></section>
+</main>
+<footer><span>Form Schule © 2027</span><span>Red · Yellow · Blue · Black</span></footer>
+</body>
+</html>

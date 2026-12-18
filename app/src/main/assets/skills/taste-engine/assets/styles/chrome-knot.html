@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FOLD FM / 液态铬</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;--chrome-ink:#21152a;color:var(--chrome-ink);background:#f8bedd;font-family:"Archivo","Noto Sans SC",sans-serif}
+main{min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;overflow:hidden;background:radial-gradient(ellipse at 52% 43%,#fff7ee 0,#fbd6f4 40%,transparent 74%),linear-gradient(110deg,#f7a7ce,#f8c8f6 55%,#c8bdfa)}
+header,footer{display:flex;justify-content:space-between;align-items:center;gap:20px;margin:0 4vw;padding:24px 0;font:500 13px "Space Mono","Noto Sans SC",monospace}
+header{border-bottom:2px solid}header b{font:400 23px "Archivo Black",sans-serif;letter-spacing:-.08em}
+header i{font:700 italic 15px "Archivo",sans-serif}
+section{position:relative;display:grid;place-items:center;min-height:580px;isolation:isolate}
+h1{position:absolute;top:1%;margin:0;text-align:center;font:400 clamp(180px,30vw,540px)/.85 "Archivo Black",sans-serif;letter-spacing:-.105em;padding-right:.11em;transform:skewX(-11deg)}
+figure{margin:0;width:min(72vw,82svh);aspect-ratio:1;position:relative;translate:0 3%;z-index:1}
+figure::before{content:"";position:absolute;inset:87% 8% 0;background:radial-gradient(ellipse,#60216157,transparent 65%);z-index:-1}
+canvas{width:100%;display:block;cursor:grab;touch-action:pan-y;filter:drop-shadow(5px 10px 6px #4a114421)}
+canvas:active{cursor:grabbing}
+canvas:focus-visible,button:focus-visible{outline:3px dashed;outline-offset:5px}
+aside{position:absolute;left:4vw;bottom:5%;font-size:15px;line-height:1.65}
+aside strong{display:block;font:400 clamp(26px,3.4vw,64px) "Archivo Black",sans-serif;letter-spacing:-.07em}
+.star{position:absolute;right:5vw;bottom:5%;width:12vw;aspect-ratio:1;background:#fe5225;clip-path:polygon(50% 0,55% 38%,86% 15%,62% 45%,100% 50%,62% 55%,86% 85%,55% 62%,50% 100%,45% 62%,14% 85%,38% 55%,0 50%,38% 45%,14% 15%,45% 38%)}
+footer{border-top:2px solid;margin-top:12px}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+button{border:1.5px solid currentColor;background:transparent;font:inherit;color:inherit;min-height:46px;padding:0 24px;border-radius:90%;cursor:pointer}
+button[aria-pressed=true]{background:var(--chrome-ink);color:#ffdfed;border-color:var(--chrome-ink)}
+@media(max-width:860px){
+ main{margin:0}header,footer{margin:0 5vw;font-size:12px;padding-block:20px}header i{display:none}
+ section{min-height:auto;padding:12vw 0 16px;align-content:center}
+ h1{top:6%;font-size:31vw}figure{width:min(98vw,61svh);translate:0}
+ aside{position:static;justify-self:start;margin-left:6vw}aside strong{font-size:9vw}.star{width:21vw;bottom:7%}
+ footer{flex-direction:column;align-items:start;gap:12px}button{padding-inline:18px}nav{width:100%}button{flex:1}
+}
+</style></head><body>
+<main>
+<header><b>FOLD® FM</b><i>Sound forms / 形状电台</i><span>数字雕塑展　2027</span></header>
+<section>
+<h1>FOLD</h1>
+<figure><canvas width="880" height="880" tabindex="0" role="slider" aria-label="转动金属雕塑" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0"></canvas></figure>
+<aside><strong>Liquid Loop</strong><span id="caption" aria-live="polite">三叶结　/　镜面铬</span></aside>
+<div class="star" aria-hidden="true"></div>
+</section>
+<footer><span>左右拖动或按方向键旋转</span>
+<nav aria-label="金属表面"><button aria-pressed="true">镜面铬</button><button aria-pressed="false">玫瑰金</button><button aria-pressed="false">钴蓝钛</button></nav>
+</footer>
+</main>
+<script>
+const surface=document.querySelector('canvas');
+const ctx=surface.getContext('2d');
+const materials=[[1,.98,1],[1.15,.77,.68],[.39,.68,1.23]];
+const stops=[
+  [-1,54,20,81],[-.75,240,167,229],[-.47,252,221,254],[-.39,92,65,118],
+  [-.34,15,7,35],[-.29,96,65,108],[-.24,226,222,235],[-.05,253,254,255],
+  [-.02,69,85,137],[.02,12,13,40],[.22,80,94,155],[.46,205,224,255],
+  [.63,255,255,255],[.69,245,250,255],[.72,52,47,81],[.83,161,138,182],[1,247,232,243]
+];
+let rotation=0,metal=0,drag,frame;
+function render(size){
+  surface.width=surface.height=size;
+  const image=ctx.createImageData(size,size);
+  const depth=new Float32Array(size*size).fill(-size);
+  const scale=size*.121;
+  const a=rotation*Math.PI/180;
+  // Sweep a tube around a trefoil. Resolve front/back intersections with a depth buffer.
+  for(let i=0;i<2*size;i++){
+    const t=i*Math.PI/size;
+    const u=Math.sin(t)+2*Math.sin(2*t);
+    const v=Math.cos(t)-2*Math.cos(2*t);
+    const z=-Math.sin(3*t);
+    const x=u*Math.cos(a)+z*Math.sin(a);
+    const y=v*.95-(z*Math.cos(a)-u*Math.sin(a))*.312;
+    const cx=size*.5+scale*(x*.97-y*.24);
+    const cy=size*.463-scale*(y*.97+x*.24);
+    const cz=scale*(v*.312+(z*Math.cos(a)-u*Math.sin(a))*.95);
+    const radius=scale*(.79+.13*Math.cos(3*t+.2));
+    for(let row=Math.ceil(cy-radius);row<=cy+radius;row++){
+      const span=radius*radius-(row-cy)**2;
+      const dx=Math.sqrt(span);
+      for(let col=Math.ceil(cx-dx);col<=cx+dx;col++){
+        const index=row*size+col;
+        const front=cz+Math.sqrt(span-(col-cx)**2);
+        if(front>depth[index])depth[index]=front;
+      }
+    }
+  }
+  // Reflect a striped studio environment in the surface normal.
+  for(let k=size;k<depth.length-size;k++){
+    if(depth[k]===-size)continue;
+    const nx=(depth[k-1]-depth[k+1])*.5;
+    const ny=(depth[k-size]-depth[k+size])*.5;
+    const norm=1/(1+nx*nx+ny*ny);
+    const rx=2*nx*norm,ry=-2*ny*norm,rz=2*norm-1;
+    const band=Math.min(.9999,Math.max(-1,ry*.88+rx*.28+.12*Math.sin(rx*5+rz*3)));
+    let j=1;
+    while(band>stops[j][0])j++;
+    const lo=stops[j-1],hi=stops[j];
+    const f=(band-lo[0])/(hi[0]-lo[0]);
+    const light=Math.pow(Math.max(0,rx*.56+ry*.22+rz*.8),50);
+    const rim=(1-Math.sqrt(norm))**3;
+    for(let c=0;c<3;c++){
+      const base=lo[c+1]*(1-f)+hi[c+1]*f;
+      image.data[4*k+c]=base*materials[metal][c]*(.91+.09*rz)+light*166+rim*155;
+    }
+    image.data[4*k+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  surface.setAttribute('aria-valuenow',Math.round(rotation)%360);
+}
+function turn(value){
+  rotation=((value%360)+360)%360;
+  cancelAnimationFrame(frame);
+  frame=requestAnimationFrame(()=>render(drag?336:880));
+}
+surface.onpointerdown=e=>{
+  drag={start:e.clientX,angle:rotation};
+  surface.setPointerCapture(e.pointerId);
+};
+surface.onpointermove=e=>{if(drag)turn(drag.angle+(e.clientX-drag.start)*270/surface.clientWidth)};
+surface.onlostpointercapture=()=>{drag=null;turn(rotation)};
+surface.onkeydown=e=>{
+  const angles={ArrowRight:rotation+10,ArrowLeft:rotation-10,ArrowUp:rotation+10,ArrowDown:rotation-10,Home:0,End:359};
+  if(Object.hasOwn(angles,e.key)){e.preventDefault();turn(angles[e.key])}
+};
+const buttons=document.querySelectorAll('button');
+buttons.forEach((button,index)=>button.onclick=()=>{
+  metal=index;
+  buttons.forEach(b=>b.setAttribute('aria-pressed',b===button));
+  document.querySelector('#caption').textContent='三叶结　/　'+button.textContent;
+  turn(rotation);
+});
+render(880);
+</script>
+</body></html>

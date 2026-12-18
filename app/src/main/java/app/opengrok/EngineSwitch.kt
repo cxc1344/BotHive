@@ -37,6 +37,8 @@ object EngineSwitch {
     const val CLI = "cli"
     val CLI_ENGINES = listOf("codex", "claude", "antigravity")
 
+    internal fun deviceDraft() = Bot(AGENT_ID, "Agent", MAIN_AGENT_PROMPT, "", "", "", shellApproval = true)
+
     fun modeOf(b: Bot): String = if (b.isCli) CLI else KEY
 
     /** The CLI engine a switch to CLI mode should use: the current one, the parked one, a logged-in one, or codex. */
@@ -56,6 +58,8 @@ object EngineSwitch {
         val same = from.first == engine
         return b.copy(
             engine = engine,
+            computer = if (b.id == AGENT_ID) "local" else b.computer,
+            cloudMachineId = if (b.id == AGENT_ID) "" else b.cloudMachineId,
             cliModel = if (same) from.second else "",
             cliEffort = if (same) from.third else "",
             parkedEngine = engine, parkedCliModel = if (same) from.second else "", parkedCliEffort = if (same) from.third else "",
@@ -76,7 +80,8 @@ object EngineSwitch {
         val st = backends.firstOrNull { it.optString("id") == engine } ?: return "${CliParsers.engineLabel(engine)} 不可用"
         return when {
             !st.optBoolean("installed") -> "${CliParsers.engineLabel(engine)} 还没安装"
-            !st.optBoolean("loggedIn") -> "${CliParsers.engineLabel(engine)} 还没登录"
+            !st.optBoolean("runnable", true) -> "${CliParsers.engineLabel(engine)} 已安装但不能运行"
+            !st.optBoolean("authVerified", st.optBoolean("loggedIn")) -> "${CliParsers.engineLabel(engine)} 还没登录"
             else -> null
         }
     }
@@ -102,6 +107,8 @@ object EngineSwitch {
         .put("parkedEngine", b.parkedEngine).put("parkedCliModel", b.parkedCliModel).put("parkedCliEffort", b.parkedCliEffort)
         .put("handoff", b.handoff)
         .put("bixRoot", b.bixRoot).put("bixTouchedAt", b.bixTouchedAt)
+        .put("bixDialogueProvider", b.bixDialogueProvider).put("bixDialogueModel", b.bixDialogueModel)
+        .put("bixTaskModel", b.bixTaskModel).put("bixTaskEffort", b.bixTaskEffort)
 
     /** Reads what [writeFields] wrote (older files without them load as Key mode with defaults). */
     fun readFields(o: JSONObject, b: Bot): Bot = b.copy(
@@ -111,7 +118,9 @@ object EngineSwitch {
         allowDispatch = o.optBoolean("allowDispatch", true), avatar = o.optString("avatar"),
         parkedEngine = o.optString("parkedEngine"), parkedCliModel = o.optString("parkedCliModel"),
         parkedCliEffort = o.optString("parkedCliEffort"), handoff = o.optString("handoff"),
-        bixRoot = b.id != AGENT_ID && o.optBoolean("bixRoot"), bixTouchedAt = o.optLong("bixTouchedAt")
+        bixRoot = b.id != AGENT_ID && o.optBoolean("bixRoot"), bixTouchedAt = o.optLong("bixTouchedAt"),
+        bixDialogueProvider = o.optString("bixDialogueProvider").take(128), bixDialogueModel = o.optString("bixDialogueModel").take(160),
+        bixTaskModel = o.optString("bixTaskModel").take(160), bixTaskEffort = o.optString("bixTaskEffort").take(50)
     )
 
     fun chatKeyOf(botId: String) = if (botId == AGENT_ID) AGENT_ID else "bot:$botId"
@@ -119,7 +128,8 @@ object EngineSwitch {
     // -------------------------------------------------------------------------- side effects
 
     suspend fun isBusy(store: Store, b: Bot): Boolean {
-        if (withContext(Dispatchers.Main) { chatKeyOf(b.id) in store.busy || CliAgents.working.containsKey(b.id) }) return true
+        if (withContext(Dispatchers.Main) { chatKeyOf(b.id) in store.busy || CliAgents.working.containsKey(b.id) ||
+                BixDialogue.workKey(b.id) in store.busy || store.bixDialogue.routing[b.id] == true || store.bixDialogue.taskBusy[b.id] == true || store.bixDelegation.isBusy(b.id) }) return true
         if (!b.isCli || b.cliSessionId.isBlank()) return false
         val st = runCatching { CliAgents.status(store, b.id).optString("state") }.getOrDefault("")
         return st == "running" || st == "starting"
@@ -145,13 +155,16 @@ object EngineSwitch {
     }
 
     private suspend fun bothiveRecent(store: Store, b: Bot): List<Pair<String, String>> = withContext(Dispatchers.Main) {
-        store.chat(chatKeyOf(b.id)).filter { (it.role == "user" || it.role == "assistant") && it.text.isNotBlank() }
+        store.chat(chatKeyOf(b.id)).filter { !it.handoffResultData && (it.role == "user" || it.role == "assistant") && it.text.isNotBlank() }
             .takeLast(12).map { m -> (if (m.from == null) "用户" else store.botName(m.from)) to m.text }
     }
 
     /** Switches [botId] to [target] (KEY / CLI; [engine] for CLI). Returns the saved Bot, or null when saving failed. */
     suspend fun apply(store: Store, botId: String, target: String, engine: String): Bot? {
-        val b = withContext(Dispatchers.Main) { store.anyBot(botId) } ?: return null
+        val b = withContext(Dispatchers.Main) { store.anyBot(botId) }
+            ?: (if (botId == AGENT_ID && target == CLI) deviceDraft() else return null)
+        if (withContext(Dispatchers.Main) { store.bixDialogue.taskBusy[botId] == true ||
+                BixDialogue.workKey(botId) in store.busy || store.bixDialogue.routing[botId] == true || store.bixDelegation.isBusy(botId) }) return null
         val nb: Bot
         var note: String? = null
         if (target == KEY) {
@@ -192,18 +205,35 @@ fun EngineModeSwitch(store: Store, bot: Bot, go: (Screen) -> Unit) {
     val engines = EngineSwitch.CLI_ENGINES + backends.map { it.optString("id") }.filter { it.startsWith("acp:") }
 
     fun attempt(target: String, engine: String) {
+        if (working) return
         notReady = null
-        val why = if (target == EngineSwitch.KEY) EngineSwitch.keyReadiness(store.resolved(bot)) else EngineSwitch.cliReadiness(engine, backends)
-        if (why != null) {
-            notReady = why to if (target == EngineSwitch.KEY) (if (bot.id == AGENT_ID) Screen.AgentSettings else Screen.EditBot(bot.id))
-                else if (backends.isEmpty()) Screen.CliHub else Screen.CliEngine(engine)
+        if (store.bixDialogue.taskBusy[bot.id] == true || BixDialogue.workKey(bot.id) in store.busy || store.bixDialogue.routing[bot.id] == true || store.bixDelegation.isBusy(bot.id)) {
+            notReady = "这个 Bot 还有对话或任务在跑，结束后再切换引擎。" to Screen.Home
+            return
+        }
+        if (target == EngineSwitch.CLI && Disclaimer.needsPrompt(store.appContext())) {
+            notReady = "请先在 CLI 舱确认本机运行说明" to Screen.CliHub
             return
         }
         scope.launch {
             working = true
-            if (EngineSwitch.isBusy(store, bot)) askStop = target to engine
-            else EngineSwitch.apply(store, bot.id, target, engine)
-            working = false
+            try {
+                val checked = if (target != EngineSwitch.CLI) emptyList() else {
+                    val ctx = store.appContext()
+                    val id = java.net.URLEncoder.encode(engine, "UTF-8")
+                    val reply = runCatching { CliHub.aget(ctx, "/v1/backends?engine=$id&refresh=1", 25) }.getOrNull()
+                    val row = reply?.optJSONArray("backends")?.optJSONObject(0)
+                    listOfNotNull(row?.takeIf { it.optString("id") == engine })
+                }
+                val why = if (target == EngineSwitch.KEY) EngineSwitch.keyReadiness(store.resolved(bot)) else EngineSwitch.cliReadiness(engine, checked)
+                if (why != null) {
+                    notReady = why to if (target == EngineSwitch.KEY) (if (bot.id == AGENT_ID) Screen.EditAgent else Screen.EditBot(bot.id))
+                        else Screen.CliEngine(engine)
+                    return@launch
+                }
+                if (EngineSwitch.isBusy(store, bot)) askStop = target to engine
+                else EngineSwitch.apply(store, bot.id, target, engine)
+            } finally { working = false }
         }
     }
 
@@ -217,7 +247,7 @@ fun EngineModeSwitch(store: Store, bot: Bot, go: (Screen) -> Unit) {
             else "用 BotHive 自己的引擎（${store.resolved(bot).model.ifBlank { "未选模型" }}）。切到 CLI 引擎会恢复上次用的引擎和模型。",
             style = HiveType.caption
         )
-        if (bot.isCli) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             engines.forEach { e ->
                 HiveChipPill(CliParsers.engineLabel(e) + if (e in loggedIn || backends.isEmpty()) "" else "（未就绪）", bot.engine == e,
                     onClick = { if (bot.engine != e && !working) attempt(EngineSwitch.CLI, e) })
@@ -258,7 +288,7 @@ fun EngineModeSwitch(store: Store, bot: Bot, go: (Screen) -> Unit) {
 /** Quick toggle from a chat header menu. */
 @Composable
 fun EngineSwitchDialog(store: Store, botId: String, go: (Screen) -> Unit, onDismiss: () -> Unit) {
-    val bot = store.anyBot(botId) ?: run { onDismiss(); return }
+    val bot = store.anyBot(botId) ?: if (botId == AGENT_ID) EngineSwitch.deviceDraft() else run { onDismiss(); return }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("切换引擎 · ${bot.name}") },

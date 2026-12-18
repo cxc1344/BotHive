@@ -1,23 +1,12 @@
-# 12 · 16-Style Aesthetic Universe, 10 Art-Typography Recipes & 12 Next-Gen Motion Effects
+# 12 · Art typography and motion studies
 
-Never trap users inside a single "Claude warm paper" look. Taste Engine v4.5 ships **24 curated styles across 16 distinct layout architectures** (`data/styles.json`), a **Pre-Build Interactive Style Previewer (`scripts/preview-styles.mjs`)**, **10 zero-image Art-Typography treatments**, and **12 GPU-composited motion recipes**.
+## 1. Choose for the brief
 
----
+Use `node scripts/choose.mjs --catalog`. Read `references/17-choosing-a-style.md` for ambiguity and original candidate sketches. Use the live specimens for calibration or an explicit request to browse the collection.
 
-## 1. Pre-Build Style Discovery & Live Visual Preview (Gate 0.5)
-When the user does NOT explicitly name a visual style:
-1. Ask **1 concise question** or immediately deal 3–4 maximally contrasting styles from `data/styles.json` (never 4 clones of the same white paper style!).
-2. Run `node "<skill-root>/scripts/preview-styles.mjs" --title "<project>" --styles <id1,id2,id3,id4> --out style-preview.html` to generate a **live visual preview gallery** showing real palettes, real art-typography, real surfaces, and real motion cues.
-3. Let the user pick their favorite visually, then lock that style's tokens across the entire build.
+## 2. Style index
 
----
-
-## 2. The 16 Anti-Slop Visual Styles (`data/styles.json`)
-- **Light / Warm / Cultural**: `claude-warm-editorial` (暖纸编辑部), `kyoto-washi-ink` (京都和纸墨韵), `song-celadon-porcelain` (宋瓷天青雅集), `nordic-ceramic-atelier` (北欧陶土工作室), `risograph-zine-press` (孔版印刷独立志).
-- **Precision / Architectural / Hardware**: `swiss-international-grid` (瑞士国际网格), `bauhaus-primary-construct` (包豪斯几何构成), `tactile-skeuo-hardware` (拟真合成器硬件), `aero-frosted-daylight` (日光清透空气感), `ios27-liquid-glass` (iOS 27 液态玻璃).
-- **Dark / Optical / Flagship**: `nothing-industrial-warmth` (工业极简机械), `obsidian-jet-mirror` (玄黑镜银静物), `smoke-gold-machined` (烟金精密切削), `linear-stealth-carbon` (冷碳精密工具), `museum-dark-gallery` (暗场美术馆展柜), `cyber-amber-horizon` (琥珀地平线光场).
-
----
+Use the IDs from `data/styles.json`. Each record provides a working specimen, structural signatures, visual tokens, mobile composition and proof action. The catalog is the source of truth for IDs and counts.
 
 ## 3. 10 High-Craft Art-Typography Recipes (Pure CSS / SVG, Zero Slop)
 1. **Outline-to-Fill Kinetic Stroke (镂空描边填充字)**: `-webkit-text-stroke: 1.2px currentColor; color: transparent;` transitioning smoothly to solid ink on hover/scroll progress.

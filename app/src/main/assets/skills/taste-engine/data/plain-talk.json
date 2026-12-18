@@ -1,0 +1,1775 @@
+{
+  "version": "5.5.0",
+  "note": "84 条中英大白话 → 高级审美 / 大厂排版 / 丝滑动效 / iOS 27 液态玻璃 / 物理交互与零素材拟音 / 响应式与炫技映射库",
+  "entries": [
+    {
+      "id": "ai-slop-look",
+      "term": "去 AI 味 / 克制壳层 (Quiet Chrome)",
+      "en": "De-slop & Quiet Chrome",
+      "triggers": [
+        "看着有点土",
+        "一股AI味",
+        "太塑料了",
+        "紫蓝渐变好丑",
+        "像模板",
+        "太花哨",
+        "廉价感",
+        "looks AI generated",
+        "slop"
+      ],
+      "say": "剥离全局装饰性渐变、霓虹发光与 emoji 徽章；导航与容器降噪为中性表面，只留 1 个强调色（占比 <8%）与 1–2 个高质感内容焦点。",
+      "trap": "去 AI 味不是删成惨白骨架，去掉廉价特效后必须靠字号对比、精准细线和真实产品焦点撑起辨识度。",
+      "pairs": [
+        "claude-editorial",
+        "surface-hierarchy"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "claude-editorial",
+      "term": "Claude 编辑级高级审美 (Warm Editorial Craft)",
+      "en": "Warm Editorial Restraint",
+      "triggers": [
+        "像Claude那种高级感",
+        "克制高级",
+        "杂志感",
+        "耐看",
+        "温润",
+        "不要冷冰冰",
+        "高级感",
+        "editorial"
+      ],
+      "say": "采用温润纸白/暖灰底色（#F7F5F0）配深炭墨字（#181816），主标题用衬线或高辨识度无衬线收紧字距（-0.03em），正文行宽 58–66ch，用 1px 细线替代厚重阴影。",
+      "trap": "纯白 #FFFFFF 配纯黑 #000000 与硬黑边框会显得刺眼廉价；高级温润感来自极低饱和暖调中性色阶。",
+      "pairs": [
+        "ai-slop-look",
+        "breathing-room"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "dark-mode-muddy",
+      "term": "深色模式明度阶梯 (Tonal Dark Elevation)",
+      "en": "Dark Mode Luminance",
+      "triggers": [
+        "暗黑模式发灰",
+        "黑漆漆一团",
+        "深色看不清边界",
+        "dark mode ugly",
+        "muddy dark"
+      ],
+      "say": "深色画布用深炭底（#0A0B0D）而非死黑，按层级逐级微提表面明度（#121316 → #1A1C20），用 1px 低透明亮边（rgba(255,255,255,0.08)）替代黑底阴影。",
+      "trap": "深色模式下加黑色大投影完全看不见，导致卡片边界融成一团；且正文忌用纯白 #FFF 刺眼，应降为 #ECEAE4。",
+      "pairs": [
+        "surface-hierarchy",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "surface-hierarchy",
+      "term": "表面明度层级 (Surface Luminance Hierarchy)",
+      "en": "Tonal Elevation",
+      "triggers": [
+        "分不清主次",
+        "一片白",
+        "层次感不够",
+        "卡片浮不起来",
+        "扁平糊成一团",
+        "no hierarchy"
+      ],
+      "say": "建立 3 级极细微的表面明度阶梯（画布 Canvas → 容器 Surface → 浮层 Elevated）配 1px 半透明描边，减少脏灰大阴影。",
+      "trap": "给每个小块都套一层带大阴影的卡片只会制造“盒中盒”视觉噪音。",
+      "pairs": [
+        "claude-editorial",
+        "breathing-room"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "breathing-room",
+      "term": "呼吸感与 8px 节奏 (Spatial Rhythm)",
+      "en": "Spacing Rhythm",
+      "triggers": [
+        "太挤了",
+        "不透气",
+        "密密麻麻",
+        "看着累",
+        "排版好乱",
+        "cramped",
+        "cluttered"
+      ],
+      "say": "严格执行 8px 倍数间距系统：区块垂直间距 80–120px，卡片内边距 ≥24px，确保组内紧、组间松（亲密性原则）。",
+      "trap": "全页统一用 gap-4 会让标题与所属正文的距离和上一区块一样近，层级瞬间扁平。",
+      "pairs": [
+        "bigtech-grid",
+        "editorial-typography"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "bigtech-grid",
+      "term": "大厂排版骨架 (Big-Tech Layout Grammar)",
+      "en": "Big-Tech Layout Blueprint",
+      "triggers": [
+        "像大厂官网",
+        "苹果官网那种",
+        "Linear那种",
+        "Stripe那种",
+        "Vercel那种",
+        "高级排版",
+        "大厂风格"
+      ],
+      "say": "按产品品类锁定单一布局骨架（内容选 Anthropic 编辑栅格、硬件选 Apple 舞台章节、开发工具选 Linear/Vercel 1px 精密网格），强制左右外缘严格对齐。",
+      "trap": "把 Apple 居中大海报、Linear 暗黑网格和 Stripe 斜切块混在一页里会导致视觉割裂。",
+      "pairs": [
+        "breathing-room",
+        "concentric-radius"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "concentric-radius",
+      "term": "同心圆角法则 (Concentric Border Radius)",
+      "en": "Concentric Radii",
+      "triggers": [
+        "圆角看着怪",
+        "卡片里面套按钮不协调",
+        "边缘不贴合",
+        "weird border radius",
+        "太肥了",
+        "方框太肥",
+        "圆角再圆一点",
+        "不够圆润"
+      ],
+      "say": "嵌套圆角严格遵守 `R_outer = R_inner + padding`（如内卡片 12px + 8px 内边距 → 外壳 20px），保持视觉同心弧度。",
+      "trap": "内外都写一样的 `rounded-xl` 会让四角缝隙明显变宽，一眼露出粗糙感。",
+      "pairs": [
+        "bigtech-grid",
+        "surface-hierarchy"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "editorial-typography",
+      "term": "光学排版与等宽数字 (Optical Typography)",
+      "en": "Optical Sizing & Tabular Nums",
+      "triggers": [
+        "字看着不好看",
+        "标题没气势",
+        "文字松散",
+        "数字对齐乱了",
+        "倒计时在晃",
+        "fonts look generic"
+      ],
+      "say": "大标题（≥32px）收紧字距（-0.025em ~ -0.04em）与行高（1.05–1.15）；正文行高 1.55–1.65；金额/KPI/计时器强制启用 `font-variant-numeric: tabular-nums`。",
+      "trap": "不加 `tabular-nums` 时，数字从 1 变 8 会引起整行水平抖动。",
+      "pairs": [
+        "claude-editorial",
+        "reading-measure"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "reading-measure",
+      "term": "舒适阅读行宽 (Optimal Reading Measure)",
+      "en": "Line Length & Reflow",
+      "triggers": [
+        "字太长读着累",
+        "一行铺满全屏",
+        "长文难读",
+        "lines too wide"
+      ],
+      "say": "正文段落最大宽度严格限制在 `55–68ch`（中文约 30–38 字/行），长 URL 与长 Token 允许安全换行不撑破容器。",
+      "trap": "宽屏显示器上让文字横跨 1400px，人眼换行时极易看串行。",
+      "pairs": [
+        "editorial-typography",
+        "breathing-room"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "table-craft",
+      "term": "高密度数据表格规范 (Editorial Data Table)",
+      "en": "Data Table Polish",
+      "triggers": [
+        "表格太丑",
+        "数据对不齐",
+        "表格密密麻麻",
+        "ugly table"
+      ],
+      "say": "表头降噪（12px 弱化字色 + 1px 底线），数字列右对齐并开 `tabular-nums`，文本列左对齐，去竖线留横线，行高 ≥44px 并配柔和悬停高亮。",
+      "trap": "Excel 式四面黑框格子 + 数字居中对齐会让专业数据表瞬间变廉价。",
+      "pairs": [
+        "editorial-typography",
+        "surface-hierarchy"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "hard-cut-transition",
+      "term": "丝滑界面切换与共享元素变形 (View Transitions)",
+      "en": "Spatial Continuity",
+      "triggers": [
+        "切页面太生硬",
+        "一下就跳过去了",
+        "切换不够丝滑",
+        "想要丝滑过渡",
+        "页面转场",
+        "hard cut",
+        "jarring"
+      ],
+      "say": "使用原生 `document.startViewTransition()` 或共享几何体变形连接前后视图：同级 Tab 方向感知切换（220–260ms ease-out），卡片进详情共享元素展开。",
+      "trap": "整页做 600ms 缓慢淡入淡出，高频使用时会严重拖慢节奏；切页必须 ≤280ms 且可打断。",
+      "pairs": [
+        "spring-physics",
+        "motion-performance"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "spring-physics",
+      "term": "可中断弹簧物理 (Interruptible Spring)",
+      "en": "Spring Physics & Velocity",
+      "triggers": [
+        "动效很机械",
+        "像PPT",
+        "太死板",
+        "想要果冻感",
+        "跟手",
+        "回弹自然",
+        "feels robotic",
+        "伸缩回弹",
+        "展开回弹",
+        "缩回回弹",
+        "弹性展开"
+      ],
+      "say": "所有展开/缩回、胶囊变形与卡片堆叠强制使用弹性伸缩回弹曲线（展开 `cubic-bezier(0.34, 1.38, 0.64, 1)` / 缩回 `cubic-bezier(0.32, 1.24, 0.56, 1)` 或弹簧物理 stiffness 380 / damping 30），支持中途随时打断反转。",
+      "trap": "阻尼过低会让按钮像劣质弹簧乱晃；动画期间锁死点击会让用户觉得卡顿。",
+      "pairs": [
+        "hard-cut-transition",
+        "press-feedback"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "press-feedback",
+      "term": "零延迟按压与锚点展开 (Tactile Press & Origin)",
+      "en": "Zero-Latency Tactile Feedback",
+      "triggers": [
+        "点了没感觉",
+        "反馈迟钝",
+        "按钮好死板",
+        "菜单弹出来很怪",
+        "unresponsive"
+      ],
+      "say": "按钮在 `pointerdown` 瞬间触发 `scale(0.97)`（≤100ms）；下拉菜单/Popover 锁定触发源的 `transform-origin` 以 `scale(0.95)→1` 展开。",
+      "trap": "Popover 从屏幕中央凭空弹出会切断用户视线与点击按钮之间的因果联系。",
+      "pairs": [
+        "spring-physics",
+        "motion-performance"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "motion-performance",
+      "term": "合成层高帧率红线 (Compositor-Only Motion)",
+      "en": "60/120fps Performance",
+      "triggers": [
+        "动画掉帧",
+        "手机上很卡",
+        "滑动卡顿",
+        "发烫",
+        "laggy",
+        "janky"
+      ],
+      "say": "仅动画 `transform`、`opacity`、`clip-path`；严禁 `transition: all` 及对 `width/height/top/left` 做动画；强制适配 `prefers-reduced-motion`。",
+      "trap": "在高频滚动里修改布局属性或大面积叠加高半径 `backdrop-filter`，移动端瞬间掉到 20fps。",
+      "pairs": [
+        "hard-cut-transition",
+        "ios27-liquid-glass"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "stagger-rhythm",
+      "term": "编排节奏与交错入场 (Motion Choreography)",
+      "en": "Stagger & Stillness",
+      "triggers": [
+        "同时乱动",
+        "花里胡哨",
+        "一个个出来太慢",
+        "too much motion",
+        "chaotic animation"
+      ],
+      "say": "同一事件触发多元素运动时采用 25–45ms 交错延迟，且总编排预算不超过 200ms；非核心背景保持静止以衬托主角运动。",
+      "trap": "15 个列表项每项延迟 100ms 会让最后一项等 1.5 秒才出现。",
+      "pairs": [
+        "hard-cut-transition",
+        "motion-performance"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "ios27-liquid-glass",
+      "term": "Apple iOS 27 液态玻璃 (iOS 27 Liquid Glass)",
+      "en": "iOS 27 Liquid Glass Spec",
+      "triggers": [
+        "液态玻璃",
+        "苹果玻璃",
+        "iOS27",
+        "iOS 27",
+        "通透玻璃",
+        "流体玻璃",
+        "磨砂不够高级",
+        "liquid glass"
+      ],
+      "say": "仅用于悬浮功能层（导航/工具栏/胶囊控件）；内置 Clear↔Default↔Tinted 连续滑块、边缘暗化对比带、内外双高光扩散、Scroll Edge 滚动压暗、指针追光与弹簧变形。",
+      "trap": "只写 `opacity + blur` 只是塑料磨砂；严禁玻璃叠玻璃；必须独立实现 `prefers-reduced-transparency` 与 `prefers-contrast` 覆写。",
+      "pairs": [
+        "glass-contrast",
+        "glass-morph",
+        "motion-performance"
+      ],
+      "load_ref": "references/04-ios27-liquid-glass.md"
+    },
+    {
+      "id": "glass-contrast",
+      "term": "玻璃可读性与滚动边缘分离 (Scroll-Edge & Contrast)",
+      "en": "Glass Legibility",
+      "triggers": [
+        "玻璃上字看不清",
+        "背景太花文字糊了",
+        "顶部栏和正文混在一起",
+        "unreadable glass"
+      ],
+      "say": "采用 iOS 27 自动 Scroll-Edge 柔和渐变压暗层隔离滚动正文，前景文字保证 WCAG AA（≥4.5:1），高光背景自动加深玻璃边缘暗化与不透明度。",
+      "trap": "试图仅靠把字体加粗来解决低对比度问题，在复杂照片背景上依然不可读。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "surface-hierarchy"
+      ],
+      "load_ref": "references/04-ios27-liquid-glass.md"
+    },
+    {
+      "id": "glass-morph",
+      "term": "液态玻璃共享几何融合 (Glass Container Morph)",
+      "en": "Fluid Glass Morphing",
+      "triggers": [
+        "玻璃变形",
+        "按钮展开成搜索栏",
+        "胶囊融合",
+        "果冻合并",
+        "glass morph"
+      ],
+      "say": "原生端用 `GlassEffectContainer` + `@Namespace` + `glassEffectID`；Web 端通过共享容器边界弹簧变形（`border-radius` + `transform`）与内部图标交叉淡化实现。",
+      "trap": "把相邻玻璃按钮做成独立淡出再淡入，完全丢失液态融合的物理连贯感。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "spring-physics"
+      ],
+      "load_ref": "references/04-ios27-liquid-glass.md"
+    },
+    {
+      "id": "mobile-safe-area",
+      "term": "移动端安全区适配 (Safe Area Inset)",
+      "en": "iOS/Android Safe Area",
+      "triggers": [
+        "底下按钮被黑杠挡住",
+        "刘海挡住了",
+        "吸底栏贴太死",
+        "bottom bar cut off",
+        "notch"
+      ],
+      "say": "吸底操作栏叠加 `padding-bottom: env(safe-area-inset-bottom)`，并同步给上方滚动列表预留等高底部留白。",
+      "trap": "只给按钮加了安全区却忘了给列表加底部内边距，导致最后一条内容永远被吸底栏盖住。",
+      "pairs": [
+        "scroll-lock",
+        "keyboard-avoidance"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "scroll-lock",
+      "term": "弹层滚动穿透与位置还原 (Scroll Lock & Restore)",
+      "en": "Modal Scroll Chaining",
+      "triggers": [
+        "弹窗底下还能滑",
+        "关掉弹窗跳回顶部",
+        "背景跟着滚",
+        "background scrolls behind modal"
+      ],
+      "say": "弹层打开时冻结背景滚动（`overscroll-behavior: contain` + 记录并锁定 `scrollTop`），关闭瞬间无感还原原滚动位置。",
+      "trap": "直接给 `body` 设 `overflow: hidden` 在 iOS Safari 上会导致页面瞬间闪回顶部。",
+      "pairs": [
+        "mobile-safe-area",
+        "press-feedback"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "keyboard-avoidance",
+      "term": "软键盘顶起与视口适配 (Virtual Keyboard Viewport)",
+      "en": "Keyboard Avoidance",
+      "triggers": [
+        "键盘挡住输入框",
+        "输入法把页面顶乱了",
+        "keyboard covers input"
+      ],
+      "say": "使用 `100dvh` 替代 `100vh`，配合 `visualViewport` 监听动态抬升底部输入条，避免固定定位元素被软键盘遮挡。",
+      "trap": "写死 `height: 100vh` 在移动端浏览器地址栏伸缩和键盘弹出时必然出现截断或双重滚动条。",
+      "pairs": [
+        "mobile-safe-area"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "cls-layout-shift",
+      "term": "图片宽高比占位与零跳动 (Aspect Ratio / Zero CLS)",
+      "en": "Prevent Layout Shift",
+      "triggers": [
+        "图片加载完页面往下跳",
+        "点错按钮了",
+        "画面闪跳",
+        "layout shift",
+        "jumping page"
+      ],
+      "say": "所有图片、视频与异步卡片必须预设明确 `aspect-ratio` 或固定容器高度，加载中展示低对比微弱骨架屏并平滑淡入。",
+      "trap": "不写尺寸属性让图片异步撑开容器，会导致用户正要点击时按钮突然下移。",
+      "pairs": [
+        "skeleton-loading",
+        "breathing-room"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "skeleton-loading",
+      "term": "骨架屏(鱼骨图)预览与渐变出图 (Skeleton-to-Crossfade Reveal)",
+      "en": "Loading & Optimistic UI",
+      "triggers": [
+        "加载白屏",
+        "转圈太丑",
+        "点完等半天",
+        "blank loading",
+        "spinner",
+        "鱼骨图",
+        "鱼骨图预览",
+        "骨架屏",
+        "渐变出图",
+        "先出骨架再出图",
+        "skeleton reveal"
+      ],
+      "say": "加载图片/卡片/列表时先渲染与真实结构 1:1 对齐的低对比静默骨架屏（鱼骨图占位，严禁跳动 CLS），资源就绪后以 260ms `opacity 0→1` + 轻微 `blur(6px)→0` + `scale(1.01)→1` 平滑渐变出图，禁止生硬闪现。",
+      "trap": "骨架屏高度与真实内容不一致导致出图瞬间整页往下跳（CLS），或使用高对比度刺眼扫光动画制造焦虑感。",
+      "pairs": [
+        "cls-layout-shift",
+        "empty-state"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "empty-state",
+      "term": "有引导力的空状态 (Actionable Empty State)",
+      "en": "Empty & Error States",
+      "triggers": [
+        "一条数据都没有的时候",
+        "空页面好丑",
+        "空白一片",
+        "empty state"
+      ],
+      "say": "空状态包含一句直白说明 + 一个明确主操作按钮（如“导入示例”或“新建第一条”），不塞廉价大插画和空洞鸡汤。",
+      "trap": "只写灰字“暂无数据”会把新用户困在死胡同里。",
+      "pairs": [
+        "skeleton-loading",
+        "microcopy-craft"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "microcopy-craft",
+      "term": "人话微文案与去营销腔 (Plain Microcopy)",
+      "en": "Clear UX Copy",
+      "triggers": [
+        "文案太假",
+        "AI腔太重",
+        "赋能闭环",
+        "按钮字看不懂",
+        "buzzwords",
+        "shouty copy"
+      ],
+      "say": "删掉“赋能/全链路/无缝协同/Supercharge”等空洞词，用动词+具体结果的直白表达（如“导出 PDF 卷宗”“3 秒完成审计”）；错误提示必须说明原因与下一步解法。",
+      "trap": "弹窗按钮只写“确定/取消”不写动作本身，用户极易误删数据。",
+      "pairs": [
+        "ai-slop-look",
+        "empty-state"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "toast-placement",
+      "term": "非侵入式轻提示 (Non-Blocking Toast)",
+      "en": "Toast & Notification Craft",
+      "triggers": [
+        "提示挡住按钮了",
+        "弹窗太烦人",
+        "toast乱飞",
+        "annoying alert"
+      ],
+      "say": "轻量反馈用底部/右上角堆叠式 Toast（参考 Sonner），支持滑动关闭、悬停暂停倒计时、最多同时可见 3 条且自动避让关键操作区。",
+      "trap": "用 `window.alert()` 或阻断式大模态框提示“已复制”，严重打断操作流。",
+      "pairs": [
+        "press-feedback",
+        "spring-physics"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "drawer-gesture",
+      "term": "跟手抽屉与橡皮筋回弹 (Swipeable Sheet & Rubber-Banding)",
+      "en": "Gesture Sheet",
+      "triggers": [
+        "抽屉拉不动",
+        "下拉关闭不顺手",
+        "拉到头卡死了",
+        "sheet feels stiff"
+      ],
+      "say": "底部抽屉实现 1:1 指针跟随，拖过阈值或甩动速度达标时继承初速度平滑收起，越界时施加阻尼橡皮筋效应（rubber-banding）。",
+      "trap": "抽屉只能点右上角小叉号关闭、不支持下拉手势，在手机上极度反直觉。",
+      "pairs": [
+        "spring-physics",
+        "scroll-lock"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "focus-a11y",
+      "term": "键盘焦点环与无障碍 (Focus Ring & Keyboard Nav)",
+      "en": "Accessibility Craft",
+      "triggers": [
+        "键盘不能操作",
+        "焦点框被切掉了",
+        "Tab切不过去",
+        "accessibility",
+        "focus ring clipped"
+      ],
+      "say": "所有交互元素使用原生 `<button>`/`<a>` 语义，保留清晰的 `:focus-visible` 焦点环（外扩 `outline-offset: 2px` 避免被 `overflow: hidden` 裁掉），图标按钮必带 `aria-label`。",
+      "trap": "粗暴写 `outline: none` 且不补替代焦点样式，会让键盘与屏幕阅读器用户彻底失明。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "press-feedback"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "responsive-reflow",
+      "term": "多端断点与防溢出 (Responsive Reflow)",
+      "en": "Responsive Discipline",
+      "triggers": [
+        "手机上溢出了",
+        "出现横向滚动条",
+        "窄屏挤坏了",
+        "horizontal scroll",
+        "mobile broken"
+      ],
+      "say": "核心验证 1440px 与 390px 双断点：栅格自动降维单列，导航折叠为清晰抽屉/底栏，标签组自动换行或 `+n` 折叠，严禁出现意外横向滚动条。",
+      "trap": "用固定像素宽度（如 `width: 520px`）写弹窗或图表容器，在 390px 手机上直接切掉右侧内容。",
+      "pairs": [
+        "breathing-room",
+        "mobile-safe-area"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "card-hover-restraint",
+      "term": "克制卡片悬停反馈 (Quiet Hover Lift)",
+      "en": "Micro-Hover Discipline",
+      "triggers": [
+        "悬停太夸张",
+        "鼠标放上去乱跳",
+        "hover太土",
+        "bouncy hover"
+      ],
+      "say": "可点击卡片悬停仅做 `translateY(-2px)` + 描边微亮（160ms ease-out），内部配图微缩放 `scale(1.02)`；纯展示静态卡片严禁加悬停抬起以免误导点击。",
+      "trap": "给不可点击的文字介绍卡片加上 `hover:scale-105`，用户狂点半天没反应会以为页面坏了。",
+      "pairs": [
+        "press-feedback",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/03-fluid-transitions.md"
+    },
+    {
+      "id": "chart-slop",
+      "term": "杂志级克制数据图表 (Editorial Data Visualization)",
+      "en": "Anti-Slop Charts",
+      "triggers": [
+        "图表太丑",
+        "像默认ECharts",
+        "彩虹柱状图好土",
+        "ugly chart",
+        "default chart"
+      ],
+      "say": "图表去网格线噪音（仅留极淡水平基准线），单色阶+单一高亮强调色突出关键数据点，直接标注关键数值替代来回对照图例，数字用 `tabular-nums`。",
+      "trap": "用红黄蓝绿紫彩虹配色画 5 根柱子再加 3D 阴影和粗糙图例，瞬间拉低整页档次。",
+      "pairs": [
+        "editorial-typography",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/06-3d-and-data-craft.md"
+    },
+    {
+      "id": "3d-webgl-slop",
+      "term": "高质感 3D / WebGL 几何与材质 (Craft 3D / WebGL)",
+      "en": "Anti-Slop 3D Craft",
+      "triggers": [
+        "3D像积木",
+        "模型太假",
+        "塑料光感",
+        "WebGL卡顿",
+        "3D looks cheap",
+        "blocky 3D"
+      ],
+      "say": "拒绝裸基本体拼积木：使用倒角几何体（bevel/chamfer）、真实环境光照贴图（HDRI/Studio Rim Light）、受控粗粝度材质与克制相机阻尼，严格控制 DPR（≤2）与 Draw Call。",
+      "trap": "在页面里塞一个无意义旋转的发光渐变大球，既吃光笔记本风扇又显得极度廉价。",
+      "pairs": [
+        "motion-performance",
+        "chart-slop"
+      ],
+      "load_ref": "references/06-3d-and-data-craft.md"
+    },
+    {
+      "id": "icon-consistency",
+      "term": "图标线宽与视觉对齐 (Icon Craft)",
+      "en": "Iconography Discipline",
+      "triggers": [
+        "图标大小不一",
+        "有的粗有的细",
+        "图标和字没对齐",
+        "inconsistent icons"
+      ],
+      "say": "全站锁定单一图标家族与统一描边线宽（1.5px 或 1.75px），图标与文字用 `inline-flex items-center` 光学居中对齐，禁止混用 Emoji 充当系统功能图标。",
+      "trap": "混用实心、空心、彩色和 Emoji 四种风格图标，界面立刻显得像东拼西凑。",
+      "pairs": [
+        "ai-slop-look",
+        "editorial-typography"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "form-validation",
+      "term": "温和即时表单校验 (Graceful Form Validation)",
+      "en": "Form Ergonomics",
+      "triggers": [
+        "表单报错太生硬",
+        "还没输完就标红",
+        "填表好难受",
+        "harsh validation"
+      ],
+      "say": "首次输入在失焦（blur）后校验，修正时实时清除错误提示；错误文案紧贴对应输入框下方并用人话给出修正示例，禁止顶部堆一长串红字。",
+      "trap": "用户刚打第一个字母就整框爆红报错，体验极其焦虑。",
+      "pairs": [
+        "microcopy-craft",
+        "focus-a11y"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "hero-hook",
+      "term": "首屏一眼看懂的价值锚点 (Above-the-Fold Focus)",
+      "en": "Hero Clarity",
+      "triggers": [
+        "首屏没重点",
+        "打开不知道干嘛的",
+        "太虚了",
+        "hero is generic"
+      ],
+      "say": "首屏 1440×900 独立成章：左侧直白主标题+一句话价值+单一主 CTA，右侧直接放真实可交互产品界面/核心对比视觉，拒绝抽象漂浮球体。",
+      "trap": "首屏堆 4 个按钮 + 6 个徽章 + 3 行副标题，用户 3 秒内抓不到重点直接关页。",
+      "pairs": [
+        "bigtech-grid",
+        "claude-editorial"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "workflow-research",
+      "term": "设计前强制联网调研与拆解 (Pre-Design Gate)",
+      "en": "Mandatory Research & TodoList",
+      "triggers": [
+        "先调研再画",
+        "别直接瞎写",
+        "参考最新设计",
+        "列个计划慢慢做",
+        "research first"
+      ],
+      "say": "写 UI 代码前必须先联网搜索目标行业最新案例与平台规范，读取对应参考库，输出明确 Design Goal 与分阶段 TodoList 逐项推进验收。",
+      "trap": "跳过调研直接一把梭吐出几百行代码，99% 会退化成模型记忆里的默认廉价模板。",
+      "pairs": [
+        "ai-slop-look",
+        "bigtech-grid"
+      ],
+      "load_ref": "references/05-workflow-gate.md"
+    },
+    {
+      "id": "liquid-glass-card-stack",
+      "term": "多条液态玻璃卡片堆叠 (iOS 27 Liquid Glass Card Stack)",
+      "en": "Liquid Glass Stacked Deck",
+      "triggers": [
+        "液态玻璃卡片堆叠",
+        "多条堆叠",
+        "卡片叠起来",
+        "通知堆叠",
+        "玻璃堆叠",
+        "多条玻璃卡片",
+        "stacked glass cards",
+        "上下堆叠",
+        "左右堆叠",
+        "堆叠没对准",
+        "通知太肥",
+        "卡片太肥"
+      ],
+      "say": "多条通知/卡片采用纤薄紧凑高度（56px）+ 柔和 24px 圆角 + 单行省略防撑胖，支持「上下堆叠」与「左右堆叠」双模式切换；收拢 3 层精确阶梯对齐，展开/缩回均带弹性伸缩回弹曲线（`cubic-bezier(0.34, 1.38, 0.64, 1)`），确保零遮挡。",
+      "trap": "同时把 8–10 张全尺寸 `backdrop-filter` 玻璃卡片重叠渲染，会瞬间打爆移动端 GPU 填充率并造成严重视觉糊团。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "spring-physics",
+        "motion-performance"
+      ],
+      "load_ref": "references/04-ios27-liquid-glass.md"
+    },
+    {
+      "id": "clear-ia-separation",
+      "term": "清晰分类与多产品视图隔离 (Multi-Product IA Separation)",
+      "en": "Clear Category & View Isolation",
+      "triggers": [
+        "太杂了",
+        "混在一起",
+        "分类不明确",
+        "分类明确",
+        "堆在一页",
+        "两个项目混一起",
+        "cluttered",
+        "mixed together"
+      ],
+      "say": "禁止把多个独立产品混排在一条超长滚动流里：顶栏提供清晰的分类切换（工作室总览 + 各产品独立专页），配合 URL 锚点直达与原生页面过渡，确保每个页面只聚焦一个产品叙事。",
+      "trap": "把个人介绍、产品 A 详细文档与产品 B 交互演示全塞进同一个首页，访客滑两屏就会迷失重点。",
+      "pairs": [
+        "bigtech-grid",
+        "hard-cut-transition"
+      ],
+      "load_ref": "references/02-bigtech-layouts.md"
+    },
+    {
+      "id": "cinematic-choreography",
+      "term": "电影感物理编排：起势、惯性拖尾与速度倾角 (Secondary Inertia & Anticipation)",
+      "en": "Cinematic Motion Choreography (Anticipation, Follow-Through & Velocity Tilt)",
+      "triggers": [
+        "电影感",
+        "大片感",
+        "动效没重量",
+        "动画太飘",
+        "太僵硬",
+        "起势",
+        "惯性",
+        "拖尾",
+        "丝滑高级动效",
+        "cinematic motion",
+        "weightless animation",
+        "follow through",
+        "secondary motion"
+      ],
+      "say": "把状态切换做成纯函数进度映射 u∈[0,1]，加入三层物理细节：主位移前 4–8% 反向起势、内层内容晚 45ms 阻尼回弹跟随（snap/back/spring 曲线）、拖拽或快滑时按瞬时速度微倾（±8–10°）并在静止时归零。",
+      "trap": "所有元素同帧起步同帧刹停，或者把整页绑死在不可打断的线性定时链里，一快速点击就闪烁跳帧。",
+      "pairs": [
+        "hard-cut-transition",
+        "stiff-expand-collapse"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "pointer-border-glow",
+      "term": "双层遮罩指针扫光与移动端点击亮光 (Cross-Device Masked Border Glow)",
+      "en": "Masked Pointer-Glow Border Illumination",
+      "triggers": [
+        "鼠标扫光",
+        "边框微光",
+        "鼠标跟随发光",
+        "高级悬停",
+        "卡片扫光",
+        "边缘高光",
+        "pointer glow",
+        "border glow",
+        "spotlight hover",
+        "cursor light",
+        "移动端点击亮光",
+        "手机点击发光",
+        "触控反馈光",
+        "点击边框亮光",
+        "touch glow",
+        "tap flash"
+      ],
+      "say": "桌面端用单事件委托 + rAF 实时写入 --mx/--my，::before 铺 9% 淡面光、::after 用 mask-composite: exclude 仅点亮 1px 描边；移动端/触控屏在 pointerdown 时于落指坐标瞬时触发 is-touch-pulse 亮光脉冲（描边 56% 瞬亮 + 220ms 柔和衰减），绝不留粘滞 hover 残影。",
+      "trap": "把扫光写死在 @media (hover: hover) 里导致手机端点击毫无反馈，或者用大面积霓虹 box-shadow 替代 1px 精准描边。",
+      "pairs": [
+        "neon-glow",
+        "liquid-glass-surface"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "hardware-pbr-material",
+      "term": "硬件级材质与舞台/表面分层 (Hardware PBR Material & Stage Separation)",
+      "en": "Hardware-Grounded Material & Stage/Surface Separation",
+      "triggers": [
+        "金属质感",
+        "拉丝金属",
+        "陶瓷质感",
+        "哑光高级",
+        "玄黑镜面",
+        "材质感",
+        "暗色高级质感",
+        "色带",
+        "渐变断层",
+        "metallic",
+        "obsidian",
+        "satin matte",
+        "material finish",
+        "color banding"
+      ],
+      "say": "严格拆分 Stage（中性无色相暗底 #050506/#0b0b0d、双色柔光、可读性暗角 scrim）与 Surface（玄黑镜银/烟金刻光/暮紫冷银/砂金暗场四套材质参数）；WebGL/Canvas 暗部渐变叠加亚像素抖动（dither/255）彻底消除 8-bit 色带。",
+      "trap": "直接往暗色背景泼大片紫蓝渐变或噪点贴图，导致界面脏灰、色带明显、前景内容被背景抢戏。",
+      "pairs": [
+        "ai-slop-look",
+        "dark-mode-muddy"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "stage-recede-focus",
+      "term": "主角展开与背景退让景深 (Focal Staging & Background Recede)",
+      "en": "Focal Unfold & Background Stage Recede",
+      "triggers": [
+        "展开详情太突兀",
+        "弹窗很生硬",
+        "背景没层次",
+        "主角聚焦",
+        "拆包展开",
+        "景深退让",
+        "modal feels abrupt",
+        "focal staging",
+        "background recede",
+        "depth focus"
+      ],
+      "say": "选中主角卡片展开详情或面板时，背景舞台同步微缩退后（scale 0.965 / Z 轴后推 + 柔和压暗 kitDim），零件从主角源位按 40–70ms 错峰弹出，收起时原路收回，形成连续空间叙事。",
+      "trap": "生硬盖一层死黑半透明遮罩后瞬间闪出一个居中白框，彻底打断用户的空间定位感。",
+      "pairs": [
+        "hard-cut-transition",
+        "liquid-glass-stack"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "optical-cjk-and-chips",
+      "term": "中英文光学排版、均衡折行与亮度反色 (CJK Optical Split & Balanced Chips)",
+      "en": "CJK/Latin Optical Split, Balanced Chip Wrap & Auto-Contrast",
+      "triggers": [
+        "中文排版怪",
+        "标签折行丑",
+        "孤儿标签",
+        "浅色按钮看不清字",
+        "中文字太挤",
+        "标题乱断行",
+        "orphan chip",
+        "cjk typography",
+        "auto contrast",
+        "weird line wrap"
+      ],
+      "say": "英文大标题紧字距（-0.055em）在 :lang(zh) 下自动放宽至 -0.02em、行高 1.12、word-break: keep-all，中文正文行高 1.7–1.8；多行标签按最小化两行最大宽度算法均衡断开消灭孤儿标签；动态色块按感知亮度 L>0.6 自动切深色文字。",
+      "trap": "把英文紧字距直接套到中文大标题上挤成一团，或标签行第一行 5 个、第二行孤零零挂 1 个。",
+      "pairs": [
+        "cramped-layout",
+        "flat-typography"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "ambient-horizon-and-haptics",
+      "term": "克制地平线弧光与空间微音效/触感 (Restrained Horizon Glow & Micro-Cues)",
+      "en": "Optical Horizon Glow & Spatial Micro-Audio/Haptics",
+      "triggers": [
+        "地平线弧光",
+        "光晕氛围",
+        "交互音效",
+        "微音效",
+        "震动反馈",
+        "触感反馈",
+        "氛围光",
+        "horizon glow",
+        "ambient light",
+        "micro sound",
+        "haptic feedback"
+      ],
+      "say": "氛围光心保持近白、仅对色度边缘着色（避免赛博霓虹糊脸）；交互微反馈按 whoosh/card/pop/stamp 四类分级并随触发点 X 坐标微调立体声像（默认静音/需手势解锁，减弱动效自动关闭）。",
+      "trap": "在文字背后铺满高饱和发光球，或在用户未授权时自动播放刺耳提示音。",
+      "pairs": [
+        "neon-glow",
+        "motion-sickness"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "cursor-pressure-tilt",
+      "term": "光标局部压感下陷 (Localized Cursor Pressure Tilt)",
+      "en": "Cursor Pressure Depression & Spring Recovery",
+      "triggers": [
+        "光标压感",
+        "鼠标压下去",
+        "按压倾斜",
+        "局部下陷",
+        "卡片压感",
+        "点哪哪陷",
+        "鼠标经过压下去",
+        "cursor pressure",
+        "press tilt",
+        "tactile depression",
+        "3d press"
+      ],
+      "say": "计算光标相对卡片中心的归一化偏移 (nx, ny) ∈ [-1, 1]，严格按 CSS 3D 右手定则施加局部下陷：rotateX = -ny * 5.5deg、rotateY = +nx * 5.5deg（光标在哪个角，哪个角就向屏幕内压下去）；pointerdown 时加深至 7.5deg + translateZ(-5px) scale(0.986)，松手/离开用弹性曲线（360ms cubic-bezier(0.34, 1.38, 0.64, 1)）回弹复原，减弱动效自动关闭 3D 倾斜。",
+      "trap": "正负号写反导致鼠标移到右上角反而右上角翘起来，或所有卡片只做生硬的全局 scale(0.98) 毫无方向压感。",
+      "pairs": [
+        "pointer-border-glow",
+        "cinematic-choreography"
+      ],
+      "load_ref": "references/07-cinematic-motion-and-materials.md"
+    },
+    {
+      "id": "cast-motion-retrofit",
+      "term": "存量页面动效增强模式 (Cast Motion-Only Retrofit)",
+      "en": "Cast Mode (Animate Without Rewriting Layout)",
+      "triggers": [
+        "只加动效",
+        "别改排版",
+        "给老页面加动画",
+        "保持原布局动起来",
+        "cast mode",
+        "animate existing"
+      ],
+      "say": "启用 cast 模式：严禁改动现有排版结构与视觉配色，先用 3 行交互命题明确「什么动、用什么物理手感、什么保持绝对静止」，再原位挂载 GPU 变换、光标压感与弹簧动效。",
+      "trap": "用户只想让按钮和卡片丝滑一点，AI 却顺手把整个页面推倒重写成另一套陌生模板。",
+      "pairs": [
+        "cinematic-choreography",
+        "cursor-pressure-tilt"
+      ],
+      "load_ref": "references/08-cross-platform-motion.md"
+    },
+    {
+      "id": "cross-platform-compose-swiftui",
+      "term": "安卓 Compose 与苹果 SwiftUI 跨端动效 (Cross-Platform Native Physics)",
+      "en": "Jetpack Compose + AGSL & SwiftUI Motion",
+      "triggers": [
+        "安卓动效",
+        "Compose动效",
+        "Jetpack Compose",
+        "AGSL",
+        "SwiftUI",
+        "苹果App动效",
+        "原生动效"
+      ],
+      "say": "安卓端使用 spring(dampingRatio=0.68f, stiffness=380f) + graphicsLayer 局部触控压感倾角 + AGSL RuntimeShader 折射玻璃 + SharedTransitionLayout；苹果端使用 .spring(response: 0.36, dampingFraction: 0.72) + matchedGeometryEffect + 原生 .glassEffect() 与触感反馈。",
+      "trap": "把网页 CSS 动画生搬硬套进安卓/苹果原生 App，或缺少 API 33 以下的降级与系统减弱动效兼容。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "cursor-pressure-tilt"
+      ],
+      "load_ref": "references/08-cross-platform-motion.md"
+    },
+    {
+      "id": "honest-dashboard-analytics",
+      "term": "诚实数据看板与后台图表规范 (Honest Dashboard Design)",
+      "en": "Honest Analytics & KPI Craft",
+      "triggers": [
+        "数据后台",
+        "仪表盘",
+        "看板",
+        "图表丑",
+        "KPI卡片",
+        "漏斗图",
+        "dashboard",
+        "analytics ui"
+      ],
+      "say": "先定本屏只回答的 1 个核心问题并只放 3–6 个 KPI；1 变 0 严禁标刺眼红 -100%（改静默灰 was 1）；禁歪曲比例的梯形漏斗与大表盘（改水平步进条与子弹图）；堆叠图最多 6 色其余并 Other，坐标轴只给整数刻度。",
+      "trap": "每个 KPI 下面堆一大段废话、20 种彩虹色糊成一团、超宽屏只浮在中间一条窄栏里。",
+      "pairs": [
+        "bigtech-grid",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/09-honest-dashboards-and-svg.md"
+    },
+    {
+      "id": "four-variant-live-switcher",
+      "term": "4 方案方向键实时盲选台 (4-Variant Live Switcher)",
+      "en": "Live 4-Variant Blind Comparison",
+      "triggers": [
+        "给我几个方案选",
+        "多出几版对比",
+        "方向键切换",
+        "盲选",
+        "variate",
+        "four variations",
+        "compare designs"
+      ],
+      "say": "对同一页面/组件直接产出 4 套视觉方向迥异的可运行 HTML 文件，启动内置零依赖 scripts/variate.mjs，在浏览器用 ←/→ 或 1–4 实时盲选切换，按 Enter 自动保留胜出版本。",
+      "trap": "只用文字描述 4 个抽象概念让用户靠脑补挑选，或生成 4 个只换了按钮颜色的伪变体。",
+      "pairs": [
+        "ai-slop-look",
+        "claude-editorial"
+      ],
+      "load_ref": "references/08-cross-platform-motion.md"
+    },
+    {
+      "id": "crisp-svg-icons",
+      "term": "1x 屏 SVG 图标像素锐利与统一笔触 (Crisp 1x SVG Icons)",
+      "en": "Pixel-Snapped SVG Icon Craft",
+      "triggers": [
+        "图标发虚",
+        "SVG模糊",
+        "图标粗细不一",
+        "画一套图标",
+        "blurry icons",
+        "svg icons"
+      ],
+      "say": "线描图标统一画在 24×24 整数网格上，固定 stroke-width（1.5 或 1.75）与圆角端点；严禁对图标或其父容器使用 translate(-50%) 导致半像素发虚，一律改用 flex/grid 居中。",
+      "trap": "混用 3 套不同粗细的图标库，或者用绝对定位 translate(-50%) 把 24px 图标挤在半像素上变糊。",
+      "pairs": [
+        "bigtech-grid",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/09-honest-dashboards-and-svg.md"
+    },
+    {
+      "id": "progressive-edge-blur",
+      "term": "苹果级渐进边缘模糊与多层自然阴影 (Progressive Blur & Layered Shadows)",
+      "en": "Apple-Grade Progressive Edge Blur",
+      "triggers": [
+        "渐进模糊",
+        "边缘模糊",
+        "顶部过渡模糊",
+        "阴影太脏",
+        "自然阴影",
+        "progressive blur",
+        "beautiful shadows"
+      ],
+      "say": "吸顶导航或悬浮底栏下方使用 backdrop-filter + mask-image: linear-gradient(...) 实现渐进模糊溶解过渡；卡片投影用三层叠加（贴底接触影 + 主方向影 + 柔和环境散射影）取代脏灰单层阴影。",
+      "trap": "用一根生硬黑线加纯色遮挡切死滚动内容，或给浅色卡片加一块又黑又厚的脏阴影。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "surface-hierarchy"
+      ],
+      "load_ref": "references/09-honest-dashboards-and-svg.md"
+    },
+    {
+      "id": "ai-reflex-traps",
+      "term": "反 AI 隐蔽套路三阶门禁 (3-Tier Anti-Reflex Gate)",
+      "en": "3-Tier Floor/Reflex/Finish Gate",
+      "triggers": [
+        "还是有AI味",
+        "假精致",
+        "假表单",
+        "眉毛字太多",
+        "标题硬标色",
+        "hallmark",
+        "ai reflex"
+      ],
+      "say": "运行 slop-check.mjs 三阶审计（FLOOR 阻断硬伤 / REFLEX 抓 AI 反射习惯 / FINISH 工艺建议），清零空壳假表单、每段必塞小英文眉毛字、H1 强行把两个字涂渐变色等隐蔽 AI 味。",
+      "trap": "去掉了紫蓝渐变却依然满屏假表单、花哨单字高亮和千篇一律的装饰性小标签。",
+      "pairs": [
+        "ai-slop-look",
+        "claude-editorial"
+      ],
+      "load_ref": "references/05-workflow-gate.md"
+    },
+    {
+      "id": "extract-website-design",
+      "term": "一键扒皮官网生成 DESIGN.md (Website Design DNA Extractor)",
+      "en": "Extract Design System from URL",
+      "triggers": [
+        "扒这个网站",
+        "抄这个网站风格",
+        "提取设计系统",
+        "生成DESIGN.md",
+        "同款配色字体",
+        "extract design system"
+      ],
+      "say": "运行内置 scripts/extract-design.mjs --url <网址> 自动抓取目标站点的色板、字体、圆角与阴影，输出 DESIGN.md 和 tokens.css，直接复用其视觉基因而不抄袭内容。",
+      "trap": "靠肉眼随便估两个相近色值，结果做出来的页面只像低配山寨版。",
+      "pairs": [
+        "claude-editorial",
+        "surface-hierarchy"
+      ],
+      "load_ref": "references/05-workflow-gate.md"
+    },
+    {
+      "id": "oklch-auto-palette",
+      "term": "OKLCH 科学配色与对比度自检 (Perceptual OKLCH Palette & WCAG Guard)",
+      "en": "OKLCH Palette & Auto-Contrast",
+      "triggers": [
+        "配一套颜色",
+        "不会配色",
+        "字看不清",
+        "对比度不够",
+        "深浅双主题配色",
+        "oklch",
+        "palette generator"
+      ],
+      "say": "运行 scripts/palette.mjs --seed <主色> 按人眼感知均匀的 OKLCH 空间生成 11 阶色板与浅/暗双主题 CSS 变量，并用 WCAG 2.2 公式强制校准文字对比度 ≥ 4.5:1。",
+      "trap": "直接把亮色主色调搬到暗黑模式里，或者浅灰字配浅白底导致阳光下完全看不清。",
+      "pairs": [
+        "optical-cjk-and-chips",
+        "dark-mode-muddy"
+      ],
+      "load_ref": "references/01-claude-aesthetic.md"
+    },
+    {
+      "id": "magnetic-and-gooey",
+      "term": "磁吸按钮与灵动岛粘液融合 (Magnetic CTA & Gooey Liquid Morph)",
+      "en": "Magnetic Button & Gooey Island",
+      "triggers": [
+        "磁吸按钮",
+        "按钮吸鼠标",
+        "灵动岛",
+        "粘液融合",
+        "炫技按钮",
+        "magnetic button",
+        "gooey morph"
+      ],
+      "say": "主按钮启用轻量磁吸（偏移系数 0.22，限幅 ±10px，移出 420ms 弹性回位，触控与减弱动效自动关闭）；双胶囊合体/分身用 SVG feGaussianBlur + feColorMatrix 实现液态粘连融合。",
+      "trap": "给页面里 20 个普通文字链接全加磁吸导致鼠标到处飘移点不准。",
+      "pairs": [
+        "cursor-pressure-tilt",
+        "ios27-liquid-glass"
+      ],
+      "load_ref": "references/10-awwwards-micro-and-components.md"
+    },
+    {
+      "id": "brand-logo-context-menu",
+      "term": "右键 Logo 弹出品牌素材彩蛋 (Right-Click Logo Brand Menu)",
+      "en": "Brand Asset Context Menu",
+      "triggers": [
+        "右键Logo",
+        "品牌彩蛋",
+        "复制SVG",
+        "官网彩蛋",
+        "logo context menu",
+        "brand assets"
+      ],
+      "say": "拦截导航栏 Logo 的 contextmenu 右键事件，弹出极简液态玻璃小菜单提供「复制 Logo SVG / 下载 Logo / 复制品牌主色」，平时零干扰、右键瞬间显大厂格调。",
+      "trap": "把品牌素材下载按钮大剌剌挂在顶栏占用宝贵导航空间。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/10-awwwards-micro-and-components.md"
+    },
+    {
+      "id": "visual-qa-and-component-craft",
+      "term": "双端防穿帮自查与 60+ 组件细节 (Visual Review Loop & Component Craft)",
+      "en": "1440px/390px Visual QA & Component Rules",
+      "triggers": [
+        "手机端撑爆",
+        "横向滚动条",
+        "数字跳动",
+        "顶栏挡住标题",
+        "空状态",
+        "表格对齐",
+        "visual review"
+      ],
+      "say": "交付前必查 1440px + 390px 零横向溢出、锚点留 scroll-margin-top、数字加 tabular-nums 防跳动、品牌名加 translate='no' 防乱译、单位/快捷键用 &nbsp; 防拆行、补全空/加载/报错四态。",
+      "trap": "只在电脑全屏看一眼就交付，手机打开右边直接多出一条白边或标题被吸顶栏切掉一半。",
+      "pairs": [
+        "bigtech-grid",
+        "ai-reflex-traps"
+      ],
+      "load_ref": "references/10-awwwards-micro-and-components.md"
+    },
+    {
+      "id": "auto-update-skill",
+      "term": "官方 GitHub 自动检测更新 (Official GitHub Auto-Updater)",
+      "en": "Auto-Update from cxc1344/taste-engine",
+      "triggers": [
+        "自动更新",
+        "检查更新",
+        "升级skill",
+        "最新版本",
+        "update skill",
+        "check update"
+      ],
+      "say": "运行 scripts/update.mjs（支持 --check 仅检测、--resync 更新后自动同步全部 12 款 AI 工具目录），自动对比官方 GitHub 仓库 cxc1344/taste-engine 的最新版本号并拉取升级。",
+      "trap": "长期停留在旧版规范，漏掉最新的液态玻璃、动效物理与反 AI 味检测规则。",
+      "pairs": [
+        "ai-reflex-traps"
+      ],
+      "load_ref": "references/05-workflow-gate.md"
+    },
+    {
+      "id": "gpt-bold-override",
+      "term": "GPT/Codex/Dots 破格大胆模式 (GPT Bold Override)",
+      "en": "GPT / Codex Anti-Timidity Bold Mode",
+      "triggers": [
+        "GPT太土",
+        "Codex太丑",
+        "太保守",
+        "不够敢",
+        "破格一点",
+        "大胆一点",
+        "gpt taste",
+        "codex bold",
+        "dots"
+      ],
+      "say": "启用 taste-engine-gpt 专版：锁定 DESIGN_VARIANCE=8、MOTION_INTENSITY=8，先跑 scripts/deal.mjs --bold --record 强制发牌打破默认居中紫蓝模板，禁止交骨架半成品，强制落地 2 项顶级触感炫技与 12 列无缝网格。",
+      "trap": "对 GPT 只说“做得好看一点”，它只会交出最安全、毫无个性的居中三栏白框模板。",
+      "pairs": [
+        "ai-slop-look",
+        "cursor-pressure-tilt"
+      ],
+      "load_ref": "references/11-gpt-bold-and-anti-convergence.md"
+    },
+    {
+      "id": "look-ledger-anti-repeat",
+      "term": "外观账本防撞脸发牌 (Look Ledger Anti-Repetition)",
+      "en": "Look Ledger & Entropy Dealer",
+      "triggers": [
+        "每次都长一样",
+        "撞脸了",
+        "换个风格",
+        "别总是同一套",
+        "look ledger",
+        "always looks the same"
+      ],
+      "say": "通过 scripts/deal.mjs 读取 ~/.taste-engine-ledger.json 外观账本，自动避开最近 4 次交付用过的布局、明暗极性与字体组合，确保每个新项目都有独立辨识度。",
+      "trap": "连做五个网页全都是暖米白配衬线或全都是暗黑紫，审美疲劳严重。",
+      "pairs": [
+        "gpt-bold-override",
+        "four-variant-live-switcher"
+      ],
+      "load_ref": "references/11-gpt-bold-and-anti-convergence.md"
+    },
+    {
+      "id": "nothing-industrial-subtract",
+      "term": "工业极简减法与「色彩即事件」 (Subtract First & Color as Event)",
+      "en": "Industrial Warmth (Nothing Philosophy)",
+      "triggers": [
+        "Nothing风格",
+        "工业极简",
+        "太花哨了",
+        "做减法",
+        "黑白红",
+        "nothing design",
+        "industrial minimal"
+      ],
+      "say": "做减法不做加法：每个像素必须靠信息价值存在；纯单色（暖白或 OLED 黑）作为画布、暴露精密细线网格充当装饰，高饱和色只作为「事件」出现在实时状态或唯一主操作上。",
+      "trap": "把极简误解成删光所有层次变成简陋白纸，或给每个小标签都涂满五颜六色。",
+      "pairs": [
+        "hardware-pbr-material",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/11-gpt-bold-and-anti-convergence.md"
+    },
+    {
+      "id": "physical-object-metaphor",
+      "term": "现实物件隐喻先行 (Real-World Object Metaphor)",
+      "en": "Physical Metaphor First (App Craft)",
+      "triggers": [
+        "App没灵魂",
+        "不像真App",
+        "产品气质",
+        "苹果设计奖",
+        "physical metaphor",
+        "app prototype"
+      ],
+      "say": "画屏之前先用一句话定死「这个功能在现实世界里长什么样」（如菜谱像带旁注栏的精装书、音效台像精密铝制旋钮面板），再把这套物理结构翻译成界面层级与触感反馈。",
+      "trap": "所有 App 不管做什么业务，打开全都是顶部搜索框 + 底部四个 Tab + 千篇一律的列表卡片。",
+      "pairs": [
+        "cross-platform-compose-swiftui",
+        "cinematic-choreography"
+      ],
+      "load_ref": "references/11-gpt-bold-and-anti-convergence.md"
+    },
+    {
+      "id": "live-style-preview-picker",
+      "term": "开工前提问 + 现场出风格预览图挑选 (Live Style Preview Picker)",
+      "en": "Pre-Build Interactive Style Preview",
+      "triggers": [
+        "帮我挑风格",
+        "先看风格预览",
+        "Claude风格看腻了",
+        "换点新风格",
+        "风格预览图",
+        "pick a style",
+        "style preview"
+      ],
+      "say": "开工前不要直接闷头套暖米白 Claude 模板：先从 16 套风格库（东方和纸、宋瓷天青、玄黑镜银、瑞士网格、孔版印刷、拟真合成器、琥珀光场等）挑出 4 套反差最大的方向，运行 scripts/preview-styles.mjs 现场生成可视化预览画廊，让用户看图点选后再全量开发。",
+      "trap": "不管用户做什么产品，AI 永远只给一套暖米白配衬线，看多了一样审美疲劳。",
+      "pairs": [
+        "look-ledger-anti-repeat",
+        "four-variant-live-switcher"
+      ],
+      "load_ref": "references/12-styles-arttype-and-motion-lab.md"
+    },
+    {
+      "id": "eastern-washi-celadon",
+      "term": "原创东方美学：京都和纸墨韵 / 宋瓷天青 (Eastern Washi & Celadon)",
+      "en": "Kyoto Washi Ink & Song Celadon Styles",
+      "triggers": [
+        "东方美学",
+        "新中式",
+        "宋瓷",
+        "天青色",
+        "和纸",
+        "水墨",
+        "书卷气",
+        "国风高级",
+        "washi",
+        "celadon"
+      ],
+      "say": "选用 kyoto-washi-ink（宣纸底 #F4F0E6 + 松烟墨 #1B1917 + 朱砂小印 #B83B2A + 竖排题签）或 song-celadon-porcelain（汝窑天青 #E7EFEA + 釉面微光宋体），绝不用大红大金龙纹等廉价伪国风。",
+      "trap": "一说中式就堆大红背景、金色发光祥云和土味毛笔字。",
+      "pairs": [
+        "optical-cjk-and-chips",
+        "live-style-preview-picker"
+      ],
+      "load_ref": "references/12-styles-arttype-and-motion-lab.md"
+    },
+    {
+      "id": "art-typography-lab",
+      "term": "10 套纯代码高级艺术字 (High-Craft Art Typography)",
+      "en": "CSS & SVG Art Typography Lab",
+      "triggers": [
+        "艺术字",
+        "标题酷一点",
+        "镂空字",
+        "描边字",
+        "扫光字",
+        "叠印字",
+        "环形字",
+        "解码字",
+        "art typography",
+        "kinetic type"
+      ],
+      "say": "按风格匹配 10 套零图片艺术字：镂空描边填充、遮罩逐行升起、可变字重波浪、孔版双色错位叠印、金属单次掠射扫光、竖排朱砂印章、等宽字符解码跳变、SVG 环形绕排、mix-blend-mode 光学反色与焦深虚实聚焦。",
+      "trap": "给标题套俗气彩虹渐变、粗黑立体字或无限闪烁霓虹描边。",
+      "pairs": [
+        "optical-cjk-and-chips",
+        "ai-slop-look"
+      ],
+      "load_ref": "references/12-styles-arttype-and-motion-lab.md"
+    },
+    {
+      "id": "tactile-hardware-and-riso",
+      "term": "拟真合成器硬件 & 孔版印刷独立志 (Tactile Synth & Risograph)",
+      "en": "Tactile Hardware & Risograph Press",
+      "triggers": [
+        "拟真按钮",
+        "实体按键",
+        "合成器风格",
+        "孔版印刷",
+        "独立杂志",
+        "复古印刷",
+        "teenage engineering",
+        "risograph"
+      ],
+      "say": "硬件风用 tactile-skeuo-hardware（哑光工程灰 #E6E6E1 + 凹凸物理键帽 + 信号橙 #FF4D00 + 按压微震）；印刷风用 risograph-zine-press（米黄纸底 #F6EFE0 + 钴蓝油墨 #17204A + 荧光橘红错位叠印）。",
+      "trap": "拟物做成 2010 年代油腻高光塑料，或复古风只加一层脏滤镜。",
+      "pairs": [
+        "cursor-pressure-tilt",
+        "art-typography-lab"
+      ],
+      "load_ref": "references/12-styles-arttype-and-motion-lab.md"
+    },
+    {
+      "id": "extended-motion-arsenal",
+      "term": "12 套进阶交互动效库 (Next-Gen Motion Arsenal)",
+      "en": "12 GPU Motion Recipes (Odometer, Sticky Deck, Draw-In)",
+      "triggers": [
+        "新动效",
+        "数字滚动",
+        "翻牌动画",
+        "手绘描边",
+        "橡皮筋回弹",
+        "涟漪点击",
+        "堆叠滚动",
+        "odometer",
+        "sticky deck"
+      ],
+      "say": "按场景选用 12 套纯 GPU 动效：滚动层叠卡、橡皮筋越界回弹、惯性拖拽投掷、1px 光学涟漪圆环、等宽数字翻牌滚动（Odometer）、3D 物理双面翻卡、SVG 路径手绘生长等，全部尊重 prefers-reduced-motion。",
+      "trap": "全页所有元素堆满五花八门的动画导致头晕掉帧，或动画不可打断。",
+      "pairs": [
+        "cinematic-choreography",
+        "cursor-pressure-tilt"
+      ],
+      "load_ref": "references/12-styles-arttype-and-motion-lab.md"
+    },
+    {
+      "id": "universal-power-mode",
+      "term": "全工具通用「强力破格模式」 (Universal Power Mode)",
+      "en": "Power / Bold Mode for Any AI Agent",
+      "triggers": [
+        "开强力模式",
+        "强力模式",
+        "拉满审美",
+        "power mode",
+        "bold mode",
+        "全工具强力"
+      ],
+      "say": "Claude、Gemini、Cursor、DSH、OpenCode、WorkBuddy、GPT/Codex 等全部 14 款工具均可随时开启强力模式（scripts/deal.mjs --power）：锁死构图破格度 8/10、动效强度 8/10、现场出 4 套风格预览并强制落地至少 2 项触感炫技；使用 GPT/Codex 模型时系统会主动建议开启。",
+      "trap": "以为只有 GPT 能开强力模式，或默认关闭导致需要炫技的个人站/作品集不够惊艳。",
+      "pairs": [
+        "gpt-bold-override",
+        "live-style-preview-picker"
+      ],
+      "load_ref": "references/11-gpt-bold-and-anti-convergence.md"
+    },
+    {
+      "id": "aqua-ice-cube-style",
+      "term": "水漾蓝冰块卡片风格 (Aqua Splash 2027 Crystal Ice UI)",
+      "en": "Pantone 2027 Aqua Splash Ice-Cube Style",
+      "triggers": [
+        "冰块卡片",
+        "冰块质感",
+        "水漾蓝",
+        "清爽感",
+        "清爽风格",
+        "Pantone 2027",
+        "Aqua Splash",
+        "ice cube",
+        "夏日清爽"
+      ],
+      "say": "采用 aqua-ice-cube（ice-cube-pool 骨架）：日光水波焦散底 + 晶莹厚切面冰块卡片（顶左 2–3px 纯白厚倒角内高光 + 底右青蓝折射内影 + 青蓝透水外影，严禁脏黑阴影），配合按压入水下沉与浮力回弹（cubic-bezier(0.34,1.56,0.64,1)）及点击 1px 水波涟漪扩散，深海青文字 #0B393E 保障高对比度。",
+      "trap": "用纯白透明方块加脏灰阴影假装冰块，或者文字用浅青色导致在亮水面上根本看不清。",
+      "pairs": [
+        "ios27-liquid-glass",
+        "cursor-pressure-tilt"
+      ],
+      "load_ref": "references/12-styles-arttype-and-motion-lab.md"
+    },
+    {
+      "id": "showpiece-flex",
+      "term": "超级炫技 / 惊艳展示页 (Showpiece Flex)",
+      "en": "Awwwards-grade showpiece",
+      "triggers": [
+        "炫技",
+        "超级炫技",
+        "动效拉满",
+        "惊艳",
+        "一眼惊艳",
+        "震撼",
+        "酷炫",
+        "awwwards",
+        "showpiece",
+        "wow",
+        "show off",
+        "flex"
+      ],
+      "say": "进入强力模式（构图 8 / 动效 8 / 密度 5）。先写一句物理隐喻，再把页面做成「每一屏一项真实技法」：横向惯性长卷或粘性分镜、1 个 WebGL 或 SVG 焦点物件、压感倾角、弹簧速度交接、里程表数字、字艺；每个技法都要能当场交互演示，而不是文字宣称。克制才显贵：中性暗底 + 单一强调色，色彩只作事件。",
+      "trap": "把「炫技」理解成堆霓虹、紫青渐变、满屏发光和无限循环动画；或者只在桌面端炫，手机上字叠成一团。",
+      "pairs": [
+        "cinematic-choreography",
+        "cursor-pressure-tilt"
+      ],
+      "load_ref": "references/14-showpiece-playbook.md"
+    },
+    {
+      "id": "mobile-overlap-collapse",
+      "term": "手机上字叠在一起 / 移动端错位 (Mobile Collapse & Overlap)",
+      "en": "Mobile text overlap / collapsed sections",
+      "triggers": [
+        "手机上字重叠",
+        "移动端字叠",
+        "手机上乱了",
+        "移动端错位",
+        "手机端布局崩",
+        "字挤在一起",
+        "响应式崩",
+        "文字重叠",
+        "overlap on mobile",
+        "mobile layout broken",
+        "text overlapping"
+      ],
+      "say": "先找「高度塌成 0」：flex:1 1 0 + min-height:0 在父级 height:auto 时会让内容区塌缩并溢出盖住下一块；其次是 absolute 叠放、固定顶栏无底色、SVG 图表按 preserveAspectRatio=none 拉伸。桌面的横向/固定高度布局在 ≤860px 必须重新架构成纵向自然流，而不是缩小。修完用 qa.mjs 在 390×844 逐屏验证并看截图。",
+      "trap": "只在桌面宽度验收；或者用 transform: scale 把桌面布局缩小塞进手机。",
+      "pairs": [
+        "honest-dashboards"
+      ],
+      "load_ref": "references/13-responsive-and-overlap.md"
+    },
+    {
+      "id": "text-clipped-overflow",
+      "term": "字被截断 / 横向滚动条 / 溢出 (Clipped Text & Overflow)",
+      "en": "Clipped text and horizontal overflow",
+      "triggers": [
+        "字被截断",
+        "文字被裁",
+        "出现横向滚动条",
+        "横向滚动",
+        "内容溢出",
+        "撑破",
+        "overflow",
+        "text clipped",
+        "horizontal scroll"
+      ],
+      "say": "给 Grid/Flex 子项加 min-width:0；长串用 overflow-wrap:anywhere；标题用 text-wrap:balance；不要让 white-space:nowrap 的元素没有 flex-shrink 出口。用 qa.mjs 的 horizontal-overflow 报告定位罪魁元素。",
+      "trap": "在 body 上加 overflow-x:hidden 把问题藏起来——内容仍然被裁掉。",
+      "pairs": [
+        "mobile-overlap-collapse"
+      ],
+      "load_ref": "references/13-responsive-and-overlap.md"
+    },
+    {
+      "id": "interruptible-spring",
+      "term": "线性叠加可打断弹簧 (Interruptible Superposition Spring)",
+      "en": "Linear-Superposition Spring",
+      "triggers": [
+        "连点不卡顿",
+        "随时打断",
+        "丝滑回弹",
+        "物理弹簧",
+        "连击不跳帧",
+        "interruptible spring",
+        "superposition spring"
+      ],
+      "say": "用线性叠加解析弹簧 evalSpringPos(events, t, stiffness, damping) 把每次触发的单位阶跃响应累加，即使每秒连点 5 次也能保持严格 C¹ 连续、零位置与速度跳变。",
+      "trap": "用 CSS transition 或每次点击重置起点坐标会导致快速连点时生硬卡顿与动能丢失。",
+      "pairs": [
+        "jelly-squash-stretch",
+        "switch-personality"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "jelly-squash-stretch",
+      "term": "体积守恒果冻形变与惯性延迟 (Volume-Conserving Squash & Stretch)",
+      "en": "Squash, Stretch & Inertial Lag",
+      "triggers": [
+        "果冻感",
+        "Q弹",
+        "撞壁压扁",
+        "按压蓄力",
+        "体积守恒",
+        "气泡延迟",
+        "jelly squash",
+        "squishy"
+      ],
+      "say": "用速度耦合拉伸 stretchX = 1 + speedStretch、stretchY = 1 / (1 + speedStretch * 0.78) 保证体积守恒，按住时先蓄力微拉伸，松手释放动能，内部高光/气泡加负速度滞后。",
+      "trap": "只放大不压扁会显得像气球膨胀，缺乏真实果冻的体积守恒与内层惯性。",
+      "pairs": [
+        "interruptible-spring",
+        "procedural-web-audio-foley"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "canvas-sdf-refraction",
+      "term": "纯 Canvas 2D 逐像素 SDF 光学折射与色散 (Zero-WebGL SDF Glass)",
+      "en": "Canvas 2D SDF Optical Refraction",
+      "triggers": [
+        "2D玻璃折射",
+        "彩虹色散",
+        "不用WebGL做液态玻璃",
+        "水晶透镜",
+        "逐像素折射",
+        "焦散高光",
+        "sdf refraction"
+      ],
+      "say": "在局部包围盒内用 sdRoundedBox 差分求法线 (nx, ny)，按 RGB 1.38/1.00/0.62 倍率做双线性折射采样，叠加 Fresnel 边缘高光与底部焦散光晕，零 WebGL 即可实现真实透镜折射。",
+      "trap": "千万不要对整屏做逐像素循环；严格限制在控件包围盒内并用 IntersectionObserver 离屏暂停。",
+      "pairs": [
+        "interruptible-spring",
+        "procedural-web-audio-foley"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "card-swap-carousel",
+      "term": "不透明 C² 绕尾换卡与防闪字画廊 (Opaque Card Swap & Arc Gallery)",
+      "en": "Opaque C2 Card Swap & Carousels",
+      "triggers": [
+        "堆叠换卡",
+        "弧形画廊",
+        "环形滑廊",
+        "切卡不闪字",
+        "卡片动效",
+        "聚光轮播",
+        "card swap",
+        "arc carousel"
+      ],
+      "say": "换卡全程保持 alpha=1.0 沿 C² 弧线向左物理绕过牌堆，在脱离牌堆左缘（u=0.463）瞬间无痕切换 zIndex 入栈；高速切卡轮播在角速度超阈值时柔隐中卡文字防止闪字。",
+      "trap": "用 opacity 淡出淡入偷换堆叠层级一眼假；高速拖动轮播不抑制文字闪烁会非常刺眼。",
+      "pairs": [
+        "diffuse-light-hologram",
+        "procedural-web-audio-foley"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "asymmetric-dock-pill",
+      "term": "非对称前后沿胶囊导航与蓄力控件 (Asymmetric Dock Pill & Charge CTA)",
+      "en": "Asymmetric Pill & Hold-to-Charge",
+      "triggers": [
+        "胶囊拖尾",
+        "前沿先伸后沿追上",
+        "灵动导航",
+        "蓄力按钮",
+        "长按发送",
+        "阻尼旋钮",
+        "asymmetric pill",
+        "charge button"
+      ],
+      "say": "导航选框拆成 pillLeft 与 pillRight 两条错峰弹簧，前沿先伸出碰到目标、后沿再追上收拢；重要操作用按住下沉蓄力至 100% 微回缩、松手亮勾，提前松手平滑退回取消。",
+      "trap": "整块胶囊刚性平移像普通 Tab 栏；蓄力按钮不给 100% 微回缩与取消回退会缺少确认手感。",
+      "pairs": [
+        "interruptible-spring",
+        "diffuse-light-hologram"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "procedural-web-audio-foley",
+      "term": "零素材 Web Audio 材质拟音 (Zero-Asset Procedural Micro-Foley)",
+      "en": "Procedural Web Audio Foley",
+      "triggers": [
+        "拟音",
+        "按钮音效",
+        "机械按键声",
+        "零素材声音",
+        "水滴声",
+        "金属拨杆声",
+        "web audio foley",
+        "tactile sound"
+      ],
+      "say": "用纯原生 AudioContext + StereoPanner + 短噪声脉冲 + 指数滑频振荡器按材质合成清脆拟音（软点击、果冻弹泡、金属卡槽、玻璃余韵），默认静音并由用户一键开启。",
+      "trap": "禁止默认自动外放音频或外链 MP3；所有拟音必须零外链、极克制（峰值 0.08–0.18）且可一键静音。",
+      "pairs": [
+        "switch-personality",
+        "jelly-squash-stretch"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "switch-personality",
+      "term": "一颗开关的十种材质性格 (10-Personality Tactile Switch)",
+      "en": "Material-Matched Switch Physics",
+      "triggers": [
+        "开关动效",
+        "拨杆开关",
+        "拉绳台灯",
+        "翻牌开关",
+        "昼夜开关",
+        "像素开关",
+        "switch motion",
+        "tactile switch"
+      ],
+      "say": "让页面核心开关与当前风格世界严格同材质：液态玻璃配 SDF 折射、黏土配果冻压扁、硬件合成器配高刚度金属拨杆、新粗野配漫画速度线、像素风配低分最近邻量化切档。",
+      "trap": "不同视觉世界全套同一个圆角胶囊渐变开关会立刻暴露模板感。",
+      "pairs": [
+        "interruptible-spring",
+        "procedural-web-audio-foley"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "diffuse-light-hologram",
+      "term": "弥散光交互与全息错位反光 (Diffused Light & Holographic Foil)",
+      "en": "Diffused Ambient Light & Foil",
+      "triggers": [
+        "弥散光",
+        "全息通行证",
+        "虹彩圆章",
+        "雷达扫描卡",
+        "激光扫光",
+        "四角准星",
+        "diffuse light",
+        "holographic pass"
+      ],
+      "say": "用双层反相高光带（外框金属细边与内层圆章反光随倾角错位掠过）构建全息通行证，或用四角准星外扩配往返激光扫描线打造高质感科技悬停卡。",
+      "trap": "不要整张卡片贴廉价彩虹渐变背景，全息与弥散光必须受指针倾角或交互进度克制驱动。",
+      "pairs": [
+        "card-swap-carousel",
+        "asymmetric-dock-pill"
+      ],
+      "load_ref": "references/18-tactile-physics-and-foley.md"
+    },
+    {
+      "id": "abyssal-bloom",
+      "term": "深海冷光",
+      "en": "Abyssal Bloom",
+      "triggers": [
+        "深海冷光",
+        "Abyssal Bloom",
+        "发光水母",
+        "深海荧光",
+        "bioluminescence"
+      ],
+      "say": "将单个发光主体斜置于深水，让不同景深的微粒标出空间。低频漂浮，亮度即时可调，离屏暂停，减少动效时冻结漂移",
+      "trap": "避免满屏光晕、游戏仪表盘、闪烁噪点、黑底荧光正文",
+      "pairs": [
+        "abyssal-bloom"
+      ],
+      "load_ref": "references/19-finish.md"
+    },
+    {
+      "id": "chrome-knot",
+      "term": "液态铬",
+      "en": "Chrome Knot",
+      "triggers": [
+        "液态铬",
+        "Chrome Knot",
+        "千禧金属",
+        "金属唱片",
+        "Y2K 镜面",
+        "chrome sculpture"
+      ],
+      "say": "用一个有遮挡关系的金属实体穿过夸张字标。拖动驱动三维旋转，松手恢复细采样，方向键等效",
+      "trap": "避免文字贴渐变、全屏自动旋转、玻璃卡片、每个角落都放星芒",
+      "pairs": [
+        "chrome-knot"
+      ],
+      "load_ref": "references/19-finish.md"
+    },
+    {
+      "id": "contour-trail",
+      "term": "等高线地形",
+      "en": "Contour Trail",
+      "triggers": [
+        "等高线地形",
+        "Contour Trail",
+        "等高线地图",
+        "路线海拔",
+        "徒步路书",
+        "elevation profile"
+      ],
+      "say": "同一高程场生成山体和等高线，路线点与海拔读数共用里程坐标。按累计距离移动游标，剖面同步填色",
+      "trap": "避免用随机折线表示真实高程、用颜色独自表示位置、没有单位的数值、虚构实地导航",
+      "pairs": [
+        "contour-trail"
+      ],
+      "load_ref": "references/19-finish.md"
+    },
+    {
+      "id": "celadon-kiln",
+      "term": "宋瓷开片",
+      "en": "Celadon Kiln",
+      "triggers": [
+        "宋瓷开片",
+        "Celadon Kiln",
+        "开片釉",
+        "青瓷展",
+        "青瓷器物",
+        "celadon glaze"
+      ],
+      "say": "用连续的器形截面控制光线，裂纹随曲面收窄，足底落影。换釉时只重算色层，器形和光源位置保持稳定",
+      "trap": "避免通屏裂纹滤镜、悬浮器底、仿古金色按钮、伪造年代与出处",
+      "pairs": [
+        "celadon-kiln"
+      ],
+      "load_ref": "references/19-finish.md"
+    }
+  ]
+}
