@@ -101,6 +101,7 @@ object EngineSwitch {
         .put("allowDispatch", b.allowDispatch).put("avatar", b.avatar)
         .put("parkedEngine", b.parkedEngine).put("parkedCliModel", b.parkedCliModel).put("parkedCliEffort", b.parkedCliEffort)
         .put("handoff", b.handoff)
+        .put("bixRoot", b.bixRoot).put("bixTouchedAt", b.bixTouchedAt)
 
     /** Reads what [writeFields] wrote (older files without them load as Key mode with defaults). */
     fun readFields(o: JSONObject, b: Bot): Bot = b.copy(
@@ -109,7 +110,8 @@ object EngineSwitch {
         cloudMachineId = o.optString("cloudMachineId"), cliSessionId = o.optString("cliSessionId"),
         allowDispatch = o.optBoolean("allowDispatch", true), avatar = o.optString("avatar"),
         parkedEngine = o.optString("parkedEngine"), parkedCliModel = o.optString("parkedCliModel"),
-        parkedCliEffort = o.optString("parkedCliEffort"), handoff = o.optString("handoff")
+        parkedCliEffort = o.optString("parkedCliEffort"), handoff = o.optString("handoff"),
+        bixRoot = b.id != AGENT_ID && o.optBoolean("bixRoot"), bixTouchedAt = o.optLong("bixTouchedAt")
     )
 
     fun chatKeyOf(botId: String) = if (botId == AGENT_ID) AGENT_ID else "bot:$botId"

@@ -151,15 +151,26 @@ val LocalHiveBack = staticCompositionLocalOf<() -> Unit> { {} }
 fun App(store: Store) {
     val ctx = LocalContext.current
     remember { UiState.init(ctx) }
-    remember { ThemeColor.init(ctx); BixPrefs.init(ctx); ModelPrefs.init(ctx); SuperAgent.init(ctx); HiveBlackboard.init(ctx); HivePipeline.init(ctx); MemoryPod.init(ctx); PersonalAgent.init(ctx); HiveForge.init(ctx); HiveWarRoom.init(ctx); ModelArena.init(ctx); HiveWatchdog.start(store) }
+    remember { ThemeColor.init(ctx); BixPrefs.init(ctx); ModelPrefs.init(ctx); HiveBlackboard.init(ctx); MemoryPod.init(ctx); PersonalAgent.init(ctx); HiveForge.init(ctx); HiveWarRoom.init(ctx); ModelArena.init(ctx); HiveWatchdog.start(store) }
     // v0.9.0: Taste Engine update check at most once per 24 h, silent on failure; an available
     // update shows as a red dot on 我的蜂巢 and a row in settings (no popup).
-    LaunchedEffect(Unit) { SkillUpdater.maybeAutoCheck(ctx) }
+    // A fresh, local-only workspace must not trigger an unrelated update request.
+    val configured = store.bots.isNotEmpty() || store.agent.value?.let {
+        it.isCli || EngineSwitch.keyReadiness(store.resolved(it)) == null
+    } == true
+    LaunchedEffect(configured) { if (configured) SkillUpdater.maybeAutoCheck(ctx) }
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     SideEffect { if (HiveTheme.dark.value != systemDark) HiveTheme.dark.value = systemDark }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     val nav: (Screen) -> Unit = { s ->
-        screen = if (s == Screen.BotMode) resolveBotTarget(store) else s
+        screen = when {
+            s == Screen.BotMode -> { UiState.selectAgent(false); Screen.Home }
+            s is Screen.Chat && s.id.startsWith("bot:") -> {
+                UiState.selectAgent(false)
+                if (s.id == "bot:" + store.bix?.id) Screen.Home else s
+            }
+            else -> s
+        }
     }
     // The floating window's stop button cancels the live Agent run.
     remember {
@@ -275,6 +286,7 @@ fun App(store: Store) {
                         modifier = Modifier.systemBarsPadding()
                     )
                 }
+                ChildFlightOverlay(store)
                 AiBrowserSheetOverlay()
                 ShareTargetSheet(store, onOpenChat = { id -> nav(if (id == AGENT_ID) Screen.AgentChat else Screen.Chat(id)) })
             }
@@ -299,10 +311,14 @@ private fun ScreenContent(s: Screen, store: Store, nav: (Screen) -> Unit) {
         is Screen.AgentComputer -> DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentComputerScreen(store, s.id, nav) }
         Screen.BotMode -> {}
         Screen.BotHub -> BotHubScreen(store, nav)
-        is Screen.Chat -> {
-            val cliBot = s.id.takeIf { it.startsWith("bot:") }?.let { store.bot(it.removePrefix("bot:")) }?.takeIf { it.isCli }
-            if (cliBot != null) DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentChatScreen(store, cliBot.id, nav) }
-            else ChatScreen(store, s.id, nav)
+        is Screen.Chat -> key(s.id) {
+            if (s.id.startsWith("bot:") && store.bot(s.id.removePrefix("bot:")) == null) {
+                LaunchedEffect(s.id) { nav(Screen.BotMode) }
+            } else {
+                val cliBot = s.id.takeIf { it.startsWith("bot:") }?.let { store.bot(it.removePrefix("bot:")) }?.takeIf { it.isCli }
+                if (cliBot != null) DisclaimerGate(onDecline = { nav(Screen.Home) }) { AgentChatScreen(store, cliBot.id, nav) }
+                else ChatScreen(store, s.id, nav)
+            }
         }
         is Screen.EditBot -> EditBotScreen(store, s.id, nav)
         is Screen.EditProvider -> EditProviderScreen(store, s.id, nav)
@@ -427,6 +443,9 @@ fun Avatar(seed: String, size: Dp, group: Boolean = false) {
 @Composable
 fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     val msgs = store.chat(id)
+    val chatBot = if (id.startsWith("bot:")) store.bot(id.removePrefix("bot:")) else null
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var headerHeight by remember { mutableStateOf(HiveSpace.pageTop) }
     val busy = id in store.busy
     val readOnly = id.startsWith("dm:") || id.startsWith("wf:")
     val isBot = id.startsWith("bot:")
@@ -473,28 +492,23 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     }
     HivePage(
         topBar = {
-        // v0.9.0: top bar — back, title, three actions; its glass appears only once content scrolls under it.
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-            HiveTopBar(
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().onGloballyPositioned {
+            headerHeight = with(density) { it.size.height.toDp() }
+        }) {
+            if (chatBot != null) BixHeader(store, chatBot, go) { close ->
+                DropdownMenuItem(text = { Text("切换模型") }, onClick = { close(); showModelSheet = true })
+                DropdownMenuItem(text = { Text("沙盒文件柜") }, onClick = { close(); showFilesSheet = true })
+                DropdownMenuItem(text = { Text("记忆大脑") }, onClick = { close(); showMemorySheet = true })
+                DropdownMenuItem(text = { Text("编辑 Bot") }, onClick = { close(); go(Screen.EditBot(chatBot.id)) })
+                DropdownMenuItem(text = { Text("切换引擎（Key / CLI）") }, onClick = { close(); showEngineSwitch = true })
+                Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("导出聊天"); ExportButton(store, id)
+                }
+            } else HiveTopBar(
                 title = store.title(id), scrolled = headerBlurFraction, onBack = LocalHiveBack.current,
                 alwaysShowTitle = true
             ) {
-                if (isBot) {
-                    HiveIconButton(Ic.Tune, "切换模型", onClick = { showModelSheet = true })
-                    var more by remember { mutableStateOf(false) }
-                    Box {
-                        HiveIconButton(Ic.Menu, "更多", onClick = { more = true })
-                        DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = HiveColors.surface) {
-                            DropdownMenuItem(text = { Text("沙盒文件柜") }, leadingIcon = { Icon(Ic.Artifacts, null) }, onClick = { more = false; showFilesSheet = true })
-                            DropdownMenuItem(text = { Text("记忆大脑") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; showMemorySheet = true })
-                            DropdownMenuItem(text = { Text("编辑 Bot") }, leadingIcon = { Icon(Ic.Edit, null) }, onClick = { more = false; go(Screen.EditBot(id.removePrefix("bot:"))) })
-                            DropdownMenuItem(text = { Text("切换引擎（Key / CLI）") }, leadingIcon = { Icon(Ic.Bolt, null) }, onClick = { more = false; showEngineSwitch = true })
-                            DropdownMenuItem(text = { Text("资料") }, leadingIcon = { Icon(Ic.Info, null) }, onClick = { more = false; go(Screen.AgentProfile(id.removePrefix("bot:"))) })
-                        }
-                    }
-                } else if (id.startsWith("group:")) {
-                    HiveIconButton(Ic.Group, "蜂巢指挥台", onClick = { go(Screen.BotHub) })
-                }
+                if (id.startsWith("group:")) HiveIconButton(Ic.Group, "蜂巢指挥台", onClick = { go(Screen.BotHub) })
                 ExportButton(store, id)
             }
             ApprovalCards(store, id)
@@ -566,7 +580,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = HiveSpace.margin, end = HiveSpace.margin,
-                top = HiveSpace.pageTop + 4.dp,
+                top = headerHeight + 4.dp,
                 bottom = if (readOnly) 24.dp else 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -1309,6 +1323,8 @@ fun PillButton(text: String, filled: Boolean = true, modifier: Modifier = Modifi
 @Composable
 fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
     val old = store.bot(botId)
+    var confirmRelease by remember { mutableStateOf(false) }
+    if (confirmRelease && old != null) BixReleaseDialog(store, old, { confirmRelease = false }) { go(Screen.BotMode) }
     var name by remember { mutableStateOf(old?.name ?: "") }
     var prompt by remember { mutableStateOf(old?.prompt ?: PRESETS[1].prompt) }
     var preset by remember { mutableStateOf(if (old == null) PRESETS[1].name else "自定义") }
@@ -1442,11 +1458,7 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
                     val provToSave = store.provider(providerId)
                     // v0.9.2: keep what this screen does not edit (engine mode, CLI settings, avatar, parked
                     // settings of the other mode) — editing the Key-mode model must not reset a CLI agent.
-                    fun keep(nb: Bot): Bot = old?.let { o ->
-                        nb.copy(engine = o.engine, cliModel = o.cliModel, cliEffort = o.cliEffort, cliMode = o.cliMode, computer = o.computer,
-                            cloudMachineId = o.cloudMachineId, cliSessionId = o.cliSessionId, allowDispatch = o.allowDispatch, avatar = o.avatar,
-                            parkedEngine = o.parkedEngine, parkedCliModel = o.parkedCliModel, parkedCliEffort = o.parkedCliEffort, handoff = o.handoff)
-                    } ?: nb
+                    fun keep(nb: Bot) = BixIdentity.keepSettings(old, nb)
                     val saved = if (provToSave != null) {
                         store.saveBot(keep(Bot(id, name.trim(), prompt, provToSave.baseUrl, "", model.trim(), isManager, provToSave.allowInsecureHttp, provToSave.id, skillSel.toList(), shellAppr)))
                     } else {
@@ -1463,8 +1475,8 @@ fun EditBotScreen(store: Store, botId: String?, go: (Screen) -> Unit) {
                 val copy = store.duplicateBot(old.id)
                 if (copy != null) go(Screen.EditBot(copy.id))
             }
-            if (old != null) PillButton("删除这个 Bot", filled = false, modifier = Modifier.fillMaxWidth()) {
-                store.deleteBot(old.id); go(Screen.Home)
+            if (old != null && BixRetention.eligible(old)) PillButton("释放这个 Bot", filled = false, modifier = Modifier.fillMaxWidth()) {
+                confirmRelease = true
             }
         }
     }

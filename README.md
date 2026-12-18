@@ -62,6 +62,12 @@
 
 ## 快速开始
 
+**[0.9.2-hotfix.1 · Bix 上手与验收](BIX_HOTFIX.md)**
+
+- 用 CLI：进入「对话」跟 Bix 说上第一句话前，点「一键准备工作区」。ARM64 与 x86_64 在本机解包内置 Ubuntu 和 Node.js，确认后再联网准备三个 CLI，选择一个登录，不用手敲安装命令。
+- 点头像看执行中的任务与详情，左上角管理、创建和恢复子 Bot。右上角可切回使用手机授权的本机 Agent。
+- 自己填写模型 API：左上角选择「创建 API 助手」，或按下面的方式先配置服务商。
+
 1. 安装并打开应用，先在「设置 → Provider 预设」里把常用服务商的 Base URL 与 Key 存成预设（Key 经 Android Keystore 加密保存），之后建 Bot / Agent 时直接选用并点选模型。默认只允许 HTTPS；确实需要连接可信内网 HTTP 服务时，可在预设或对应 Bot 设置中明确开启，但 HTTP 会暴露请求内容与 API Key。
 2. 点「连接自检」确认模型列表、对话、沙盒都通。
 3. 新建 Bot：选预设（共 14 个，也可以把某个 Bot 设为总经理），或自写 System Prompt，并为它单独指定模型。
@@ -73,7 +79,7 @@
 - **Bot 体系**：增删改、预设/自写 Prompt、逐 Bot 独立 BaseURL / Key / 模型、真头像（种子生成）与矢量图标
 - **协作可见**：群聊全员回复；Bot 之间用 `ask_bot` 私聊对齐进度，私聊记录对你只读可见
 - **原生工具调用**：OpenAI Function Calling，Bot 可执行沙盒命令、互相提问；调用过程有折叠时间线面板
-- **Linux 环境**：每个 Bot / Agent 独立的 Ubuntu 24.04 rootfs，通过 PRoot 提供 Termux 式 Linux 用户空间，工作目录挂载为 /workspace，用 apt 安装软件，首次初始化自动预装 python3、nodejs、git 等常用工具；rootfs 从 Ubuntu 官方 cdimage 下载（镜像兜底）并按 SHA256SUMS 校验，安装失败会给出分步骤的诊断信息。注意：PRoot 不是独立内核，也不构成强安全边界。
+- **Linux 环境**：Key 模式按助手配置 Ubuntu 24.04 rootfs；CLI 模式共用工具环境，按引擎分 HOME、按助手分工作目录和会话。通过 PRoot 提供 Termux 式 Linux 用户空间，工作目录挂载为 /workspace，用 apt 安装软件，64 位新环境离线安装 Ubuntu、Node.js、npm、npx 和证书；额外软件如 Python、Git 需联网另装，旧 ARM 32 位保留原下载流程，安装失败会给出分步骤的诊断信息。注意：PRoot 不是独立内核，也不构成强安全边界。
 - **危险命令守卫 Guard**：对部分明显危险命令做启发式拦截（如 fork 炸弹、管道远程执行、格式化、写块设备），拦截记录在设置页可查；不是安全边界，不能替代 OS 级进程隔离。
 - **Provider 预设**：服务商连接（Base URL + Key）一次保存、处处复用；建 Bot 时可拉取该服务商的模型列表点选，不再逐个粘贴 Key
 - **例行任务**：Bot 与 Agent 能用 schedule_task 给自己派定时活（一次性或每日），到点自动执行并在对话里汇报；设置页统一查看与删除
@@ -134,7 +140,7 @@
 ## 构建
 
 本仓库带 GitHub Actions：推送到 `main` 自动构建，产物在 Actions 的 artifact 或 Releases 中下载。
-本地构建：先运行 `bash tools/fetch_proot_android.sh` 下载并校验 PRoot 二进制，再用 Android Studio 构建，或运行 `gradle assembleDebug`（JDK 17、AGP 8.5.2、Gradle 8.9、compileSdk 35）。
+本地构建：需 Python 3，Gradle 会自动从官方来源下载并核验内置基础环境（缓存和离线构建说明见 BIX_HOTFIX.md）。先运行 `bash tools/fetch_proot_android.sh` 下载并校验 PRoot 二进制，再用 Android Studio 构建，或运行 `gradle assembleDebug`（JDK 17、AGP 8.5.2、Gradle 8.9、compileSdk 35）。
 
 ## 致谢
 

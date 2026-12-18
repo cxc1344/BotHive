@@ -27,7 +27,7 @@ const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 
-const BRIDGE_VERSION = '0.9.2';
+const BRIDGE_VERSION = '0.9.2-hotfix.1';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -81,9 +81,8 @@ function agentPath() {
 const injectedEnv = { codex: {}, claude: {}, antigravity: {} };
 /**
  * Each engine gets its own HOME (/root/.bothive/engines/<engine>): its login, config and history live
- * there, and it cannot see another engine's login, the bridge's data or the app's keys. Projects reach
- * it only as explicitly shared folders (the session cwd under /workspace or /bots). Isolation design
- * inspired by Claude Cage (MIT); no Claude Cage code is used.
+ * there by default. This separates configuration, not kernel access: the PRoot filesystem is shared.
+ * Each Bot starts under /bots/<id>; decline untrusted file access. No Claude Cage code is used.
  */
 function engineHome(engine) {
   const safe = String(engine || 'shared').replace(/[^a-z0-9_-]/gi, '_');
@@ -330,28 +329,38 @@ async function fetchOk(url, opts = {}) {
 }
 /** Streams a download to disk with progress lines and an optional digest check (sha256 / sha512). */
 async function download(j, url, file, digest) {
-  jobLog(j, '下载 ' + url);
-  const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION } });
-  if (!r.ok || !r.body) throw new Error(`HTTP ${r.status} ${url}`);
-  const total = parseInt(r.headers.get('content-length') || '0', 10);
+  if (j.cancelled) throw new Error('已取消');
+  const link = new URL(url);
+  if (link.protocol !== 'https:' || link.username || link.password) throw new Error('只接受 HTTPS 发布包');
+  jobLog(j, '下载 ' + link.hostname + link.pathname);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20 * 60 * 1000);
+  j.download = controller;
   const hash = digest ? crypto.createHash(digest.algo) : null;
-  const out = fs.createWriteStream(file);
-  let got = 0;
+  let got = 0, total = 0;
   let lastPct = -1;
-  const reader = r.body.getReader();
   try {
-    for (;;) {
-      if (j.cancelled) throw new Error('已取消');
-      const { done, value } = await reader.read();
-      if (done) break;
-      got += value.length;
-      if (hash) hash.update(value);
-      if (!out.write(Buffer.from(value))) await new Promise((res) => out.once('drain', res));
-      const pct = total ? Math.floor((got * 100) / total) : -1;
-      if (pct >= 0 && pct >= lastPct + 5) { lastPct = pct; jobLog(j, `下载中 ${pct}% (${(got / 1048576).toFixed(1)} MB)`); }
-    }
+    const r = await fetch(url, { redirect: 'follow', signal: controller.signal,
+      headers: { 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION } });
+    if (!r.ok || !r.body || !r.url.startsWith('https://')) throw new Error('下载失败 HTTP ' + r.status);
+    total = parseInt(r.headers.get('content-length') || '0', 10);
+    const out = await fs.promises.open(file, 'wx', 0o600);
+    try {
+      for await (const value of r.body) {
+        if (j.cancelled) throw new Error('已取消');
+        got += value.length;
+        if (got > 1024 * 1024 * 1024) throw new Error('发布文件超过 1 GiB');
+        if (hash) hash.update(value);
+        await out.writeFile(value);
+        const pct = total ? Math.floor((got * 100) / total) : -1;
+        if (pct >= 0 && pct >= lastPct + 5) { lastPct = pct; jobLog(j, `下载中 @{pct}% (@{(got / 1048576).toFixed(1)} MB)`); }
+      }
+    } finally { await out.close(); }
+    if (j.cancelled) throw new Error('已取消');
   } finally {
-    await new Promise((res) => out.end(res));
+    controller.abort();
+    clearTimeout(timeout);
+    j.download = null;
   }
   if (total && got !== total) throw new Error(`下载不完整：${got}/${total} 字节`);
   if (hash) {
@@ -365,13 +374,17 @@ async function download(j, url, file, digest) {
 }
 function runJobCmd(j, cmd, args, opts = {}) {
   return new Promise((resolve) => {
+    if (j.cancelled) { resolve(-1); return; }
     jobLog(j, '$ ' + [cmd, ...args].join(' '));
-    const p = spawn(cmd, args, { env: opts.env || agentEnv(j.engine), cwd: opts.cwd || HOME, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Installer scripts need transport settings, not an existing CLI credential or API key.
+    const env = { ...(opts.env || agentEnv(j.engine)) };
+    for (const key of Object.keys(injectedEnv[j.engine] || {})) delete env[key];
+    const p = spawn(cmd, args, { env, cwd: opts.cwd || HOME, stdio: ['ignore', 'pipe', 'pipe'] });
     j.proc = p;
     p.stdout.on('data', (d) => splitLines(String(d), (l) => jobLog(j, l)));
     p.stderr.on('data', (d) => splitLines(String(d), (l) => jobLog(j, l)));
     p.on('error', (e) => jobLog(j, String(e.message || e)));
-    p.on('close', (code) => { j.proc = null; resolve(code == null ? -1 : code); });
+    p.on('close', (code) => { j.proc = null; resolve(j.cancelled || code == null ? -1 : code); });
   });
 }
 async function npmCmd() {
@@ -382,7 +395,9 @@ async function npmCmd() {
 /** npm with the official registry first, then the npmmirror CDN of the same packages. */
 async function npmInstall(j, args, cwd) {
   const npm = await npmCmd();
-  for (const reg of ['https://registry.npmjs.org', 'https://registry.npmmirror.com']) {
+  const sources = ['https://registry.npmjs.org'];
+  if (!j.officialOnly) sources.push('https://registry.npmmirror.com');
+  for (const reg of sources) {
     const code = await runJobCmd(j, npm, [...args, '--registry', reg, '--no-audit', '--no-fund', '--loglevel', 'error'], { cwd });
     if (code === 0) return true;
     if (j.cancelled) return false;
@@ -400,6 +415,7 @@ async function installCodex(j) {
     if (!a) throw new Error('最新发布里没有 ' + asset);
     jobLog(j, `版本 ${rel.tag_name}，文件 ${asset}`);
     const m = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
+    if (j.officialOnly && !m) throw new Error('发布包没有 SHA-256，改用官方 npm');
     const tmp = path.join(DATA, 'dl-codex');
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.mkdirSync(tmp, { recursive: true });
@@ -415,6 +431,7 @@ async function installCodex(j) {
     if (helper && !j.cancelled) {
       try {
         const hm = /^sha256:([0-9a-f]{64})$/i.exec(helper.digest || '');
+        if (j.officialOnly && !hm) throw new Error('组件没有 SHA-256');
         const hf = path.join(tmp, helper.name);
         await download(j, helper.browser_download_url, hf, hm ? { algo: 'sha256', hex: hm[1] } : null);
         const hdir = path.join(tmp, 'helper');
@@ -483,17 +500,23 @@ async function installAntigravity(j) {
   return true;
 }
 
-function startInstall(engine) {
-  for (const j of jobs.values()) if (j.engine === engine && j.status === 'running') return j;
+function startInstall(engine, officialOnly = false) {
+  for (const j of jobs.values()) if (j.engine === engine && j.status === 'running') {
+    if (j.cancelled || officialOnly && !j.officialOnly) throw new Error('已有安装在进行，请稍后重试');
+    return j;
+  }
   const j = newJob(engine);
+  j.officialOnly = officialOnly;
   const fn = engine === 'codex' ? installCodex : engine === 'claude' ? installClaude : engine === 'antigravity' ? installAntigravity : null;
   if (!fn) { j.status = 'failed'; jobLog(j, '这个 Agent 不能在这里安装：自定义 ACP 命令请自己装好'); j.endedAt = now(); return j; }
   (async () => {
     try {
       await requireNetwork(engine);
+      if (j.cancelled) throw new Error('已取消');
       const ok = await fn(j);
+      if (j.cancelled) throw new Error('已取消');
       const st = await engineStatus(engine, true);
-      j.status = ok && st.installed ? 'done' : j.cancelled ? 'cancelled' : 'failed';
+      j.status = j.cancelled ? 'cancelled' : ok && st.installed ? 'done' : 'failed';
       jobLog(j, st.installed ? `已安装：${st.version || '(版本未知)'}` : '安装后仍找不到可执行文件');
     } catch (e) {
       j.status = j.cancelled ? 'cancelled' : 'failed';
@@ -518,10 +541,13 @@ async function engineStatus(engine, force) {
   if (bin) {
     const r = await runCapture(bin, ['--version'], { engine, timeoutMs: 25000 });
     v.version = (r.out.split(/\r?\n/).find((l) => /\d+\.\d+/.test(l)) || r.out).trim().slice(0, 80);
+    // A found file can still be the wrong ABI, a broken symlink or a failing wrapper.
+    v.runnable = r.code === 0 && /\d+\.\d+/.test(v.version);
     try {
       if (engine === 'codex') {
         const acct = await codexControl.request('account/read', { refreshToken: false }, 20000);
         v.loggedIn = !!acct.account;
+        v.authVerified = v.loggedIn;
         v.account = acct.account || null;
         v.requiresAuth = acct.requiresOpenaiAuth;
       } else if (engine === 'claude') {
@@ -529,10 +555,13 @@ async function engineStatus(engine, force) {
         let j = null;
         try { j = JSON.parse(s.out.slice(s.out.indexOf('{'))); } catch (_) {}
         v.loggedIn = s.code === 0 || !!(injectedEnv.claude.CLAUDE_CODE_OAUTH_TOKEN);
+        // A locally injected token is not itself proof of a successful login.
+        v.authVerified = s.code === 0 && !!j && j.loggedIn === true;
         v.account = j ? { authMethod: j.authMethod, email: j.email || null, apiProvider: j.apiProvider, viaSetupToken: !!injectedEnv.claude.CLAUDE_CODE_OAUTH_TOKEN } : null;
       } else if (engine === 'antigravity') {
         const s = await runCapture(bin, ['login', '--status'], { engine, timeoutMs: 25000 });
         v.loggedIn = s.code === 0;
+        v.authVerified = v.loggedIn && /(?:logged in|authenticated|signed in|已登录|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i.test(s.out) && !/(?:not (?:logged in|authenticated|signed in)|logged out|please log in|未登录)/i.test(s.out);
         v.account = { status: s.out.trim().slice(0, 200) };
       }
     } catch (e) {
@@ -567,6 +596,18 @@ const codexControl = {
 };
 
 const logins = new Map();
+const BIX_ENGINES = ['codex', 'claude', 'antigravity'];
+async function bixCheck(whichEngine = '') {
+  if (whichEngine && !BIX_ENGINES.includes(whichEngine)) throw new Error('未知工具');
+  // Never probe user-provided ACP commands in an unattended preflight or return account details.
+  const engines = whichEngine ? [whichEngine] : BIX_ENGINES;
+  const tools = await Promise.all(engines.map(async id => {
+    const b = await engineStatus(id, true);
+    return { id, present: b.installed, runnable: b.runnable === true, version: b.runnable ? b.version : '',
+      loggedIn: b.authVerified === true };
+  }));
+  return { node: process.version, platform: process.platform, arch: ARCH, tools };
+}
 const URL_RE = /https:\/\/[^\s"'<>`]+/g;
 function newLogin(engine, method) {
   const l = { id: rid('login'), engine, method, state: 'starting', url: '', userCode: '', lines: [], error: '', needsCode: false, startedAt: now(), proc: null, loginId: '' };
@@ -574,6 +615,7 @@ function newLogin(engine, method) {
   return l;
 }
 function loginLine(l, line) {
+  if (!['starting', 'waiting'].includes(l.state)) return;
   const clean = redact(line.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, ''));
   l.lines.push(clean.slice(0, 2000));
   if (l.lines.length > 60) l.lines.shift();
@@ -585,6 +627,7 @@ function loginLine(l, line) {
 }
 function finishLogin(l, ok, err) {
   if (l.state === 'success' || l.state === 'failed' || l.state === 'cancelled') return;
+  if (l.listener) { codexControl.listeners.delete(l.listener); l.listener = null; }
   l.state = ok ? 'success' : 'failed';
   l.error = err || '';
   statusCache.delete(l.engine);
@@ -593,8 +636,25 @@ function finishLogin(l, ok, err) {
 function spawnLogin(l, bin, args) {
   const p = spawn(bin, args, { env: agentEnv(l.engine), cwd: HOME, stdio: ['pipe', 'pipe', 'pipe'] });
   l.proc = p;
-  p.stdout.on('data', (d) => splitLines(String(d), (x) => loginLine(l, x)));
-  p.stderr.on('data', (d) => splitLines(String(d), (x) => loginLine(l, x)));
+  p.stdin.on('error', () => finishLogin(l, false, '登录输入已关闭'));
+  for (const stream of [p.stdout, p.stderr]) {
+    let tail = '', timer;
+    const flush = () => {
+      clearTimeout(timer);
+      if (tail.trim()) loginLine(l, tail);
+      tail = '';
+    };
+    stream.setEncoding('utf8');
+    stream.on('data', chunk => {
+      clearTimeout(timer);
+      const parts = (tail + chunk).split(/[\r\n]/);
+      tail = parts.pop().slice(-32768);
+      for (const line of parts) if (line.trim()) loginLine(l, line);
+      // Interactive prompts occasionally lack a newline.
+      if (tail) timer = setTimeout(flush, 1200);
+    });
+    stream.once('end', flush);
+  }
   p.on('error', (e) => finishLogin(l, false, String(e.message || e)));
   p.on('close', (code) => {
     l.proc = null;
@@ -608,6 +668,15 @@ async function startLogin(engine, method, opts) {
   if (!def || !def.bin()) throw new Error((def ? def.label : engine) + ' 未安装');
   await requireNetwork(engine);
   const l = newLogin(engine, method || 'browser');
+  try { return await beginLogin(l, def, opts); }
+  catch (e) {
+    finishLogin(l, false, '登录服务启动失败');
+    logins.delete(l.id);
+    throw e;
+  }
+}
+async function beginLogin(l, def, opts) {
+  const engine = l.engine;
   if (engine === 'codex') {
     const rpc = await codexControl.get();
     let params;
@@ -621,6 +690,7 @@ async function startLogin(engine, method, opts) {
         codexControl.listeners.delete(listener);
       }
     };
+    l.listener = listener;
     codexControl.listeners.add(listener);
     const r = await rpc.request('account/login/start', params, 30000);
     l.loginId = r.loginId || '';
@@ -657,13 +727,16 @@ async function startLogin(engine, method, opts) {
 function loginCode(l, code) {
   const c = String(code || '').trim();
   if (!c) throw new Error('代码为空');
-  if (!l.proc) throw new Error('这个登录流程不接受粘贴代码');
+  if (/[\r\n]/.test(c) || c.length > 4096) throw new Error('请输入一行授权码');
+  if (l.state !== 'waiting' || !l.proc || !l.proc.stdin.writable) throw new Error('这个登录流程不接受粘贴代码');
   l.proc.stdin.write(c + '\n');
   l.lines.push('（已提交代码）');
 }
 async function cancelLogin(l) {
-  if (l.state === 'success') return;
+  if (!['starting', 'waiting'].includes(l.state)) return;
+  if (l.listener) { codexControl.listeners.delete(l.listener); l.listener = null; }
   l.state = 'cancelled';
+  l.userCode = ''; l.url = ''; l.lines = []; statusCache.delete(l.engine);
   if (l.proc) { try { l.proc.kill('SIGTERM'); } catch (_) {} }
   if (l.engine === 'codex' && l.loginId) { try { await codexControl.request('account/login/cancel', { loginId: l.loginId }, 10000); } catch (_) {} }
 }
@@ -790,6 +863,7 @@ function loadClaudeSdk() {
 // ------------------------------------------------------------------------------------------ sessions
 
 const sessions = new Map();
+const releasedBots = new Set();
 
 class Session {
   constructor(meta) {
@@ -797,7 +871,7 @@ class Session {
       id: rid('s'), engine: 'codex', title: '', cwd: '/workspace', model: '', effort: '', mode: 'default',
       state: 'idle', createdAt: now(), lastActive: now(), resumeId: '', ephemeral: false, origin: 'user',
       context: null, account: null, commands: [], queue: [], usage: null, error: '', modes: [], configOptions: null,
-      botId: '', agentName: '', computer: { kind: 'local', machineId: '' }, instructions: '', hive: false, handoff: '',
+      botId: '', agentName: '', bixRoot: false, computer: { kind: 'local', machineId: '' }, instructions: '', hive: false, handoff: '',
     }, meta);
     this.log = [];
     this.seq = 0;
@@ -844,9 +918,11 @@ class Session {
 
 function loadSessions() {
   for (const f of fs.readdirSync(SESS_DIR)) {
-    if (!f.endsWith('.json')) continue;
-    const d = readJson(path.join(SESS_DIR, f), null);
-    if (!d || !d.meta || !d.meta.id) continue;
+    if (!/^s_[0-9a-f]{12}\.json$/.test(f)) continue;
+    const filename = path.join(SESS_DIR, f);
+    try { if (!fs.lstatSync(filename).isFile()) continue; } catch (_) { continue; }
+    const d = readJson(filename, null);
+    if (!d || !d.meta || d.meta.id !== f.slice(0, -5)) continue;
     const s = new Session(d.meta);
     s.seq = d.seq || 0;
     s.log = Array.isArray(d.log) ? d.log : [];
@@ -858,12 +934,26 @@ function loadSessions() {
 }
 
 function liveCount() { let n = 0; for (const s of sessions.values()) if (s.live) n++; return n; }
+function protectedSession(s) {
+  return s.meta.bixRoot || s.meta.botId === 'agent' || s.meta.hive;
+}
+function inUse(s) {
+  return !!(s.releasing || s.pumping || s.meta.queue.length || s.pendingApprovals?.size ||
+    s.meta.state === 'running' || s.meta.state === 'starting' ||
+    [...logins.values()].some(l => l.engine === s.meta.engine && ['starting', 'waiting'].includes(l.state)));
+}
+function canNap(s) {
+  return s.live && s.meta.state === 'idle' && !protectedSession(s) && !inUse(s);
+}
+function idleExpired(s, time, duration) {
+  return canNap(s) && s.meta.lastActive > 0 && time - s.meta.lastActive >= duration;
+}
 /** Keeps at most MAX_LIVE agent processes: the least recently used idle one goes to sleep first. */
 async function makeRoom(except) {
   while (liveCount() >= MAX_LIVE) {
     let victim = null;
     for (const s of sessions.values()) {
-      if (s === except || !s.live || s.meta.state === 'running' || s.meta.state === 'starting') continue;
+      if (s === except || !canNap(s)) continue;
       if (!victim || s.meta.lastActive < victim.meta.lastActive) victim = s;
     }
     if (!victim) throw new Error(`已有 ${MAX_LIVE} 个 Agent 正在工作，请等其中一个结束或先停止一个`);
@@ -871,6 +961,11 @@ async function makeRoom(except) {
   }
 }
 async function sleepSession(s, why) {
+  if (s.releasing) return s.releasing;
+  s.releasing = stopAdapter(s, why);
+  try { await s.releasing; } finally { s.releasing = null; }
+}
+async function stopAdapter(s, why) {
   if (s.adapter) { try { await s.adapter.stop(); } catch (_) {} }
   s.adapter = null;
   if (s.meta.state !== 'closed') s.setMeta({ state: 'asleep' });
@@ -887,6 +982,10 @@ function makeAdapter(s) {
   return new AcpAdapter(s, def);
 }
 async function ensureLive(s) {
+  if (s.restartPending) {
+    s.restartPending = false;
+    if (s.adapter) await sleepSession(s, '应用新的设置');
+  }
   if (s.live) return;
   await makeRoom(s);
   await requireNetwork(s.meta.engine, s.meta.botId);
@@ -974,6 +1073,7 @@ function writeInstructions(s) {
 }
 
 async function createSession(body) {
+  if (releasedBots.has(String(body.botId || ''))) throw new Error('这个 Bot 已释放');
   const engine = String(body.engine || '');
   if (!engineDef(engine)) throw new Error('未知 Agent：' + engine);
   const mode = MODES.includes(body.mode) ? body.mode : 'default';
@@ -985,7 +1085,7 @@ async function createSession(body) {
     model: String(body.model || ''), effort: String(body.effort || ''),
     title: String(body.title || '').slice(0, 80), resumeId: String(body.resumeId || ''),
     ephemeral: !!body.ephemeral, origin: body.origin === 'subagent' ? 'subagent' : 'user',
-    botId: String(body.botId || ''), agentName: String(body.agentName || '').slice(0, 40),
+    bixRoot: body.bixRoot === true, botId: String(body.botId || ''), agentName: String(body.agentName || '').slice(0, 40),
     computer: normalizeComputer(body.computer), instructions: String(body.instructions || '').slice(0, 20000),
     hive: body.hive === true, handoff: String(body.handoff || '').slice(0, 12000),
   });
@@ -1021,12 +1121,14 @@ function diffTrees(a, b) {
 }
 
 async function sendMessage(s, clientMsgId, text, from) {
+  if (s.releasing) await s.releasing;
+  if (s.archiving || s.meta.state === 'closed') throw new Error('这个 Bot 已释放');
   const cid = String(clientMsgId || '') || rid('m');
   if (s.seenClientIds.includes(cid)) return { duplicate: true };
-  s.seenClientIds.push(cid);
-  if (s.seenClientIds.length > 400) s.seenClientIds.splice(0, 200);
   const t = String(text || '');
   if (!t.trim()) throw new Error('消息为空');
+  s.seenClientIds.push(cid);
+  if (s.seenClientIds.length > 400) s.seenClientIds.splice(0, 200);
   s.meta.lastActive = now();
   if (s.meta.state === 'running' || s.meta.state === 'starting' || s.pumping) {
     s.meta.queue.push({ clientMsgId: cid, text: t, at: now(), from: from || '' });
@@ -1055,7 +1157,8 @@ async function pump(s) {
         const err = String(e.message || e);
         s.emit('turn_end', { status: 'failed', error: err, usage: null });
         s.emit('status', { state: s.meta.state });
-        finishTurnWaiters(s, { status: 'failed', error: err, text: '', files: [] });
+        finishTurnWaiters(s, rememberTurn(s, item.clientMsgId, { status: 'failed', error: err }));
+        s.persist();
         continue;
       }
       const before = snapshotTree(s.meta.cwd);
@@ -1083,17 +1186,28 @@ async function pump(s) {
       s.meta.lastActive = now();
       if (s.meta.state !== 'closed') s.setMeta({ state: s.live ? 'idle' : 'asleep' });
       s.emit('status', { state: s.meta.state });
-      s.lastTurn = { clientMsgId: item.clientMsgId, status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed, at: now() };
-      s.turnResults = (s.turnResults || []).concat([s.lastTurn]).slice(-20);
-      finishTurnWaiters(s, { status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed });
+      finishTurnWaiters(s, rememberTurn(s, item.clientMsgId, {
+        status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed
+      }));
       s.persist();
     }
   } finally { s.pumping = false; }
 }
+function rememberTurn(s, clientMsgId, result) {
+  const turn = { clientMsgId, text: '', files: [], error: '', at: now(), ...result };
+  s.turnResults = (s.turnResults || []).concat(turn).slice(-200);
+  s.wake();
+  return turn;
+}
 function finishTurnWaiters(s, r) { const w = s.turnWaiters.shift(); if (w) w(r); }
 
 async function interruptSession(s, dropQueue) {
-  if (dropQueue) { s.meta.queue = []; s.setMeta({ queue: [] }); s.emit('queue', { items: [] }); }
+  if (dropQueue) {
+    for (const q of s.meta.queue) rememberTurn(s, q.clientMsgId, { status: 'interrupted', error: '排队已取消' });
+    s.setMeta({ queue: [] });
+    s.emit('queue', { items: [] });
+    s.persist();
+  }
   if (s.adapter && s.meta.state === 'running') await s.adapter.interrupt();
 }
 
@@ -1105,7 +1219,10 @@ async function applySettings(s, body) {
   if (typeof body.title === 'string') patch.title = body.title.slice(0, 80);
   if (typeof body.agentName === 'string') patch.agentName = body.agentName.slice(0, 40);
   if (typeof body.instructions === 'string') patch.instructions = body.instructions.slice(0, 20000);
-  if (body.computer) patch.computer = normalizeComputer(body.computer);
+  if (body.computer) {
+    const next = normalizeComputer(body.computer);
+    if (JSON.stringify(next) !== JSON.stringify(s.meta.computer)) patch.computer = next;
+  }
   if (typeof body.hive === 'boolean') patch.hive = body.hive;
   const changed = Object.keys(patch).filter((k) => patch[k] !== s.meta[k]);
   s.setMeta(patch);
@@ -1113,7 +1230,8 @@ async function applySettings(s, body) {
   if (changed.some((k) => restartKeys.includes(k))) {
     // Instructions and the computer are read at start: the next message restarts the agent on the same session.
     try { writeInstructions(s); } catch (_) {}
-    if (s.live && s.meta.state !== 'running') await sleepSession(s, '设置已更新，下一条消息时重新启动');
+    if (inUse(s)) s.restartPending = true;
+    else if (s.live) await sleepSession(s, '设置已更新，下一条消息时重新启动');
   }
   if (s.live && changed.some((k) => !['title', ...restartKeys].includes(k))) {
     try { await s.adapter.applySettings(changed); }
@@ -1627,6 +1745,29 @@ function acpModeFor(mode, available) {
   }
 }
 
+// Brokered ACP operations are scoped to the session. This is not an OS sandbox.
+async function workspaceFile(s, requested, writing) {
+  const base = path.resolve(s.meta.cwd);
+  const rel = path.relative(base, path.resolve(base, String(requested)));
+  const refuse = () => { throw rpcError(-32000, '只能访问当前工作区内的普通文件'); };
+  if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) refuse();
+  const components = rel.split(path.sep);
+  let current = await fsp.realpath(base);
+  for (const [index, component] of components.entries()) {
+    current = path.join(current, component);
+    const last = index === components.length - 1;
+    if (writing && !last) {
+      try { await fsp.mkdir(current); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
+    const stat = await fsp.lstat(current).catch(e => {
+      if (writing && last && e.code === 'ENOENT') return null;
+      throw e;
+    });
+    if (stat && (last ? !stat.isFile() || stat.nlink > 1 : !stat.isDirectory())) refuse();
+  }
+  return current;
+}
+
 class AcpAdapter {
   constructor(s, def) { this.s = s; this.def = def; this.rpc = null; this.sessionId = ''; this.loading = false; this.msgItem = ''; this.thoughtItem = ''; this.tools = new Map(); this.textBuf = ''; }
   get alive() { return !!(this.rpc && this.rpc.alive); }
@@ -1760,7 +1901,7 @@ class AcpAdapter {
       return { outcome: { outcome: 'selected', optionId: choice } };
     }
     if (m === 'fs/read_text_file') {
-      const txt = await fsp.readFile(String(p.path), 'utf8');
+      const txt = await fsp.readFile(await workspaceFile(s, p.path, false), { encoding: 'utf8', flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW });
       if (p.line || p.limit) {
         const lines = txt.split('\n');
         const start = Math.max(0, (p.line || 1) - 1);
@@ -1771,8 +1912,10 @@ class AcpAdapter {
     if (m === 'fs/write_text_file') {
       if (s.meta.mode === 'read_only' || s.meta.mode === 'plan') throw rpcError(-32000, '只读模式：不允许写文件');
       if (isCloud(s)) throw rpcError(-32000, '这个 Agent 的电脑在云端：请用 computer_write_file');
-      await fsp.mkdir(path.dirname(String(p.path)), { recursive: true });
-      await fsp.writeFile(String(p.path), String(p.content ?? ''));
+      const target = await workspaceFile(s, p.path, true);
+      await fsp.writeFile(target, String(p.content ?? ''), {
+        flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW
+      });
       return null;
     }
     throw rpcError(-32601, 'BotHive 暂不支持 ' + m);
@@ -1848,16 +1991,27 @@ function authorized(req) {
 }
 function sessionOr404(res, id) {
   const s = sessions.get(id);
-  if (!s) { send(res, 404, { error: '会话不存在' }); return null; }
+  if (!s || s.archiving) { send(res, 404, { error: '会话不存在' }); return null; }
   return s;
 }
 
 const routes = [];
 function route(method, pattern, fn) { routes.push({ method, re: new RegExp('^' + pattern.replace(/:([a-z]+)/g, '(?<$1>[^/]+)') + '$'), fn }); }
 
-route('GET', '/v1/health', async () => ({ ok: true, version: BRIDGE_VERSION, node: process.version, arch: ARCH, home: HOME, live: liveCount(), maxLive: MAX_LIVE, sessions: sessions.size }));
+route('GET', '/v1/health', async () => ({ ok: true, port: LISTEN_PORT, version: BRIDGE_VERSION, node: process.version, arch: ARCH, home: HOME, live: liveCount(), maxLive: MAX_LIVE, sessions: sessions.size }));
+// Local bootstrap checks only for files. Do not launch a provider (or its auto-updater) here.
+route('GET', '/v1/bix/inventory', async () => ({
+  node: process.version, platform: process.platform, arch: ARCH,
+  tools: BIX_ENGINES.map(id => ({ id, present: !!engineDef(id).bin(), runnable: false, version: '', loggedIn: false }))
+}));
+route('GET', '/v1/bix/check', async q => bixCheck(q.get('engine') || ''));
 route('GET', '/v1/backends', async (q) => ({ backends: await Promise.all(allEngineIds().map((id) => engineStatus(id, q.get('refresh') === '1'))), custom: customAgents }));
-route('POST', '/v1/install', async (_q, b) => { const j = startInstall(String(b.engine || '')); return { jobId: j.id, status: j.status }; });
+route('POST', '/v1/install', async (_q, b) => {
+  const engine = String(b.engine || '');
+  const joined = [...jobs.values()].some(j => j.engine === engine && j.status === 'running');
+  const j = startInstall(engine, b.officialOnly === true);
+  return { jobId: j.id, status: j.status, joined };
+});
 route('GET', '/v1/jobs/:id', async (q, _b, p) => {
   const j = jobs.get(p.id);
   if (!j) throw Object.assign(new Error('任务不存在'), { status: 404 });
@@ -1867,7 +2021,9 @@ route('GET', '/v1/jobs/:id', async (q, _b, p) => {
 route('POST', '/v1/jobs/:id/cancel', async (_q, _b, p) => {
   const j = jobs.get(p.id);
   if (!j) throw Object.assign(new Error('任务不存在'), { status: 404 });
+  if (j.status !== 'running') return { ok: true };
   j.cancelled = true;
+  if (j.download) j.download.abort();
   if (j.proc) { try { process.kill(-j.proc.pid, 'SIGTERM'); } catch (_) { try { j.proc.kill('SIGTERM'); } catch (_) {} } }
   return { ok: true };
 });
@@ -1905,7 +2061,7 @@ route('POST', '/v1/secrets', async (_q, b) => {
   statusCache.delete(engine);
   return { ok: true, keys: Object.keys(injectedEnv[engine]) };
 });
-route('GET', '/v1/sessions', async () => ({ sessions: [...sessions.values()].filter((s) => s.meta.state !== 'closed').map((s) => s.publicMeta()).sort((a, b) => b.lastActive - a.lastActive) }));
+route('GET', '/v1/sessions', async () => ({ sessions: [...sessions.values()].filter((s) => !s.archiving && s.meta.state !== 'closed').map((s) => s.publicMeta()).sort((a, b) => b.lastActive - a.lastActive) }));
 route('POST', '/v1/sessions', async (_q, b) => (await createSession(b)).publicMeta());
 route('GET', '/v1/sessions/:id/events', async (q, _b, p, res) => {
   const s = sessionOr404(res, p.id);
@@ -1941,7 +2097,7 @@ route('GET', '/v1/sessions/:id/turn', async (q, _b, p, res) => {
 route('POST', '/v1/sessions/:id/settings', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await applySettings(s, b); return s.publicMeta(); });
 route('POST', '/v1/sessions/:id/interrupt', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await interruptSession(s, b.dropQueue !== false); return { ok: true }; });
 route('POST', '/v1/sessions/:id/approve', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; answerApproval(s, String(b.requestId || ''), String(b.optionId || '')); return { ok: true }; });
-route('POST', '/v1/sessions/:id/sleep', async (_q, _b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await sleepSession(s, '手动休眠'); return { ok: true }; });
+route('POST', '/v1/sessions/:id/sleep', async (_q, _b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; if (inUse(s)) throw new Error('还有任务或登录进行中'); await sleepSession(s, '手动休眠'); return { ok: true }; });
 route('POST', '/v1/sessions/:id/close', async (_q, _b, p, res) => {
   const s = sessionOr404(res, p.id);
   if (!s) return undefined;
@@ -1950,6 +2106,92 @@ route('POST', '/v1/sessions/:id/close', async (_q, _b, p, res) => {
   try { fs.rmSync(path.join(SESS_DIR, s.meta.id + '.json'), { force: true }); } catch (_) {}
   sessions.delete(s.meta.id);
   return { ok: true };
+});
+// An archive is not a close. Stop only this child's processes and retain its original session files.
+// The app's atomic state.json is the source of truth; a bridge restart never wakes a saved session.
+async function childLifecycle(b) {
+  const id = String(b.botId || '');
+  const op = b.op;
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || ['agent', 'cli-hub', 'shared', '_user'].includes(id) ||
+      !['release', 'restore', 'expire'].includes(op)) throw new Error('无效的子 Bot');
+  const owned = [...sessions.values()].filter(s => s.meta.botId === id);
+  if (owned.some(protectedSession)) throw new Error('主 Bot 不能释放');
+  // Legacy duplicates may point at another Bot's session. Never touch that shared transcript.
+  if (b.sessionId && sessions.has(b.sessionId) && !owned.includes(sessions.get(b.sessionId))) throw new Error('会话归属冲突');
+  if (op === 'restore') {
+    releasedBots.delete(id);
+    for (const s of owned) s.archiving = false;
+    return { ok: true };
+  }
+  if (b.engine && [...logins.values()].some(l => l.engine === b.engine && ['starting','waiting'].includes(l.state))) {
+    throw new Error('还在登录，请稍后再试');
+  }
+  if (owned.some(inUse)) throw new Error('还有任务、排队、确认或登录进行中');
+  if (b.idleBefore && owned.some(s => s.meta.lastActive > b.idleBefore)) throw new Error('最近使用过');
+  releasedBots.add(id);
+  for (const s of owned) s.archiving = true;
+  for (const s of owned) {
+    if (s.live || s.adapter) await sleepSession(s, '已释放，保留对话');
+    if (op === 'expire') {
+      if (!/^s_[a-f0-9]{12}$/.test(s.meta.id)) throw new Error('会话标识异常');
+      fs.rmSync(path.join(SESS_DIR, s.meta.id + '.json'), { force: true });
+      sessions.delete(s.meta.id);
+    }
+  }
+  if (op === 'expire') releasedBots.delete(id);
+  return { ok: true };
+}
+// Cold starts only: no running session is hidden or stopped by a profile migration.
+route('POST', '/v1/bix/roster', async (_q, b) => {
+  const ids = b.released;
+  if (!Array.isArray(ids) || ids.some(id => !/^[A-Za-z0-9_-]{1,64}$/.test(id) || ['agent', 'cli-hub', '_user', 'shared'].includes(id)))
+    throw new Error('无效的子 Bot 列表');
+  const owned = [...sessions.values()].filter(s => ids.includes(s.meta.botId));
+  if (owned.some(s => protectedSession(s) || inUse(s) || s.live)) throw new Error('助手仍在使用');
+  for (const id of ids) releasedBots.add(id);
+  for (const s of owned) s.archiving = true;
+  return { ok: true };
+});
+route('POST', '/v1/bix/lifecycle', async (_q, b) => childLifecycle(b));
+
+/** Derive views from actual public turn events, never tool arguments, reasoning or credentials. */
+function activityFor(s) {
+  const items = [];
+  let cur;
+  const clip = (v, n = 1800) => redact(v || '').slice(0, n);
+  for (const e of s.log) {
+    if (e.type === 'user') {
+      cur = { id: String(e.clientMsgId || e.seq), text: clip(e.text), from: clip(e.from, 80),
+        at: e.t, status: 'interrupted', steps: [], output: '', files: [] };
+      items.push(cur);
+    }
+    if (!cur) continue;
+    if (e.type === 'tool' && e.title) {
+      const label = clip(e.title, 110);
+      if (label !== cur.steps.at(-1)) cur.steps.push(label);
+      if (cur.steps.length > 10) cur.steps.shift();
+    }
+    if (e.type === 'message' && e.text) cur.output = clip(e.text);
+    if (e.type === 'files') cur.files = (e.changed || []).slice(0, 8).map(f => clip(f.path, 160));
+    if (e.type === 'turn_end') {
+      cur.status = e.status; cur.ended = e.t; cur.error = clip(e.error, 420); cur = null;
+    }
+  }
+  if (cur && (s.pumping || ['running', 'starting'].includes(s.meta.state))) {
+    cur.status = s.pendingApprovals?.size ? 'approval' : 'running';
+    cur.step = clip(lastStep(s), 120);
+  }
+  for (const q of s.meta.queue) {
+    items.push({ id: q.clientMsgId, text: clip(q.text), at: q.at, from: clip(q.from, 80), status: 'queued' });
+  }
+  return { id: s.meta.id, botId: s.meta.botId, live: s.live, state: s.meta.state,
+    busy: inUse(s), lastActive: s.meta.lastActive, items: items.slice(-32).reverse() };
+}
+route('POST', '/v1/bix/activity', async (_q, b) => {
+  if (!Array.isArray(b.bots)) throw new Error('缺少 Bot');
+  const ids = new Set(b.bots.map(String));
+  const rows = [...sessions.values()].filter(s => ids.has(s.meta.botId) && !s.archiving && s.meta.state !== 'closed');
+  return { sessions: rows.map(activityFor) };
 });
 route('POST', '/v1/run', async (_q, b) => runOnce(b));
 function lastStep(s) {
@@ -2103,9 +2345,13 @@ server.headersTimeout = 60000;
 // Idle reaper: a session nobody touched for 30 minutes gives its process back.
 setInterval(() => {
   for (const s of sessions.values()) {
-    if (s.live && s.meta.state === 'idle' && now() - s.meta.lastActive > IDLE_REAP_MS) sleepSession(s, '空闲 30 分钟，自动休眠');
+    if (idleExpired(s, now(), IDLE_REAP_MS)) sleepSession(s, '空闲 30 分钟，自动休眠');
   }
-  for (const [id, l] of logins) if (now() - l.startedAt > 60 * 60 * 1000) logins.delete(id);
+  for (const [id, l] of logins) {
+    const age = now() - l.startedAt;
+    if (age >= 15 * 60 * 1000 && ['starting', 'waiting'].includes(l.state)) void cancelLogin(l);
+    if (age >= 60 * 60 * 1000) logins.delete(id);
+  }
   for (const [id, j] of jobs) if (j.endedAt && now() - j.endedAt > 60 * 60 * 1000) jobs.delete(id);
 }, 60000).unref();
 
@@ -2130,4 +2376,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { codexPolicy, claudePermissionMode, acpModeFor, contextFromCodex, diffTrees, autoDecision, MODES, resolveProxy };
+module.exports = { idleExpired, activityFor, codexPolicy, claudePermissionMode, acpModeFor, contextFromCodex, diffTrees, autoDecision, MODES, resolveProxy };

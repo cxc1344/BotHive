@@ -7,6 +7,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * v0.9.2: agents whose engine is a CLI. Each such Bot has exactly one conversation: a session in the
@@ -30,22 +33,37 @@ object CliAgents {
         if (bot.computer == "cloud" && bot.cloudMachineId.isNotBlank()) JSONObject().put("kind", "cloud").put("machineId", bot.cloudMachineId).put("workdir", "/data/home/" + bot.id)
         else JSONObject().put("kind", "local")
 
-    /** Returns the agent's live session id, creating it (and saving it on the Bot) when missing. */
-    suspend fun ensureSession(store: Store, botId: String): String {
+    private val opening = ConcurrentHashMap<String, Mutex>()
+    fun openingSession(id: String): Boolean = opening[id]?.isLocked == true
+
+    /** Concurrent chat entry / delegation must not fork a child's first conversation into two. */
+    suspend fun ensureSession(store: Store, botId: String): String =
+        opening.computeIfAbsent(botId) { Mutex() }.withLock { openSession(store, botId) }
+
+    private suspend fun openSession(store: Store, botId: String): String {
         val ctx = store.appContext()
         val bot = store.anyBot(botId) ?: throw IOException("没有这个 Agent")
         if (!bot.isCli) throw IOException("${bot.name} 不是 CLI Agent")
+        if (bot.id in store.changingBots) throw IOException("助手正在切换状态")
         if (bot.cliSessionId.isNotBlank()) {
-            val alive = runCatching { CliHub.aget(ctx, "/v1/sessions/${bot.cliSessionId}/events?after=999999999") }.isSuccess
-            if (alive) return bot.cliSessionId
+            val meta = try {
+                CliHub.aget(ctx, "/v1/sessions/${bot.cliSessionId}/events?after=999999999").getJSONObject("meta")
+            } catch (_: java.io.FileNotFoundException) { null }
+            // Legacy duplicates can have the same id. A network error is not proof a session vanished.
+            if (meta != null && meta.optString("botId") == bot.id && meta.optString("engine") == bot.engine &&
+                meta.optString("state") != "closed") return bot.cliSessionId
         }
         val r = CliHub.apost(ctx, "/v1/sessions", JSONObject()
             .put("engine", bot.engine).put("model", bot.cliModel).put("effort", bot.cliEffort).put("mode", bot.cliMode)
-            .put("cwd", cwdFor(bot)).put("title", bot.name).put("botId", bot.id).put("agentName", bot.name)
+            .put("cwd", cwdFor(bot)).put("title", bot.name).put("botId", bot.id).put("bixRoot", bot.bixRoot).put("agentName", bot.name)
             .put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)).put("handoff", bot.handoff))
         val sid = r.getString("id")
         // The handoff now belongs to the new session (sent ahead of its first prompt); clear it here.
-        withContext(Dispatchers.Main) { store.saveAnyBot((store.anyBot(bot.id) ?: bot).copy(cliSessionId = sid, handoff = "")) }
+        withContext(Dispatchers.Main) {
+            val current = store.anyBot(bot.id) ?: throw IOException("助手已释放")
+            if (current.engine != bot.engine || !store.saveAnyBot(current.copy(cliSessionId = sid, handoff = "")))
+                throw IOException("会话未保存，请重试")
+        }
         return sid
     }
 

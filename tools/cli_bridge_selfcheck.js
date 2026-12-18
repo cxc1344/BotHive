@@ -31,6 +31,12 @@ process.stdin.on('data',async d=>{buf+=d;let i;while((i=buf.indexOf('\n'))>=0){c
  else if(m.method==='session/close')w({id:m.id,result:{}});
  else if(m.method==='session/cancel'){cancelled=true;}
  else if(m.method==='session/prompt'){cancelled=false;const text=m.params.prompt[0].text;
+   if(text==='scope check'){
+     for(const file of ['out.txt','outside-link']){
+       const answer=await req('fs/read_text_file',{sessionId:sid,path:path.join(cwd,file)});
+       upd({sessionUpdate:'agent_message_chunk',content:{type:'text',text:answer.content||answer.message}});
+     }
+   }
    upd({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'thinking'}});
    for(const ch of ['Hello ','from ','fake ','('+st.model+'/'+st.lvl+'/'+st.mode+(st.mcp?'/mcp:'+st.mcp:'')+') ']){upd({sessionUpdate:'agent_message_chunk',content:{type:'text',text:ch}});await new Promise(r=>setTimeout(r,20));}
    if(text.includes('slow')){for(let k=0;k<200&&!cancelled;k++)await new Promise(r=>setTimeout(r,25));if(cancelled){w({id:m.id,result:{stopReason:'cancelled'}});continue;}}
@@ -79,11 +85,63 @@ const turnEnd = (e) => e.type === 'turn_end';
     const un = await fetch(`http://127.0.0.1:${port}/v1/health`);
     assert.strictEqual(un.status, 401); ok('rejects requests without the token');
 
+    const health = await api('GET', '/v1/health');
+    assert.strictEqual(health.port, port); ok('health reply identifies the very same listening port');
+
+    // Only local, deterministic fixtures. No provider executable, account or browser is consulted.
+    const bin = path.join(HOME, '.local', 'bin');
+    const makeTool = (name, source) => fs.writeFileSync(path.join(bin, name), '#!' + process.execPath + '\n' + source, { mode: 0o755 });
+    makeTool('agy', "require('fs').writeFileSync(" + JSON.stringify(path.join(HOME, 'ran-provider')) + ", '1')");
+    const inventory = await api('GET', '/v1/bix/inventory');
+    assert.deepStrictEqual(inventory.tools.map(t => t.id), ['codex', 'claude', 'antigravity']);
+    assert.ok(inventory.tools.some(t => t.id === 'antigravity' && t.present));
+    assert.ok(inventory.tools.every(t => !t.runnable && !t.loggedIn && t.version === ''));
+    assert.ok(!fs.existsSync(path.join(HOME, 'ran-provider')));
+    ok('offline inventory does not start installed provider commands or probe accounts');
+    makeTool('agy', "console.log(process.argv[2] === '--version' ? 'agy 1.2.3' : 'Not logged in')");
+    makeTool('claude', "console.log(process.argv[2] === '--version' ? 'Claude 2.1.0' : JSON.stringify({ loggedIn:false }))");
+    const agy = await api('GET', '/v1/bix/check?engine=antigravity');
+    assert.ok(agy.tools[0].runnable && !agy.tools[0].loggedIn);
+    const claude = await api('GET', '/v1/bix/check?engine=claude');
+    assert.ok(claude.tools[0].runnable && !claude.tools[0].loggedIn);
+    makeTool('agy', "console.log('Not installed 1.2');process.exit(3)");
+    const unusableAgy = await api('GET', '/v1/bix/check?engine=antigravity');
+    assert.ok(unusableAgy.tools[0].present && !unusableAgy.tools[0].runnable && !unusableAgy.tools[0].loggedIn);
+    await assert.rejects(api('GET', '/v1/bix/check?engine=acp:fake'), /未知工具/);
+    ok('preflight checks real exit codes and auth, ignores custom commands');
+
+    // Simulate an official-process login without any external call or credential.
+    makeTool('agy', "process.stdout.write('Paste code https://accounts.google.com/');setTimeout(()=>console.log('test'),100);process.stdin.once('data',()=>process.exit(0))");
+    const waiting = async (id, state) => {
+      for (let n = 0; n < 90; n++) {
+        const result = await api('GET', '/v1/login/' + id);
+        if (result.state === state) return result;
+        await new Promise(r => setTimeout(r, 30));
+      }
+      throw new Error('missing login state: ' + state);
+    };
+    const login = () => api('POST','/v1/login',{engine:'antigravity',method:'browser'});
+    const l1 = await login();
+    const challenge = await waiting(l1.id, 'waiting');
+    assert.ok(challenge.needsCode && challenge.url === 'https://accounts.google.com/test');
+    await assert.rejects(api('POST','/v1/login/' + l1.id + '/code',{code:'test\nsecond'}), /一行授权码/);
+    await api('POST','/v1/login/' + l1.id + '/cancel');
+    const cancelled = await waiting(l1.id, 'cancelled');
+    assert.ok(!cancelled.url && !cancelled.userCode && !cancelled.lines.length);
+    await assert.rejects(api('POST','/v1/login/' + l1.id + '/code',{code:'test'}), /不接受/);
+    ok('cancellation clears login details and blocks late and multiline code delivery');
+    const l2 = await login();
+    await waiting(l2.id, 'waiting');
+    await api('POST', '/v1/login/' + l2.id + '/code', {code:'fixture-code'});
+    const accepted = await waiting(l2.id, 'success');
+    assert.ok(!JSON.stringify(accepted).includes('fixture-code'));
+    ok('a new login works after cancellation, without reflecting submitted codes');
+
     await api('POST', '/v1/custom-agents', { id: 'fake', label: 'Fake', command: process.execPath, args: [FAKE] });
     const m = await api('GET', '/v1/models?engine=acp:fake&refresh=1');
     assert.strictEqual(m.format, 'acp-session'); assert.strictEqual(m.raw.configOptions[0].id, 'model'); ok('models come from the agent (ACP session options)');
 
-    const s = await api('POST', '/v1/sessions', { engine: 'acp:fake', model: 'fake-flash', effort: 'high', mode: 'default', cwd: path.join(HOME, 'w1') });
+    const s = await api('POST', '/v1/sessions', { engine: 'acp:fake', model: 'fake-flash', effort: 'high', mode: 'default', botId: 'kid', cwd: path.join(HOME, 'w1') });
     const r1 = await api('POST', `/v1/sessions/${s.id}/send`, { clientMsgId: 'c1', text: 'hi' });
     assert.ok(r1.accepted);
     const dup = await api('POST', `/v1/sessions/${s.id}/send`, { clientMsgId: 'c1', text: 'hi' });
@@ -102,6 +160,13 @@ const turnEnd = (e) => e.type === 'turn_end';
     await api('POST', `/v1/sessions/${s.id}/send`, { clientMsgId: 'c2', text: 'slow one' });
     const q = await api('POST', `/v1/sessions/${s.id}/send`, { clientMsgId: 'c3', text: 'queued one' });
     assert.ok(q.queued); ok('follow-up during a turn is queued');
+    const archive = (op, options = {}) => api('POST', '/v1/bix/lifecycle', { op, botId:'kid', sessionId:s.id, ...options });
+    const activity = async bots => (await api('POST', '/v1/bix/activity', {bots})).sessions;
+    const busyKid = await activity(['kid']);
+    assert.ok(busyKid[0].items.some(t => t.id === 'c2' && t.status === 'running'));
+    assert.ok(busyKid[0].items.some(t => t.id === 'c3' && t.status === 'queued'));
+    await assert.rejects(archive('release'), /还有任务/);
+    ok('queued and running work is shown and cannot be archived');
     await new Promise((r) => setTimeout(r, 300));
     await api('POST', `/v1/sessions/${s.id}/interrupt`, { dropQueue: false });
     const t2 = await waitFor(s.id, (e) => e.type === 'turn_end' && e.status === 'interrupted', t1.seq);
@@ -111,10 +176,14 @@ const turnEnd = (e) => e.type === 'turn_end';
     ok('queued message runs after the interrupted turn');
 
     // Approval: edit asks; allow writes the file and reports it as changed.
-    const s2 = await api('POST', '/v1/sessions', { engine: 'acp:fake', mode: 'default', cwd: path.join(HOME, 'w2') });
+    const s2 = await api('POST', '/v1/sessions', { engine: 'acp:fake', mode: 'default', botId: 'kid2', cwd: path.join(HOME, 'w2') });
     await api('POST', `/v1/sessions/${s2.id}/send`, { clientMsgId: 'e1', text: 'please edit' });
     const ap = await waitFor(s2.id, (e) => e.type === 'approval');
     assert.strictEqual(ap.hit.category, 'edit');
+    await assert.rejects(archive('release', {botId:'kid2',sessionId:s2.id}), /还有任务/);
+    const approval = await activity(['kid2']);
+    assert.ok(approval.length === 1 && approval[0].items[0].status === 'approval');
+    ok('child-scoped progress shows an approval without exposing other children');
     await api('POST', `/v1/sessions/${s2.id}/approve`, { requestId: ap.hit.requestId, optionId: 'ok' });
     const done2 = await waitFor(s2.id, turnEnd, ap.seq);
     assert.ok(fs.existsSync(path.join(HOME, 'w2', 'out.txt')));
@@ -128,6 +197,13 @@ const turnEnd = (e) => e.type === 'turn_end';
     const ro = await waitFor(s2.id, turnEnd, before);
     assert.ok(!ro.all.some((e) => e.type === 'approval')); assert.ok(ro.all.some((e) => e.type === 'message' && e.text.includes('not allowed'))); ok('read-only mode rejects writes without a prompt');
 
+    fs.symlinkSync(FAKE,path.join(HOME,'w2','outside-link'));
+    await api('POST','/v1/sessions/'+s2.id+'/send',{clientMsgId:'scope',text:'scope check'});
+    await waitFor(s2.id,turnEnd,ro.seq);
+    const getTurn = async (id,cid) => (await api('GET','/v1/sessions/'+id+'/turn?clientMsgId='+cid)).turn;
+    const checked = await getTurn(s2.id,'scope');
+    assert.ok(checked.text.includes('written by fake') && checked.text.includes('当前工作区'));
+    ok('workspace files readable, external symlink refused');
     // Live cap = 2 here: a third live session puts the least recently used idle one to sleep.
     const s3 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w3') });
     await api('POST', `/v1/sessions/${s3.id}/send`, { clientMsgId: 'x1', text: 'hi' });
@@ -224,12 +300,28 @@ const turnEnd = (e) => e.type === 'turn_end';
     await api('POST', `/v1/sessions/${s10.id}/send`, { clientMsgId: 'n1', text: 'hi' });
     const off10 = await waitFor(s10.id, turnEnd);
     assert.ok(off10.hit.status === 'failed' && off10.hit.error.includes('保持离线')); ok('kill-switch applies to the engine\'s own proxy');
+    assert.equal((await getTurn(s10.id,'n1')).status,'failed');
+    ok('startup failure reaches dispatch caller');
     const s11 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w11'), botId: 'b6' });
     await api('POST', `/v1/sessions/${s11.id}/send`, { clientMsgId: 'n2', text: 'hi' });
     const on11 = await waitFor(s11.id, turnEnd);
     assert.strictEqual(on11.hit.status, 'completed'); ok('an agent override (none) wins over the engine override');
     await api('POST', '/v1/net', { engines: {}, agents: {} });
 
+    const route11 = '/v1/sessions/'+s11.id;
+    await assert.rejects(api('POST',route11+'/send',{clientMsgId:'retry',text:' '}),/消息为空/);
+    await api('POST',route11+'/send',{clientMsgId:'retry',text:'slow'});
+    await waitFor(s11.id,e=>e.type==='turn_start',on11.seq);
+    await api('POST',route11+'/settings',{hive:true});
+    await api('POST',route11+'/send',{clientMsgId:'drop',text:'queued'});
+    await api('POST',route11+'/interrupt',{dropQueue:true});
+    const interrupted=await waitFor(s11.id,turnEnd,on11.seq);
+    assert.equal((await getTurn(s11.id,'drop')).status,'interrupted');
+    ok('invalid message can be retried and cancelled queue reports interruption');
+    await api('POST',route11+'/send',{clientMsgId:'fresh',text:'hi'});
+    await waitFor(s11.id,turnEnd,interrupted.seq);
+    assert.ok((await getTurn(s11.id,'fresh')).text.includes('mcp:bothive-hive'));
+    ok('changed settings restart the adapter on next turn');
     // Kill-switch: a configured but unreachable proxy keeps engines offline.
     const net = await api('GET', '/v1/netcheck');
     assert.strictEqual(net.proxyConfigured, false);
@@ -237,11 +329,41 @@ const turnEnd = (e) => e.type === 'turn_end';
     const hud = await api('GET', '/v1/hud');
     assert.ok(Array.isArray(hud.needsYou) && Array.isArray(hud.working)); ok('HUD endpoint answers');
 
+    const main = await api('POST', '/v1/sessions', {engine:'acp:fake', cwd:path.join(HOME, 'main'), bixRoot:true, botId:'root'});
+    await assert.rejects(archive('release', {botId:'root',sessionId:main.id}), /主 Bot/);
+    await assert.rejects(archive('release', {botId:'agent'}), /无效/);
+    await assert.rejects(archive('release', {sessionId:s2.id}), /归属/);
+    await assert.rejects(archive('release', {idleBefore:1}), /最近使用/);
+    ok('root, legacy shared session and recent activity are protected');
+    const hist = (await activity(['kid']))[0].items;
+    assert.ok(hist.some(t => t.id === 'c1' && t.status === 'completed' && t.output.includes('Hello from fake')));
+    assert.ok(hist.some(t => t.id === 'c2' && t.status === 'interrupted' && t.ended >= t.at));
+    assert.ok((await activity(['kid2']))[0].items.some(t => t.files.includes('out.txt')));
+    await archive('release'); assert.strictEqual((await activity(['kid'])).length, 0);
+    await assert.rejects(api('POST', '/v1/sessions/'+s.id+'/send', {text:'unexpected'}), /404/);
+    assert.ok(!(await api('GET','/v1/sessions')).sessions.some(r => r.id === s.id));
+    await assert.rejects(api('POST','/v1/sessions',{botId:'kid',engine:'acp:fake'}),/已释放/);
+    ok('archived id is hidden from direct session access and cannot be duplicated');
+    await archive('restore');
+    assert.deepStrictEqual((await activity(['kid']))[0].items,hist);
+    assert.strictEqual((await activity(['kid']))[0].live,false);
+    ok('release hides the child, restore returns the same real turns and files without resuming');
+    await archive('release'); await archive('expire');
+    const disk = sid => path.join(HOME,'.bothive-cli','sessions',sid+'.json');
+    assert.ok(!fs.existsSync(disk(s.id)) && fs.existsSync(disk(s2.id)) && fs.existsSync(disk(main.id)));
+    ok('expiry removes only the owned session file');
+
     // Second bridge with a dead proxy: nothing starts, nothing goes direct.
     const b2 = spawn(process.execPath, [BRIDGE], { env: { HOME, BRIDGE_PORT: '0', BRIDGE_TOKEN: TOKEN, PATH: process.env.PATH, BOTHIVE_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'inherit'] });
     const port2 = await new Promise((res) => b2.stdout.on('data', (d) => { const m = /BRIDGE_READY (\d+)/.exec(String(d)); if (m) res(parseInt(m[1], 10)); }));
     const keep = port; port = port2;
     try {
+      await api('POST', '/v1/bix/roster', {released:['kid2']});
+      assert.strictEqual((await activity(['kid2'])).length, 0);
+      await assert.rejects(api('POST', '/v1/bix/roster', {released:['root']}), /仍在使用/);
+      await api('POST','/v1/bix/lifecycle',{op:'restore',botId:'kid2'});
+      assert.ok((await activity(['kid2']))[0].items.some(t => t.files.includes('out.txt')));
+      ok('fresh bridge re-applies released roster before chat, and retains child history');
       const n2 = await api('GET', '/v1/netcheck');
       assert.strictEqual(n2.proxyConfigured, true); assert.strictEqual(n2.proxyReachable, false); assert.strictEqual(n2.exitIp, '');
       const s8 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w8') });

@@ -16,7 +16,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -45,7 +44,7 @@ import java.util.zip.GZIPInputStream
 internal object CliHub {
     const val BOT_ID = "cli-hub"
     private const val TAG = "BotHiveCli"
-    private val NODE_MIRRORS = listOf("https://nodejs.org/dist", "https://npmmirror.com/mirrors/node")
+    private val NODE_MIRRORS = listOf("https://nodejs.org/dist")
     private val NODE_MAJORS = listOf(24, 22)
 
     /** stopped · preparing · starting · ready · error */
@@ -60,12 +59,9 @@ internal object CliHub {
     @Volatile private var process: Process? = null
     private val startLock = Mutex()
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
-        .build()
+    private val http get() = BridgeHealth.client
+    @Volatile private var retryAfterNanos = 0L
+
     private val JSON_MT = "application/json".toMediaType()
 
     fun rootfs(ctx: Context) = File(ctx.applicationContext.filesDir, "linux-rootfs/$BOT_ID")
@@ -93,17 +89,35 @@ internal object CliHub {
 
     /** Makes sure the rootfs, Node and the bridge are up. Safe to call often; returns quickly when ready. */
     suspend fun ensure(ctx: Context): Boolean = withContext(Dispatchers.IO) {
-        if (isReady && ping()) return@withContext true
+        if (isReady) return@withContext true
         startLock.withLock {
-            if (isReady && ping()) return@withLock true
+            if (isReady) return@withLock true
+            // Queued UI polls must not each tear down and spawn a different port on startup failure.
+            if (phase.value == "error" && System.nanoTime() < retryAfterNanos) return@withLock false
             try {
                 start(ctx.applicationContext)
                 true
             } catch (e: Exception) {
+                stopProcess()
+                retryAfterNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
                 Log.e(TAG, "start failed", e)
                 note("启动失败：" + LinuxRuntime.describe(e))
                 setPhase("error", if (e is LinuxSetupException) e.message ?: LinuxRuntime.describe(e) else LinuxRuntime.describe(e))
                 false
+            }
+        }
+    }
+
+    suspend fun childLifecycle(ctx: Context, b: Bot, op: String, idleBefore: Long = 0) = withContext(Dispatchers.IO) {
+        require(BixRetention.eligible(b))
+        startLock.withLock {
+            if (isReady) {
+                val data = JSONObject().put("op", op).put("botId", b.id).put("engine", b.engine)
+                    .put("sessionId", b.cliSessionId).put("idleBefore", idleBefore)
+                check(post("/v1/bix/lifecycle", data).optBoolean("ok")) { "未能确认会话状态" }
+            } else {
+                check(process?.isAlive != true) { "工作区正在启动，请稍后" }
+                BixRetention.offline(rootfs(ctx), b, op, idleBefore)
             }
         }
     }
@@ -114,7 +128,8 @@ internal object CliHub {
         val ws = workspace(ctx)
         ws.mkdirs()
         if (!LinuxRuntime.isReady(rootfs)) {
-            setPhase("preparing", "第一次使用：下载并安装 Ubuntu（约 30 MB）和常用工具，需要几分钟")
+            setPhase("preparing", if (BixRuntime.deviceArch != null) "正在本机核验并解压 Ubuntu 和 Node.js"
+                else "这台设备需要联网安装 Ubuntu 和常用工具")
             note("安装 cli-hub 的 Ubuntu rootfs")
             val out = LinuxRuntime.exec(ctx, BOT_ID, rootfs, ws, "echo CLI_HUB_OK; node --version 2>/dev/null; cat /root/.opengrok-provision-note 2>/dev/null", 120)
             note(out.lines().take(4).joinToString(" | "))
@@ -144,9 +159,9 @@ internal object CliHub {
         Thread {
             try {
                 proc.inputStream.bufferedReader().forEachLine { line ->
-                    val m = Regex("BRIDGE_READY (\\d+)").find(line)
-                    if (m != null) ready.complete(m.groupValues[1].toInt())
-                    else if (line.isNotBlank()) note("bridge: " + line.take(300))
+                    val p = BridgeHealth.readyPort(line)
+                    if (p != null) ready.complete(p)
+                    else if (line.isNotBlank()) note("bridge: " + line.replace(tok, "[hidden]").take(300))
                     if (line.lowercase().startsWith("proot") && ("seccomp" in line.lowercase() || "ptrace" in line.lowercase())) LinuxRuntime.disableSeccomp()
                 }
             } catch (_: Exception) {
@@ -156,6 +171,8 @@ internal object CliHub {
             if (process === proc) {
                 note("CLI 桥已退出（exit $code）")
                 process = null
+                port = 0
+                token = ""
                 if (phase.value == "ready") setPhase("stopped", "CLI 桥已退出，下次使用时会自动重启")
             }
         }.apply { isDaemon = true; name = "cli-bridge-out"; start() }
@@ -165,7 +182,16 @@ internal object CliHub {
             throw IOException("CLI 桥没有启动（60 秒内没有就绪）。最近输出：" + synchronized(log) { log.takeLast(3).joinToString(" | ") })
         }
         port = p
-        if (!ping()) throw IOException("CLI 桥已启动但连不上 127.0.0.1:$p")
+        setPhase("starting", "正在核对本机连接")
+        BridgeHealth.await(p, { process === proc && proc.isAlive }, { BridgeHealth.probe(p, tok) })
+        // Re-apply the authoritative app archive before exposing existing sessions to the UI.
+        val hidden = (ctx.applicationContext as? OgApp)?.store?.releasedBots?.map { it.bot.id }.orEmpty()
+        if (hidden.isNotEmpty()) {
+            check(post("/v1/bix/roster", JSONObject().put("released", JSONArray(hidden)), 5).optBoolean("ok")) {
+                "未能恢复已释放的助手列表"
+            }
+        }
+        check(process === proc && proc.isAlive) { "CLI 桥在初始化时退出" }
         note("CLI 桥就绪，端口 $p")
         setPhase("ready", "")
         pushSecrets(ctx)
@@ -232,6 +258,8 @@ internal object CliHub {
     }
 
     private fun stopProcess() {
+        port = 0
+        token = ""
         val p = process ?: return
         process = null
         runCatching { p.destroy() }
@@ -243,16 +271,22 @@ internal object CliHub {
         setPhase("stopped", "")
     }
 
-    private fun ping(): Boolean = try { port > 0 && get("/v1/health").optBoolean("ok") } catch (_: Exception) { false }
 
     /**
-     * Node for the bridge: the newest Node 24 (else 22) LTS for this ABI from nodejs.org (npmmirror as
-     * fallback), checked against the release's SHASUMS256.txt and unpacked into /opt/node. Falls back to
+     * Reuse a previously installed Node. 64-bit builds unpack from the verified signed APK.
+     * Older ARM devices try nodejs.org with SHASUMS256.txt and fall back to
      * the apt-installed /usr/bin/node when the download fails.
      */
     private fun ensureNode(ctx: Context, rootfs: File): String {
+        for (name in listOf("node", "bothive-node")) {
+            val dir = File(rootfs, "opt/$name")
+            if (File(dir, "bin/node").isFile && File(dir, ".bothive-node").isFile) return "/opt/$name/bin/node"
+        }
+        BixRuntime.deviceArch?.let { abi ->
+            setPhase("preparing", "正在本机核验并解压 Node.js")
+            return BixRuntime.from(ctx, abi).installTools(rootfs, fresh = false)
+        }
         val nodeDir = File(rootfs, "opt/node")
-        if (File(nodeDir, "bin/node").isFile && File(nodeDir, ".bothive-node").isFile) return "/opt/node/bin/node"
         val arch = when {
             "arm64-v8a" in Build.SUPPORTED_ABIS -> "arm64"
             "x86_64" in Build.SUPPORTED_ABIS -> "x64"
@@ -322,7 +356,7 @@ internal object CliHub {
             c.connectTimeout = 20_000
             c.readTimeout = 60_000
             c.instanceFollowRedirects = false
-            c.setRequestProperty("User-Agent", "BotHive-Android/0.9.2")
+            c.setRequestProperty("User-Agent", "BotHive-Android/" + BuildConfig.VERSION_NAME)
             c.setRequestProperty("Accept-Encoding", "identity")
             val code = c.responseCode
             if (code in 300..399) {
@@ -383,11 +417,15 @@ internal object CliHub {
     // ---------------------------------------------------------------------------------- HTTP client
 
     private fun call(req: Request.Builder, timeoutSec: Long = 0): JSONObject {
-        if (port <= 0) throw IOException("CLI 桥未启动")
+        val bearer = token
+        val target = req.build().url
+        if (port <= 0 || bearer.isBlank() || target.host != "127.0.0.1" ||
+            target.port != port || target.scheme != "http" || process?.isAlive != true) throw IOException("CLI 桥未启动")
         val client = if (timeoutSec > 0) http.newBuilder().readTimeout(timeoutSec, TimeUnit.SECONDS).callTimeout(timeoutSec + 10, TimeUnit.SECONDS).build() else http
-        client.newCall(req.header("Authorization", "Bearer $token").build()).execute().use { r ->
+        client.newCall(req.header("Authorization", "Bearer $bearer").build()).execute().use { r ->
             val body = r.body?.string().orEmpty()
             val j = try { JSONObject(body) } catch (_: Exception) { JSONObject().put("error", body.take(200)) }
+            if (r.code == 404) throw java.io.FileNotFoundException("会话或任务不存在")
             if (!r.isSuccessful) throw IOException(j.optString("error").ifBlank { "HTTP ${r.code}" })
             return j
         }

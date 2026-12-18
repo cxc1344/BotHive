@@ -998,7 +998,7 @@ fun MyHiveScreen(store: Store, go: (Screen) -> Unit) {
         }
         item {
             Text(
-                "BotHive 0.9.2", style = HiveType.micro,
+                "BotHive " + BuildConfig.VERSION_NAME, style = HiveType.micro,
                 modifier = Modifier.fillMaxWidth().padding(top = HiveSpace.l), textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }

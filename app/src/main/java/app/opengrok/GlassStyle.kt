@@ -102,7 +102,7 @@ object GlassStyle {
 
     /** The intensity actually rendered: the user's value limited by [cap]. */
     val effectiveIntensity: Float
-        get() = intensity.floatValue.coerceIn(0f, 1f).coerceAtMost(cap)
+        get() = if (StartupHealth.recovery) 0f else intensity.floatValue.coerceIn(0f, 1f).coerceAtMost(cap)
 
     /** Position 0..1 inside the GPU lens range; 0 when the lens is not used. */
     val lensAmount: Float

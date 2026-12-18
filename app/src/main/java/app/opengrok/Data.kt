@@ -63,7 +63,10 @@ data class Bot(
     val parkedEngine: String = "",
     val parkedCliModel: String = "",
     val parkedCliEffort: String = "",
-    val handoff: String = ""
+    val handoff: String = "",
+    /** Independent of engine and display name. These fields are not AI-settable. */
+    val bixRoot: Boolean = false,
+    val bixTouchedAt: Long = 0L
 ) {
     val isCli: Boolean get() = engine.isNotBlank()
 }
@@ -96,7 +99,7 @@ val PRESET_SKILLS: List<Skill> = listOf(
     Skill("preset-tutor", "结构化学习辅导",
         "辅导学习时:①先确认对方当前阶段与已知基础,不用超纲方法(绕不开时先说明);②先拆核心思路再分步推导,关键概念用生活类比讲透;③讲完给一道难度相当的同类小题让对方独立练习,再针对薄弱点复盘。"),
     Skill("preset-ubuntu", "Ubuntu 工具箱",
-        "沙盒速查:工作目录默认 /workspace 且会跨命令保持(支持工作区内的相对 cd 或 cd /workspace/...);装包用 apt-get update && apt-get install -y <包名>;已预装 python3、nodejs、git、curl、jq、ffmpeg;单条命令超时 30 秒,长任务拆开跑或 nohup 写日志再读结果;和手机互传文件用 fs_* 工具。"),
+        "沙盒速查:工作目录默认 /workspace 且会跨命令保持(支持工作区内的相对 cd 或 cd /workspace/...);装包用 apt-get update && apt-get install -y <包名>;64 位新环境内置 node、npm、npx、tar 和 apt，其他命令先用 command -v 检查，联网装包前先征得同意;单条命令超时 30 秒,长任务拆开跑或 nohup 写日志再读结果;和手机互传文件用 fs_* 工具。"),
     Skill(
         id = "preset-taste-engine",
         name = "Taste Engine v5.1 审美引擎",

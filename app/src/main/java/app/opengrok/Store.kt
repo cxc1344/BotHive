@@ -37,6 +37,13 @@ const val USER_FACTS_KEY = "_user"
 class Store(private val ctx: Context) {
     val context: Context get() = ctx
     val bots = mutableStateListOf<Bot>()
+    val releasedBots = mutableStateListOf<ReleasedBot>()
+    val changingBots = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    val visibleBot = mutableStateOf<String?>(null)
+    val flight = mutableStateOf<BixFlight?>(null)
+    val releaseDays = mutableStateOf(0)
+    private var releaseSince = 0L
+    internal val bixSetup by lazy { BixSetup(this) }
     val providers = mutableStateListOf<Provider>()
     /** Long-term memory entries per Bot (and the Agent), written via the remember tool. */
     val memories = HashMap<String, MutableList<String>>()
@@ -722,13 +729,21 @@ class Store(private val ctx: Context) {
     private val file = File(ctx.filesDir, "state.json")
     val persistenceError = mutableStateOf<String?>(null)
     private val writeMutex = Mutex()
-    private var saveRevision = 0L
-    private var persistedRevision = 0L
+    @Volatile private var saveRevision = 0L
+    @Volatile private var persistedRevision = 0L
+    private var lastWriter: Job? = null
     private val sandboxes = ConcurrentHashMap<String, Sandbox>()
     private val sandboxLocks = ConcurrentHashMap<String, Mutex>()
 
     init {
         load()
+        var migrated = false
+        for (i in bots.indices) {
+            val before = bots[i]
+            val after = BixIdentity.assign(before, occupiedFaces(), System.currentTimeMillis())
+            if (before != after) { bots[i] = after; migrated = true }
+        }
+        if (migrated && loadNotice.value == null) save()
         // v0.9.2: one default main agent on first launch (the device Agent, Key mode). It answers once it
         // has a model API, or once its 资料 page switches it to a logged-in CLI engine; nothing else is created.
         if (agent.value == null && bots.isEmpty() && !skillsSeeded) {
@@ -744,6 +759,13 @@ class Store(private val ctx: Context) {
             PRESET_SKILLS.firstOrNull { it.id == "preset-taste-engine" }?.let {
                 skills.add(0, it)
                 save()
+            }
+        }
+        // Also runs on a cold launch after Android stopped the app; no background-permission request.
+        scope.launch {
+            while (true) {
+                sweepChildren()
+                delay(15 * 60_000L)
             }
         }
         // In-process routine scheduler: fires due self-assigned tasks while the app process lives.
@@ -1054,7 +1076,7 @@ class Store(private val ctx: Context) {
     fun project(id: String) = projects.firstOrNull { it.id == id }
 
     fun chatList(): List<String> =
-        bots.map { "bot:${it.id}" } + groups.map { "group:${it.id}" } + dmIds.toList()
+        bots.map { "bot:${it.id}" } + groups.map { "group:${it.id}" } + dmIds.filter { id -> id.removePrefix("dm:").split(":").all { anyBot(it) != null } }
 
     fun title(id: String): String = when {
         id == AGENT_ID -> agent.value?.name ?: "Agent"
@@ -1092,18 +1114,203 @@ class Store(private val ctx: Context) {
         save()
     }
 
+    val bix: Bot? get() = bots.firstOrNull { it.bixRoot }
+
+    private fun occupiedFaces() = bots.map { it.avatar } + releasedBots.map { it.bot.avatar }
     fun saveBot(b: Bot): Boolean {
+        if (b.id == AGENT_ID || b.id in changingBots || releasedBots.any { it.bot.id == b.id }) return false
         val i = bots.indexOfFirst { it.id == b.id }
         val previous = if (i >= 0) bots[i] else null
-        if (i >= 0) bots[i] = b else bots.add(b)
-        if (save()) return true
-        // Roll back the in-memory Bot edit when encryption/serialization fails synchronously.
-        if (previous == null) bots.removeAll { it.id == b.id }
-        else {
-            val current = bots.indexOfFirst { it.id == b.id }
-            if (current >= 0) bots[current] = previous
+        if (previous != null && previous.bixRoot != b.bixRoot || b.bixRoot && bix?.id?.let { it != b.id } == true) return false
+        val assigned = BixIdentity.assign(b.copy(bixTouchedAt = System.currentTimeMillis()),
+            occupiedFaces(), System.currentTimeMillis())
+        if (i >= 0) bots[i] = assigned else bots.add(assigned)
+        if (save()) {
+            if (previous == null && !assigned.bixRoot) flight.value = BixFlight(assigned, true)
+            return true
         }
+        if (previous == null) bots.removeAll { it.id == b.id }
+        else bots[i] = previous
         return false
+    }
+
+    fun touchBot(id: String, now: Long = System.currentTimeMillis()) {
+        val i = bots.indexOfFirst { it.id == id }
+        if (i < 0 || id in changingBots || bots[i].bixRoot) return
+        val old = bots[i]
+        if (now > old.bixTouchedAt && now - old.bixTouchedAt > 10_000) {
+            bots[i] = old.copy(bixTouchedAt = now)
+            save()
+        }
+    }
+
+    fun setReleaseDays(days: Int, now: Long = System.currentTimeMillis()) {
+        if (days !in BixRetention.options || days == releaseDays.value) return
+        releaseDays.value = days
+        // Never backdate a newly enabled policy, even for imported / never-opened children.
+        releaseSince = now
+        save()
+    }
+
+    fun releaseBlock(b: Bot, automatic: Boolean = false): String? {
+        val id = b.id
+        return when {
+            !BixRetention.eligible(b) -> "主 Bot 不能释放"
+            bot(id) == null -> "不在助手列表中"
+            id == chiefId.value -> "请先在设置里更换总管"
+            automatic && appVisible && id == visibleBot.value -> "正在对话"
+            pendingApprovals.any { it.botId == id || it.chatId == "bot:$id" } -> "还有待确认的操作"
+            "bot:$id" in busy || busy.any { it.startsWith("dm:") && id in it.split(":") } ||
+                CliAgents.openingSession(id) || CliAgents.working.containsKey(id) || CliRuns.active.any { it.botId == id } ||
+                sandboxLocks[id]?.isLocked == true -> "还有任务在运行，请先结束任务"
+            bots.any { it.id != id && it.cliSessionId.isNotBlank() && it.cliSessionId == b.cliSessionId } ->
+                "会话被多个助手引用，请先在资料页分离会话"
+            groups.any { id in it.memberIds } -> "请先从群聊中移除这个助手"
+            routines.any { it.ownerId == id } -> "请先处理这个助手的例行任务"
+            workflows.any { w -> w.steps.any { it.botId == id } } -> "请先在工作流中更换执行者"
+            SuperAgent.tickets.any { it.ownerBotId == id && it.status !in setOf(TicketStatus.DONE, TicketStatus.FAILED) } ->
+                "还有未完成的工单"
+            HivePipeline.pipelines.any { p -> p.stages.any { it.botId == id && it.status in setOf(StageStatus.RUNNING, StageStatus.PENDING) } } ->
+                "还有待执行的接力任务"
+            projects.any { p -> p.stage !in setOf(Stage.DONE, Stage.CANCELLED) &&
+                (p.managerId == id || p.assignments.any { it.botId == id }) } -> "还有未完成的项目"
+            else -> null
+        }
+    }
+
+    /** A later snapshot supersedes an earlier one; report success only once the rename is durable. */
+    internal suspend fun awaitSaved(): Boolean {
+        val expected = saveRevision
+        while (persistedRevision < expected) {
+            val job = lastWriter ?: return false
+            job.join()
+            if (job === lastWriter && persistedRevision < expected) return false
+        }
+        return true
+    }
+
+    /** Runs in the Store scope so dismissing a sheet or rotating cannot abort a half-finished move. */
+    fun releaseBot(id: String, onResult: (String?) -> Unit = {}) {
+        scope.launch { onResult(moveToArchive(id, false, System.currentTimeMillis())) }
+    }
+
+    private suspend fun moveToArchive(id: String, automatic: Boolean, now: Long): String? {
+        val b = bot(id) ?: return "找不到这个助手"
+        releaseBlock(b, automatic)?.let { return it }
+        if (id in changingBots) return "正在处理"
+        val policyDays = releaseDays.value
+        val policySince = releaseSince
+        changingBots[id] = true
+        try {
+            CliHub.childLifecycle(ctx, b, "release", if (automatic) now - policyDays * BixRetention.DAY else 0)
+            // A job could have started or the user could have re-opened the conversation during I/O.
+            val conflict = releaseBlock(b, automatic) ?: when {
+                b != bot(id) -> "资料已更新，请重试"
+                automatic && (releaseDays.value != policyDays || releaseSince != policySince) -> "设置已变化"
+                else -> null
+            }
+            if (conflict != null) {
+                CliHub.childLifecycle(ctx, b, "restore")
+                return conflict
+            }
+            val i = bots.indexOf(b)
+            val entry = ReleasedBot(b, now)
+            bots.removeAt(i)
+            releasedBots.add(0, entry)
+            if (!save() || !awaitSaved()) {
+                releasedBots.remove(entry); bots.add(i.coerceAtMost(bots.size), b)
+                CliHub.childLifecycle(ctx, b, "restore")
+                return "存档失败，助手已放回"
+            }
+            if (!automatic) flight.value = BixFlight(b, false)
+            return null
+        } catch (e: Exception) {
+            return e.message?.take(90) ?: "未能释放，请稍后再试"
+        } finally { changingBots.remove(id) }
+    }
+
+    fun restoreBot(entry: ReleasedBot, onResult: (String?) -> Unit = {}) {
+        val b = entry.bot
+        val id = b.id
+        if (entry !in releasedBots || !BixRetention.eligible(b) || entry.expired(System.currentTimeMillis()) ||
+            id in changingBots || bot(id) != null) return onResult("已过期或正在处理")
+        if (bots.any { it.name.equals(b.name, true) }) return onResult("有同名助手，请先给它改名")
+        changingBots[id] = true
+        scope.launch {
+            val error = try {
+                CliHub.childLifecycle(ctx, b, "restore")
+                val restored = b.copy(bixTouchedAt = System.currentTimeMillis())
+                releasedBots.remove(entry)
+                bots.add(restored)
+                if (!save() || !awaitSaved()) {
+                    bots.remove(restored); releasedBots.add(0, entry)
+                    CliHub.childLifecycle(ctx, b, "release")
+                    "未能保存，助手仍在已释放列表"
+                } else {
+                    flight.value = BixFlight(restored, true)
+                    null
+                }
+            } catch (e: Exception) { e.message?.take(90) ?: "暂时无法恢复" }
+            finally { changingBots.remove(id) }
+            onResult(error)
+        }
+    }
+
+    private var sweeping = false
+    internal suspend fun sweepChildren(now: Long = System.currentTimeMillis()) {
+        if (sweeping || saveBlocked || loadNotice.value != null || persistenceError.value != null) return
+        sweeping = true
+        try {
+            for (b in bots.toList()) {
+                val last = lists["bot:" + b.id]?.lastOrNull()?.time ?: 0L
+                if (BixRetention.due(b, releaseDays.value, releaseSince, now, last))
+                    moveToArchive(b.id, true, now)
+            }
+            for (entry in releasedBots.toList()) {
+                val b = entry.bot
+                val id = b.id
+                if (!entry.expired(now) || !BixRetention.eligible(b) || id in changingBots || bot(id) != null ||
+                    pendingApprovals.any { it.botId == id } || "bot:$id" in busy || CliAgents.working.containsKey(id) ||
+                    CliRuns.active.any { it.botId == id } || bots.any { it.cliSessionId.isNotBlank() && it.cliSessionId == b.cliSessionId }) continue
+                changingBots[id] = true
+                try {
+                    CliHub.childLifecycle(ctx, b, "expire")
+                    withContext(Dispatchers.IO) {
+                        // Delete only the child's own workspace. Never wipe the shared hub / provider homes.
+                        sandbox(id).deleteAll()
+                        val avatar = AvatarSpec.parse(b.avatar) as? AvatarSpec.Kind.Image
+                        if (avatar != null && avatar.file.matches(Regex(Regex.escape(id.take(40)) + "_[a-z0-9]+\\.png")) &&
+                            bots.none { it.avatar == b.avatar } && releasedBots.none { it != entry && it.bot.avatar == b.avatar }) {
+                            File(AvatarSpec.dir(ctx), avatar.file).delete()
+                        }
+                    }
+                    sandboxes.remove(id); sandboxLocks.remove(id)
+                    val chatKey = "bot:$id"
+                    val photos = lists[chatKey].orEmpty().flatMap { it.images }.toSet()
+                    val orphaned = photos.filter { photo ->
+                        photo.matches(Regex("[a-f0-9]{8}-[a-f0-9]{3}\\.jpg")) &&
+                            lists.none { (k, rows) -> k != chatKey && rows.any { photo in it.images } }
+                    }
+                    withContext(Dispatchers.IO) {
+                        val folder = File(ctx.filesDir, "attachments")
+                        check(folder.canonicalFile == folder.absoluteFile)
+                        for (photo in orphaned) {
+                            val f = File(folder, photo)
+                            if (f.isFile && f.absoluteFile == f.canonicalFile) check(f.delete())
+                        }
+                    }
+                    lists.remove(chatKey); chatJsonCache.remove(chatKey)
+                    memories.remove(id); pinned.remove(chatKey)
+                    undecryptable.remove(chatKey)
+                    // A DM or group is shared history, not a child's private conversation.
+                    releasedBots.remove(entry)
+                    pruneMsgCache()
+                    save()
+                } catch (_: Exception) {
+                    // Keep the tombstone, do not allow expired restores, and retry at the next sweep.
+                } finally { changingBots.remove(id) }
+            }
+        } finally { sweeping = false }
     }
 
     fun saveProvider(p: Provider): Boolean {
@@ -1132,20 +1339,9 @@ class Store(private val ctx: Context) {
         return false
     }
 
-    fun deleteBot(id: String) {
-        runCatching { AvatarSpec.deleteFor(appContext(), id) }
-        bots.removeAll { it.id == id }
-        for (i in groups.indices) groups[i] = groups[i].copy(memberIds = groups[i].memberIds - id)
-        sandbox(id).deleteAll()
-        sandboxes.remove(id)
-        lists.remove("bot:$id")
-        dmIds.removeAll { it.removePrefix("dm:").split(":").contains(id) }
-        pinned.removeAll { it == "bot:$id" || it.removePrefix("dm:").split(":").contains(id) }
-        save()
-    }
-
     /** Returns null when added, else why not (v0.9.2: at most [GroupRules.MAX_MEMBERS] members). */
     fun addGroup(g: Group): String? {
+        if (g.memberIds.any { it in changingBots || anyBot(it) == null }) return "有助手已释放或正在切换状态"
         GroupRules.validate(g.memberIds)?.let { return it }
         groups.add(g); save()
         return null
@@ -1166,8 +1362,8 @@ class Store(private val ctx: Context) {
     fun duplicateBot(id: String): Bot? {
         val src = bot(id) ?: return null
         val name = nextDuplicateName(src.name, bots.map { it.name }.toSet())
-        val copy = src.copy(id = java.util.UUID.randomUUID().toString().take(8), name = name, isManager = false)
-        return if (saveBot(copy)) copy else null
+        val copy = BixIdentity.duplicate(src, java.util.UUID.randomUUID().toString().take(8), name)
+        return if (saveBot(copy)) bot(copy.id) else null
     }
 
     fun resetSandbox(botId: String) {
@@ -1375,6 +1571,11 @@ class Store(private val ctx: Context) {
         chatId: String, text: String, items: List<AttachItem> = emptyList(),
         imageNames: List<String> = emptyList()
     ) {
+        if (chatId.startsWith("bot:")) {
+            val id = chatId.removePrefix("bot:")
+            if (bot(id) == null || id in changingBots) return
+            touchBot(id)
+        }
         val job = scope.launch {
             busy.add(chatId)
             try {
@@ -1525,6 +1726,8 @@ class Store(private val ctx: Context) {
         val o = JSONObject()
         o.put("v", 2)
         o.put("bots", JSONArray(bots.map { botJson(it) }))
+        o.put("releasedBots", JSONArray(releasedBots.map { JSONObject().put("bot", botJson(it.bot)).put("at", it.releasedAt) }))
+        o.put("releaseDays", releaseDays.value).put("releaseSince", releaseSince)
         o.put("providers", JSONArray(providers.map {
             JSONObject().put("id", it.id).put("name", it.name)
                 .put("baseUrl", it.baseUrl).put("apiKey", encSecret("provider:${it.id}", it.apiKey))
@@ -1621,7 +1824,7 @@ class Store(private val ctx: Context) {
             return false
         }
         val revision = ++saveRevision
-        scope.launch(Dispatchers.IO) {
+        lastWriter = scope.launch(Dispatchers.IO) {
             writeMutex.withLock {
                 if (revision != saveRevision) return@withLock
                 try {
@@ -1694,6 +1897,14 @@ class Store(private val ctx: Context) {
         }
 
         eachObj("bots", o.optJSONArray("bots")) { bots.add(botFromJson(it)) }
+        releaseDays.value = o.optInt("releaseDays").takeIf { it in BixRetention.options } ?: 0
+        releaseSince = o.optLong("releaseSince")
+        eachObj("releasedBots", o.optJSONArray("releasedBots")) {
+            val b = botFromJson(it.getJSONObject("bot"))
+            val at = it.getLong("at")
+            require(at > 0 && BixRetention.eligible(b) && bot(b.id) == null && releasedBots.none { r -> r.bot.id == b.id })
+            releasedBots.add(ReleasedBot(b, at))
+        }
         eachObj("providers", o.optJSONArray("providers")) {
             val id = it.getString("id")
             providers.add(Provider(id, it.getString("name"),

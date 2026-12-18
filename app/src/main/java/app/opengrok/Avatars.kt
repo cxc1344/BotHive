@@ -72,12 +72,14 @@ object AvatarSpec {
 
     sealed class Kind {
         object Bee : Kind()
+        data class Little(val id: String) : Kind()
         data class Image(val file: String, val circle: Boolean) : Kind()
         data class Monogram(val color: Int) : Kind()
     }
 
     fun parse(spec: String): Kind {
         val s = spec.trim()
+        if (s.startsWith("bix:") && s.removePrefix("bix:") in LittleBix.variants + "honey") return Kind.Little(s.removePrefix("bix:"))
         if (s.startsWith("img:")) {
             val parts = s.removePrefix("img:").split(':')
             val file = parts.getOrNull(0).orEmpty()
@@ -176,6 +178,7 @@ internal fun avatarSpecFor(ctx: Context, seed: String): Pair<String, String>? {
 fun AvatarFace(spec: String, name: String, size: Dp, idForColor: String) {
     val ctx = LocalContext.current
     val k = AvatarSpec.parse(spec)
+    if (k is AvatarSpec.Kind.Little) { LittleBixFace(k.id, size); return }
     if (k is AvatarSpec.Kind.Image) {
         var img by remember(k.file) { mutableStateOf(AvatarCache.map[k.file]) }
         LaunchedEffect(k.file) {

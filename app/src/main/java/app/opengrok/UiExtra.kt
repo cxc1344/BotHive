@@ -213,7 +213,7 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
             }
             SettingsDivider()
             Text("Linux 环境", style = HiveType.headline)
-            Text("每个 Bot 与 Agent 拥有独立的 Ubuntu 24.04 文件系统和工作目录。首次 shell 执行会下载约 29 MB 基础系统,并自动预装 python3、nodejs、git 等常用软件(还需再下载上百 MB,建议在 Wi-Fi 下首次使用)。PRoot 是用户态 Linux 环境,不是完整虚拟机或强安全边界。", color = Sub, fontSize = 13.sp)
+            Text("64 位 ARM 和 x86_64 内置 Ubuntu 与 Node.js，首次使用在本机解包。AI 工具与额外软件需联网安装。Key 模式按助手分环境；CLI 模式共享工具环境，工作目录按助手区分。PRoot 是用户态 Linux 环境，不是完整虚拟机或强安全边界。", color = Sub, fontSize = 13.sp)
             SettingsDivider()
             Text("连接自检", style = HiveType.headline)
             Text("检查接口连通性、/models 拉取、对话接口、沙盒状态与 Key 加密存储", color = Sub, fontSize = 13.sp)
@@ -278,7 +278,7 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
                 Text("隔离设计参考了 Claude Cage（MIT），未使用其代码。", color = Sub, fontSize = 12.sp)
             }
             Spacer(Modifier.height(8.dp))
-            Text("BotHive 0.9.2「CLI 舱」 · 玻璃：" + app.opengrok.liquid.LiquidTiers.label(LiquidGlassTier.current), style = HiveType.micro)
+            Text("BotHive " + BuildConfig.VERSION_NAME + "「Bix」 · 玻璃：" + app.opengrok.liquid.LiquidTiers.label(LiquidGlassTier.current), style = HiveType.micro)
             Spacer(Modifier.height(16.dp))
         }
     }

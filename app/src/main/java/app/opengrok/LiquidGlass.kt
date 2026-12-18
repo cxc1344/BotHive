@@ -107,8 +107,8 @@ fun Modifier.floatingGlass(
     val density = LocalDensity.current
     val radiusPx = with(density) { radius.toPx() }
     val chain = LocalGlassBackdrops.current
-    val layer = rememberGraphicsLayer()
-    val renderer = remember(layer) { GlassRenderer(layer) }
+    val layer = if (LiquidCaps.renderEffect) rememberGraphicsLayer() else null
+    val renderer = remember(layer) { layer?.let { GlassRenderer(it) } }
     val pos = remember { GlassPos() }
     val dark = HiveTheme.isDark
     val spec = floatingSpec(
@@ -126,7 +126,7 @@ fun Modifier.floatingGlass(
             val r = radiusPx.coerceAtMost(size.minDimension / 2f)
             val live = LiquidCaps.renderEffect && run {
                 val srcs = sourcesFor(chain, pos.coords)
-                srcs != null && renderer.draw(this, srcs, rect, r, spec)
+                srcs != null && renderer != null && renderer.draw(this, srcs, rect, r, spec)
             }
             if (!live) drawStaticGlass(pos.root, rect, r, spec, fallbackBg)
             drawContent()

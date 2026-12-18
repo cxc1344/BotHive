@@ -1,0 +1,34 @@
+{
+  "inputs": [
+    {
+      "target": "arm64/ubuntu.bhpkg",
+      "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-arm64.tar.gz",
+      "bytes": 29865086,
+      "sha256": "7b2dced6dd56ad5e4a813fa25c8de307b655fdabc6ea9213175a92c48dabb048"
+    },
+    {
+      "target": "amd64/ubuntu.bhpkg",
+      "url": "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-amd64.tar.gz",
+      "bytes": 29983772,
+      "sha256": "6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9"
+    },
+    {
+      "target": "arm64/node.bhpkg",
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz",
+      "bytes": 58151492,
+      "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
+    },
+    {
+      "target": "amd64/node.bhpkg",
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+      "bytes": 58536341,
+      "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
+    },
+    {
+      "target": "ca.bhpkg",
+      "url": "https://curl.se/ca/cacert-2026-12-03.pem",
+      "bytes": 189475,
+      "sha256": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
+    }
+  ]
+}

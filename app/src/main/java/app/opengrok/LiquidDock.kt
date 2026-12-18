@@ -200,8 +200,8 @@ fun LiquidDock(
             dark = dark,
             lens = true
         )
-        val layer = rememberGraphicsLayer()
-        val renderer = remember(layer) { GlassRenderer(layer) }
+        val layer = if (LiquidCaps.renderEffect) rememberGraphicsLayer() else null
+        val renderer = remember(layer) { layer?.let { GlassRenderer(it) } }
         val coords = remember { DockCoords() }
         val path = remember { Path() }
 
@@ -239,7 +239,7 @@ fun LiquidDock(
                     if (p < 0.99f) drawRoundRect(accent.copy(alpha = washA * (1f - p)), rect.topLeft, rect.size, cr)
                     if (p > 0.02f && tier.glassLayers) {
                         val srcs = if (LiquidCaps.renderEffect) sourcesFor(chain, coords.c) else null
-                        val live = srcs != null && renderer.draw(this, srcs, rect, r, lensSpec.copy(glow = p), alpha = p)
+                        val live = srcs != null && renderer != null && renderer.draw(this, srcs, rect, r, lensSpec.copy(glow = p), alpha = p)
                         if (!live) {
                             // Android 8-11: a bright clear-ish bead with a rim, no sampling
                             drawRoundRect(Color.White.copy(alpha = (if (dark) 0.14f else 0.40f) * p), rect.topLeft, rect.size, cr)
