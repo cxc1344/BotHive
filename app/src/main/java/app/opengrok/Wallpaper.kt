@@ -314,6 +314,7 @@ private fun DrawScope.drawPhoto(img: ImageBitmap, dark: Boolean) {
  */
 @Composable
 fun HiveWallpaperLayer(modifier: Modifier = Modifier) {
+    if (StartupHealth.recovery) return
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val dark = HiveTheme.isDark

@@ -52,7 +52,6 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -143,8 +142,6 @@ private fun DrawScope.drawLiquidDrop(
     layered: Boolean,
     accent: Color,
     trackTopLeft: Offset,
-    dropShader: android.graphics.RuntimeShader?,
-    dropBrush: ShaderBrush?,
     accentDrop: Boolean = false,
     matteColor: Color? = null
 ) {
@@ -367,8 +364,6 @@ fun LiquidSegmented(
 
     val accent = ThemeAccent
     var trackTopLeft by remember { mutableStateOf(Offset.Zero) }
-    val dropShader: android.graphics.RuntimeShader? = null
-    val dropBrush: ShaderBrush? = null
     val trackMod = modifier.height(height)
         .onGloballyPositioned { trackTopLeft = it.localToRoot(Offset.Zero) }
         .then(
@@ -397,7 +392,7 @@ fun LiquidSegmented(
                     if (!dc.isNaN()) {
                         l = dc - baseW / 2f; r = dc + baseW / 2f
                     }
-                    drawLiquidDrop(l, r, shown.value, press.value, baseW, liquid, layered && floating, accent, trackTopLeft, dropShader, dropBrush, accentDrop, matteThumb)
+                    drawLiquidDrop(l, r, shown.value, press.value, baseW, liquid, layered && floating, accent, trackTopLeft, accentDrop, matteThumb)
                 }
         ) {
             Row(sizeMod) { TabItems(options, Sub, scrollable, fontSize, itemPadding, bounds, false, itemContent) }

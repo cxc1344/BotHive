@@ -74,7 +74,7 @@ import kotlin.math.ceil
 
 object LiquidCaps {
     /** RenderEffect blur on a GraphicsLayer (Android 12+). */
-    val renderEffect: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val renderEffect: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !app.opengrok.StartupHealth.recovery
     /** AGSL RuntimeShader lens (Android 13+). */
     val runtimeShader: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -89,7 +89,7 @@ object LiquidCaps {
 
 /** A recorded layer of content that glass above it can sample. */
 @Stable
-class LiquidBackdrop internal constructor(val layer: GraphicsLayer) {
+class LiquidBackdrop internal constructor(val layer: GraphicsLayer?) {
     internal var coords: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
     internal var recorded: Boolean = false
     /** True while this backdrop's own content is being recorded: glass drawn inside it must not sample it. */
@@ -99,7 +99,7 @@ class LiquidBackdrop internal constructor(val layer: GraphicsLayer) {
 
 @Composable
 fun rememberLiquidBackdrop(): LiquidBackdrop {
-    val layer = rememberGraphicsLayer()
+    val layer = if (LiquidCaps.renderEffect) rememberGraphicsLayer() else null
     return remember(layer) { LiquidBackdrop(layer) }
 }
 
@@ -119,9 +119,10 @@ fun Modifier.liquidSource(backdrop: LiquidBackdrop, drawToScreen: Boolean = true
                 if (drawToScreen) drawContent()
                 return@drawWithContent
             }
-            if (!LiquidCaps.renderEffect && drawToScreen) {
+            val layer = backdrop.layer
+            if (layer == null) {
                 // Nothing samples a live layer below Android 12: skip the extra recording.
-                drawContent()
+                if (drawToScreen) drawContent()
                 return@drawWithContent
             }
             val sz = size.toIntSize()
@@ -131,12 +132,12 @@ fun Modifier.liquidSource(backdrop: LiquidBackdrop, drawToScreen: Boolean = true
             }
             backdrop.recording = true
             try {
-                backdrop.layer.record(size = sz) { this@drawWithContent.drawContent() }
+                layer.record(size = sz) { this@drawWithContent.drawContent() }
             } finally {
                 backdrop.recording = false
             }
             backdrop.recorded = true
-            if (drawToScreen) drawLayer(backdrop.layer)
+            if (drawToScreen) drawLayer(layer)
         }
 
 /**
@@ -383,7 +384,7 @@ fun sourcesFor(chain: List<LiquidBackdrop>, me: LayoutCoordinates?): List<Pair<G
         val c = bd.coords ?: return null
         if (!bd.isReady) return null
         val off = runCatching { c.localPositionOf(me, Offset.Zero) }.getOrNull() ?: return null
-        out.add(bd.layer to off)
+        out.add((bd.layer ?: return null) to off)
     }
     return out.ifEmpty { null }
 }

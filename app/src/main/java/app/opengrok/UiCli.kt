@@ -294,8 +294,8 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
     var top by remember { mutableStateOf(108.dp) }
     var bottom by remember { mutableStateOf(84.dp) }
     val rows = remember(botId, retry) { mutableStateListOf<CliRow>() }
-    var meta by remember(botId) { mutableStateOf<JSONObject?>(null) }
-    var sid by remember(botId) { mutableStateOf("") }
+    var meta by remember(botId, retry) { mutableStateOf<JSONObject?>(null) }
+    var sid by remember(botId, retry) { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     var models by remember { mutableStateOf<CliModelList?>(null) }
@@ -318,6 +318,13 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
                 meta = r.optJSONObject("meta")
                 error = ""
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is java.io.FileNotFoundException) {
+                    sid = ""
+                    meta = null
+                    error = "工作区会话已失效 请重新连接"
+                    break
+                }
                 error = e.message ?: "连接中断"
                 delay(2000)
             }

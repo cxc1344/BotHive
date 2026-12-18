@@ -31,6 +31,12 @@ process.stdin.on('data',async d=>{buf+=d;let i;while((i=buf.indexOf('\n'))>=0){c
  else if(m.method==='session/close')w({id:m.id,result:{}});
  else if(m.method==='session/cancel'){cancelled=true;}
  else if(m.method==='session/prompt'){cancelled=false;const text=m.params.prompt[0].text;
+   if(text==='scope check'){
+     for(const file of ['out.txt','outside-link']){
+       const answer=await req('fs/read_text_file',{sessionId:sid,path:path.join(cwd,file)});
+       upd({sessionUpdate:'agent_message_chunk',content:{type:'text',text:answer.content||answer.message}});
+     }
+   }
    upd({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'thinking'}});
    for(const ch of ['Hello ','from ','fake ','('+st.model+'/'+st.lvl+'/'+st.mode+(st.mcp?'/mcp:'+st.mcp:'')+') ']){upd({sessionUpdate:'agent_message_chunk',content:{type:'text',text:ch}});await new Promise(r=>setTimeout(r,20));}
    if(text.includes('slow')){for(let k=0;k<200&&!cancelled;k++)await new Promise(r=>setTimeout(r,25));if(cancelled){w({id:m.id,result:{stopReason:'cancelled'}});continue;}}
@@ -105,7 +111,7 @@ const turnEnd = (e) => e.type === 'turn_end';
     ok('preflight checks real exit codes and auth, ignores custom commands');
 
     // Simulate an official-process login without any external call or credential.
-    makeTool('agy', "console.log('Paste code https://accounts.google.com/test');process.stdin.once('data',()=>process.exit(0))");
+    makeTool('agy', "process.stdout.write('Paste code https://accounts.google.com/');setTimeout(()=>console.log('test'),100);process.stdin.once('data',()=>process.exit(0))");
     const waiting = async (id, state) => {
       for (let n = 0; n < 90; n++) {
         const result = await api('GET', '/v1/login/' + id);
@@ -191,6 +197,13 @@ const turnEnd = (e) => e.type === 'turn_end';
     const ro = await waitFor(s2.id, turnEnd, before);
     assert.ok(!ro.all.some((e) => e.type === 'approval')); assert.ok(ro.all.some((e) => e.type === 'message' && e.text.includes('not allowed'))); ok('read-only mode rejects writes without a prompt');
 
+    fs.symlinkSync(FAKE,path.join(HOME,'w2','outside-link'));
+    await api('POST','/v1/sessions/'+s2.id+'/send',{clientMsgId:'scope',text:'scope check'});
+    await waitFor(s2.id,turnEnd,ro.seq);
+    const getTurn = async (id,cid) => (await api('GET','/v1/sessions/'+id+'/turn?clientMsgId='+cid)).turn;
+    const checked = await getTurn(s2.id,'scope');
+    assert.ok(checked.text.includes('written by fake') && checked.text.includes('当前工作区'));
+    ok('workspace files readable, external symlink refused');
     // Live cap = 2 here: a third live session puts the least recently used idle one to sleep.
     const s3 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w3') });
     await api('POST', `/v1/sessions/${s3.id}/send`, { clientMsgId: 'x1', text: 'hi' });
@@ -287,12 +300,28 @@ const turnEnd = (e) => e.type === 'turn_end';
     await api('POST', `/v1/sessions/${s10.id}/send`, { clientMsgId: 'n1', text: 'hi' });
     const off10 = await waitFor(s10.id, turnEnd);
     assert.ok(off10.hit.status === 'failed' && off10.hit.error.includes('保持离线')); ok('kill-switch applies to the engine\'s own proxy');
+    assert.equal((await getTurn(s10.id,'n1')).status,'failed');
+    ok('startup failure reaches dispatch caller');
     const s11 = await api('POST', '/v1/sessions', { engine: 'acp:fake', cwd: path.join(HOME, 'w11'), botId: 'b6' });
     await api('POST', `/v1/sessions/${s11.id}/send`, { clientMsgId: 'n2', text: 'hi' });
     const on11 = await waitFor(s11.id, turnEnd);
     assert.strictEqual(on11.hit.status, 'completed'); ok('an agent override (none) wins over the engine override');
     await api('POST', '/v1/net', { engines: {}, agents: {} });
 
+    const route11 = '/v1/sessions/'+s11.id;
+    await assert.rejects(api('POST',route11+'/send',{clientMsgId:'retry',text:' '}),/消息为空/);
+    await api('POST',route11+'/send',{clientMsgId:'retry',text:'slow'});
+    await waitFor(s11.id,e=>e.type==='turn_start',on11.seq);
+    await api('POST',route11+'/settings',{hive:true});
+    await api('POST',route11+'/send',{clientMsgId:'drop',text:'queued'});
+    await api('POST',route11+'/interrupt',{dropQueue:true});
+    const interrupted=await waitFor(s11.id,turnEnd,on11.seq);
+    assert.equal((await getTurn(s11.id,'drop')).status,'interrupted');
+    ok('invalid message can be retried and cancelled queue reports interruption');
+    await api('POST',route11+'/send',{clientMsgId:'fresh',text:'hi'});
+    await waitFor(s11.id,turnEnd,interrupted.seq);
+    assert.ok((await getTurn(s11.id,'fresh')).text.includes('mcp:bothive-hive'));
+    ok('changed settings restart the adapter on next turn');
     // Kill-switch: a configured but unreachable proxy keeps engines offline.
     const net = await api('GET', '/v1/netcheck');
     assert.strictEqual(net.proxyConfigured, false);

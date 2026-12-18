@@ -12,7 +12,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // v0.9.0: system bar icons follow the light / dark theme.
-        enableEdgeToEdge(
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !StartupHealth.recovery) enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
@@ -29,7 +29,8 @@ class MainActivity : ComponentActivity() {
         if (WebhookServer.isEnabled(this) && !WebhookServer.running.value) WebhookServer.start(this, store)
         handleOpenChat(intent)
         setContent { App(store) }
-        requestHighRefreshRate()
+        StartupHealth.observe(this)
+        if (!StartupHealth.recovery && android.os.Build.VERSION.SDK_INT >= 31) requestHighRefreshRate()
     }
 
     override fun onNewIntent(intent: Intent) {

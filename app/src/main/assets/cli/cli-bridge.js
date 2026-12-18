@@ -637,8 +637,24 @@ function spawnLogin(l, bin, args) {
   const p = spawn(bin, args, { env: agentEnv(l.engine), cwd: HOME, stdio: ['pipe', 'pipe', 'pipe'] });
   l.proc = p;
   p.stdin.on('error', () => finishLogin(l, false, '登录输入已关闭'));
-  p.stdout.on('data', (d) => splitLines(String(d), (x) => loginLine(l, x)));
-  p.stderr.on('data', (d) => splitLines(String(d), (x) => loginLine(l, x)));
+  for (const stream of [p.stdout, p.stderr]) {
+    let tail = '', timer;
+    const flush = () => {
+      clearTimeout(timer);
+      if (tail.trim()) loginLine(l, tail);
+      tail = '';
+    };
+    stream.setEncoding('utf8');
+    stream.on('data', chunk => {
+      clearTimeout(timer);
+      const parts = (tail + chunk).split(/[\r\n]/);
+      tail = parts.pop().slice(-32768);
+      for (const line of parts) if (line.trim()) loginLine(l, line);
+      // Interactive prompts occasionally lack a newline.
+      if (tail) timer = setTimeout(flush, 1200);
+    });
+    stream.once('end', flush);
+  }
   p.on('error', (e) => finishLogin(l, false, String(e.message || e)));
   p.on('close', (code) => {
     l.proc = null;
@@ -966,6 +982,10 @@ function makeAdapter(s) {
   return new AcpAdapter(s, def);
 }
 async function ensureLive(s) {
+  if (s.restartPending) {
+    s.restartPending = false;
+    if (s.adapter) await sleepSession(s, '应用新的设置');
+  }
   if (s.live) return;
   await makeRoom(s);
   await requireNetwork(s.meta.engine, s.meta.botId);
@@ -1105,10 +1125,10 @@ async function sendMessage(s, clientMsgId, text, from) {
   if (s.archiving || s.meta.state === 'closed') throw new Error('这个 Bot 已释放');
   const cid = String(clientMsgId || '') || rid('m');
   if (s.seenClientIds.includes(cid)) return { duplicate: true };
-  s.seenClientIds.push(cid);
-  if (s.seenClientIds.length > 400) s.seenClientIds.splice(0, 200);
   const t = String(text || '');
   if (!t.trim()) throw new Error('消息为空');
+  s.seenClientIds.push(cid);
+  if (s.seenClientIds.length > 400) s.seenClientIds.splice(0, 200);
   s.meta.lastActive = now();
   if (s.meta.state === 'running' || s.meta.state === 'starting' || s.pumping) {
     s.meta.queue.push({ clientMsgId: cid, text: t, at: now(), from: from || '' });
@@ -1137,7 +1157,8 @@ async function pump(s) {
         const err = String(e.message || e);
         s.emit('turn_end', { status: 'failed', error: err, usage: null });
         s.emit('status', { state: s.meta.state });
-        finishTurnWaiters(s, { status: 'failed', error: err, text: '', files: [] });
+        finishTurnWaiters(s, rememberTurn(s, item.clientMsgId, { status: 'failed', error: err }));
+        s.persist();
         continue;
       }
       const before = snapshotTree(s.meta.cwd);
@@ -1165,17 +1186,28 @@ async function pump(s) {
       s.meta.lastActive = now();
       if (s.meta.state !== 'closed') s.setMeta({ state: s.live ? 'idle' : 'asleep' });
       s.emit('status', { state: s.meta.state });
-      s.lastTurn = { clientMsgId: item.clientMsgId, status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed, at: now() };
-      s.turnResults = (s.turnResults || []).concat([s.lastTurn]).slice(-20);
-      finishTurnWaiters(s, { status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed });
+      finishTurnWaiters(s, rememberTurn(s, item.clientMsgId, {
+        status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed
+      }));
       s.persist();
     }
   } finally { s.pumping = false; }
 }
+function rememberTurn(s, clientMsgId, result) {
+  const turn = { clientMsgId, text: '', files: [], error: '', at: now(), ...result };
+  s.turnResults = (s.turnResults || []).concat(turn).slice(-200);
+  s.wake();
+  return turn;
+}
 function finishTurnWaiters(s, r) { const w = s.turnWaiters.shift(); if (w) w(r); }
 
 async function interruptSession(s, dropQueue) {
-  if (dropQueue) { s.meta.queue = []; s.setMeta({ queue: [] }); s.emit('queue', { items: [] }); }
+  if (dropQueue) {
+    for (const q of s.meta.queue) rememberTurn(s, q.clientMsgId, { status: 'interrupted', error: '排队已取消' });
+    s.setMeta({ queue: [] });
+    s.emit('queue', { items: [] });
+    s.persist();
+  }
   if (s.adapter && s.meta.state === 'running') await s.adapter.interrupt();
 }
 
@@ -1187,7 +1219,10 @@ async function applySettings(s, body) {
   if (typeof body.title === 'string') patch.title = body.title.slice(0, 80);
   if (typeof body.agentName === 'string') patch.agentName = body.agentName.slice(0, 40);
   if (typeof body.instructions === 'string') patch.instructions = body.instructions.slice(0, 20000);
-  if (body.computer) patch.computer = normalizeComputer(body.computer);
+  if (body.computer) {
+    const next = normalizeComputer(body.computer);
+    if (JSON.stringify(next) !== JSON.stringify(s.meta.computer)) patch.computer = next;
+  }
   if (typeof body.hive === 'boolean') patch.hive = body.hive;
   const changed = Object.keys(patch).filter((k) => patch[k] !== s.meta[k]);
   s.setMeta(patch);
@@ -1195,7 +1230,8 @@ async function applySettings(s, body) {
   if (changed.some((k) => restartKeys.includes(k))) {
     // Instructions and the computer are read at start: the next message restarts the agent on the same session.
     try { writeInstructions(s); } catch (_) {}
-    if (s.live && !inUse(s)) await sleepSession(s, '设置已更新，下一条消息时重新启动');
+    if (inUse(s)) s.restartPending = true;
+    else if (s.live) await sleepSession(s, '设置已更新，下一条消息时重新启动');
   }
   if (s.live && changed.some((k) => !['title', ...restartKeys].includes(k))) {
     try { await s.adapter.applySettings(changed); }
@@ -1709,6 +1745,29 @@ function acpModeFor(mode, available) {
   }
 }
 
+// Brokered ACP operations are scoped to the session. This is not an OS sandbox.
+async function workspaceFile(s, requested, writing) {
+  const base = path.resolve(s.meta.cwd);
+  const rel = path.relative(base, path.resolve(base, String(requested)));
+  const refuse = () => { throw rpcError(-32000, '只能访问当前工作区内的普通文件'); };
+  if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) refuse();
+  const components = rel.split(path.sep);
+  let current = await fsp.realpath(base);
+  for (const [index, component] of components.entries()) {
+    current = path.join(current, component);
+    const last = index === components.length - 1;
+    if (writing && !last) {
+      try { await fsp.mkdir(current); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
+    const stat = await fsp.lstat(current).catch(e => {
+      if (writing && last && e.code === 'ENOENT') return null;
+      throw e;
+    });
+    if (stat && (last ? !stat.isFile() || stat.nlink > 1 : !stat.isDirectory())) refuse();
+  }
+  return current;
+}
+
 class AcpAdapter {
   constructor(s, def) { this.s = s; this.def = def; this.rpc = null; this.sessionId = ''; this.loading = false; this.msgItem = ''; this.thoughtItem = ''; this.tools = new Map(); this.textBuf = ''; }
   get alive() { return !!(this.rpc && this.rpc.alive); }
@@ -1842,7 +1901,7 @@ class AcpAdapter {
       return { outcome: { outcome: 'selected', optionId: choice } };
     }
     if (m === 'fs/read_text_file') {
-      const txt = await fsp.readFile(String(p.path), 'utf8');
+      const txt = await fsp.readFile(await workspaceFile(s, p.path, false), { encoding: 'utf8', flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW });
       if (p.line || p.limit) {
         const lines = txt.split('\n');
         const start = Math.max(0, (p.line || 1) - 1);
@@ -1853,8 +1912,10 @@ class AcpAdapter {
     if (m === 'fs/write_text_file') {
       if (s.meta.mode === 'read_only' || s.meta.mode === 'plan') throw rpcError(-32000, '只读模式：不允许写文件');
       if (isCloud(s)) throw rpcError(-32000, '这个 Agent 的电脑在云端：请用 computer_write_file');
-      await fsp.mkdir(path.dirname(String(p.path)), { recursive: true });
-      await fsp.writeFile(String(p.path), String(p.content ?? ''));
+      const target = await workspaceFile(s, p.path, true);
+      await fsp.writeFile(target, String(p.content ?? ''), {
+        flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW
+      });
       return null;
     }
     throw rpcError(-32601, 'BotHive 暂不支持 ' + m);
