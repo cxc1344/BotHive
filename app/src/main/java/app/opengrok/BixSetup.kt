@@ -55,6 +55,11 @@ internal object BixAuth {
     const val CODEX_WAIT_MESSAGE = "浏览器已返回，但还没有收到 Codex 的登录确认。请确认浏览器回到了本机，再试一次；设备码不需要本机回调。"
     const val CODEX_EXCHANGE_MESSAGE = "Codex 没能连到 OpenAI 换取登录令牌。请检查 CLI 舱的代理、网络和系统时间，再重试。换设备码可以跳过浏览器回调，但仍需要联网。"
     fun diagnosis(reply: JSONObject): String = when (reply.optString("errorKind")) {
+        "EADDRINUSE" -> "本机 1455 端口被占用。请结束其他登录或改用 ChatGPT 直连。"
+        "siwc_plan_permission_missing" -> "账号未授予 ChatGPT 套餐调用权限，请检查授权选项。"
+        "siwc_access_denied" -> "已拒绝授权，可以重新发起登录。"
+        "provider_timeout", "siwc_timeout" -> "等待授权或网络响应超时。请检查 BotHive 的 VPN 分流和 CLI 舱代理。"
+        "provider_failed" -> "未完成授权。请检查 BotHive 的网络、系统时间及浏览器回调后重试。"
         "oauth_exchange" -> CODEX_EXCHANGE_MESSAGE
         "callback_timeout" -> if (reply.optString("method") == "device") "设备码已过期，请重新获取。"
             else CODEX_WAIT_MESSAGE
@@ -66,7 +71,7 @@ internal object BixAuth {
     }
 
     fun methods(engine: String) = when (engine) {
-        "codex" -> listOf("device" to "设备码", "browser" to "ChatGPT")
+        "codex" -> listOf("siwc" to "ChatGPT 直连", "pi" to "Pi", "device" to "设备码", "browser" to "ChatGPT")
         "claude" -> listOf("claudeai" to "Claude 订阅", "console" to "Console")
         "antigravity" -> listOf("browser" to "Google")
         else -> emptyList()
@@ -419,7 +424,7 @@ internal class BixSetup(
                     check(url.isBlank() || BixAuth.trusted(engine, url))
                     login = BixSignIn(flowId, url, reply.optString("userCode"), engine != "codex" && reply.optBoolean("needsCode"))
                     stage = if (url.isEmpty()) BixStage.Opening else BixStage.Waiting
-                    if (returned && !(engine == "codex" && method == "device")) {
+                    if (returned && !(engine == "codex" && method != "browser")) {
                         returned = false
                         val refreshed = backend.check(engine)
                         update(refreshed)
@@ -458,7 +463,7 @@ internal class BixSetup(
     fun onReturn() {
         if (stage == BixStage.Waiting && opened) {
             returned = true
-            if (engine == "codex" && loginMethod == "browser" && verifyDeadline == 0L) verifyDeadline = SystemClock.elapsedRealtime() + BixAuth.CODEX_RETURN_MS
+            if (engine == "codex" && loginMethod in setOf("browser", "pi", "siwc") && verifyDeadline == 0L) verifyDeadline = SystemClock.elapsedRealtime() + BixAuth.CODEX_RETURN_MS
         }
     }
 

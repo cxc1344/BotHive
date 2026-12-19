@@ -178,8 +178,9 @@ internal fun BixWelcome(store: Store, go: (Screen) -> Unit, setup: BixSetup = st
                         }
                     } else {
                         BixBubble(if (current) "这个账号已经登录，可以直接开始聊天。" else "只需登录这一项。也可以换用已有配置。")
+                        if (!current && id == "codex") BixBubble("直连会请求使用你的 ChatGPT 套餐。Pi 使用内置授权模块。")
                         if (current) HiveButton("使用已登录账号") { setup.signIn("current") }
-                        for ((method, name) in BixAuth.methods(id)) {
+                        if (!current || id != "codex") for ((method, name) in BixAuth.methods(id)) {
                             HiveButton(name + " 登录", kind = if (!current && method == BixAuth.methods(id).first().first)
                                 HiveButtonKind.Primary else HiveButtonKind.Secondary) { setup.signIn(method) }
                         }

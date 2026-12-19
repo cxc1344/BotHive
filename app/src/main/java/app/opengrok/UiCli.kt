@@ -1234,7 +1234,7 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
     OnResume {
         if (loginId.isNotBlank() && opened) {
             returned = true
-            if (engine == "codex" && login?.optString("method") == "browser" && deadline == 0L)
+            if (engine == "codex" && login?.optString("method") in setOf("browser", "pi", "siwc") && deadline == 0L)
                 deadline = android.os.SystemClock.elapsedRealtime() + BixAuth.CODEX_RETURN_MS
             stage = LoginFlow.onResume(stage, engine != "codex" && login?.optBoolean("needsCode") == true)
         } else scope.launch { refresh(true) }
@@ -1273,23 +1273,26 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
         }
         if (st?.optBoolean("installed") == true) {
             SectionTitle("登录")
-            Text(if (engine == "codex") "推荐设备码登录，无需本机回调。请先在 ChatGPT 安全设置中开启设备码登录。切换账号请先退出。"
+            Text(if (engine == "codex") "直连会请求使用你的 ChatGPT 套餐。Pi 使用内置授权模块。请先退出再切换登录方式。"
                 else "点登录会打开系统浏览器；只有工具明确要求时才需要粘贴授权码。", style = HiveType.caption)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (engine) {
                     "codex" -> {
-                        HiveButton("ChatGPT 设备码登录", compact = true, enabled = !opening && loginId.isBlank()) { startLogin("device") }
+                        HiveButton("ChatGPT 直连", compact = true, enabled = !opening && loginId.isBlank()) { startLogin("siwc") }
+                        HiveButton("Pi 登录", compact = true, kind = HiveButtonKind.Secondary, enabled = !opening && loginId.isBlank()) { startLogin("pi") }
+                        HiveButton("设备码登录", compact = true, kind = HiveButtonKind.Secondary, enabled = !opening && loginId.isBlank()) { startLogin("device") }
                         HiveButton("浏览器登录", compact = true, kind = HiveButtonKind.Secondary, enabled = !opening && loginId.isBlank()) { startLogin("browser") }
                     }
                     "claude" -> { HiveButton("Claude 订阅登录", compact = true) { startLogin("claudeai") }; HiveButton("Console 登录", compact = true, kind = HiveButtonKind.Secondary) { startLogin("console") } }
                     "antigravity" -> HiveButton("Google 登录", compact = true) { startLogin("browser") }
                     else -> HiveButton("ACP 登录", compact = true) { startLogin("acp") }
                 }
-                if (st.optBoolean("loggedIn")) HiveButton("退出登录", compact = true, kind = HiveButtonKind.Danger) { scope.launch { runCatching { CliHub.apost(ctx, "/v1/logout", JSONObject().put("engine", engine)) }; refresh(true) } }
+                if (st.optBoolean("loggedIn") || st.optBoolean("canLogout")) HiveButton("退出登录", compact = true, kind = HiveButtonKind.Danger) { scope.launch { runCatching { CliHub.apost(ctx, "/v1/logout", JSONObject().put("engine", engine)) }.onFailure { msg = "退出或撤销授权未得到确认，请刷新并检查 ChatGPT 连接设置。" }; refresh(true) } }
             }
             login?.let { l ->
                 HiveCard {
-                    Text(LoginFlow.label(stage), style = HiveType.bodyStrong)
+                    Text(if (l.optString("method") == "pi" && l.optString("state") == "starting")
+                        "正在连接 Pi 登录页" else LoginFlow.label(stage), style = HiveType.bodyStrong)
                     val url = l.optString("url")
                     if (url.isNotBlank()) {
                         HiveButton(if (opened) "再次打开浏览器" else "打开登录页", compact = true, kind = HiveButtonKind.Secondary, enabled = trustedLink(url)) {

@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.11';
+const BRIDGE_VERSION = '0.9.2-hotfix.13';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -215,7 +215,7 @@ class JsonRpcProc {
     });
     this.proc.stderr.on('data', (d) => {
       for (const l of String(d).split(/\r?\n/)) if (l.trim()) {
-        this.stderrTail.push(l.replace(/\x1b\[[0-9;]*m/g, ''));
+        this.stderrTail.push(redact(l).replace(/\x1b\[[0-9;]*m/g, ''));
         if (this.stderrTail.length > 40) this.stderrTail.shift();
       }
     });
@@ -768,6 +768,136 @@ function startInstall(engine, officialOnly = false) {
 
 // ------------------------------------------------------------------------------------------ status, login
 
+// Separate provider credentials from Codex's native auth.json. Only the selected
+// provider may refresh. Never send a refresh token through Android's HTTP API.
+const oauthFile = path.join(DATA, 'chatgpt-private.json');
+const oauthHost = path.join(DATA, 'chatgpt-host.json');
+let external = readJson(oauthFile, null);
+let renewing = null, signingOut = false;
+function privateSave(file, value) {
+  const tmp = file + '.' + crypto.randomUUID();
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(value), {flag:'wx',mode:0o600});
+    fs.renameSync(tmp,file);
+  } finally { try { fs.unlinkSync(tmp); } catch {} }
+}
+function hostId() {
+  let id = readJson(oauthHost,null);
+  if (!id) { id = 'urn:uuid:' + crypto.randomUUID(); privateSave(oauthHost,id); }
+  return id;
+}
+function providerAction(method, action, login, previous) {
+  const env = agentEnv('codex',null,null,effectiveRoute('codex'));
+  const host = hostId();
+  return new Promise((resolve,reject) => {
+    const child = require('child_process').fork(path.join(__dirname,'bothive-oauth.mjs'),[],{
+      cwd:HOME, env, execArgv:[], stdio:['ignore','ignore','ignore','ipc']
+    });
+    if (login) login.proc = child;
+    let ended = false, timer;
+    const fail = kind => settle(null,kind || 'provider_failed');
+    function settle(result,kind) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (login) login.proc = null;
+      if (kind) { child.kill(); reject(Object.assign(new Error('授权未完成，请检查网络或重新登录'),{kind})); }
+      else resolve(result);
+    }
+    function limit(ms) {
+      clearTimeout(timer);
+      timer = setTimeout(()=>fail('provider_timeout'),ms);
+    }
+    limit(35000);
+    child.on('error',()=>fail());
+    child.on('exit',()=>fail());
+    child.on('message',m=>{
+      if (ended) return;
+      try {
+        if (login && !['starting','waiting'].includes(login.state)) return fail();
+        if (m.invalidated && previous && external === previous && action === 'refresh') {
+          previous.grant = {scopes:[]};
+          privateSave(oauthFile,previous);
+          return;
+        }
+        if (m.error) return fail(m.error);
+        if (m.url && login && login.state === 'starting') {
+          const u = new URL(m.url);
+          if (u.origin !== 'https://auth.openai.com' || u.username || u.password ||
+              !['/oauth/authorize','/api/accounts/authorize'].includes(u.pathname)) return fail();
+          login.url = u.href;
+          login.state = 'waiting';
+          limit(5*60000);
+          return;
+        }
+        if (m.rotation && previous && external === previous && action === 'refresh') {
+          previous.grant = m.rotation;
+          privateSave(oauthFile,previous);
+          return;
+        }
+        if (m.done && action === 'logout') return settle(true);
+        const g = m.grant;
+        if (!g || !(method === 'pi' ? g.access && g.accountId && g.refresh && Number.isFinite(g.expires)
+            : g.accessToken && g.scopes.includes('resource.invoke') && g.scopes.includes('chatgpt.tokens.use.direct') && Number.isFinite(g.expiresAt))) return fail();
+        settle({method,grant:g});
+      } catch { fail(); }
+    });
+    child.send({method,action,host,grant:previous?.grant}, e=>{if(e)fail()});
+  });
+}
+function activate(record) {
+  privateSave(oauthFile,record);
+  external = record;
+  statusCache.delete('codex');
+  codexControl.close('登录方式已更新');
+  for (const s of sessions.values()) if (s.meta.engine === 'codex') s.restartPending = true;
+}
+async function accessRecord(force=false) {
+  if (signingOut) throw new Error('正在退出登录');
+  if (!external) return null;
+  if (renewing) return renewing;
+  const previous = external;
+  const {method,grant:g} = previous;
+  if (method === 'siwc' && (!g.scopes?.includes('resource.invoke') || !g.scopes.includes('chatgpt.tokens.use.direct')))
+    throw new Error('ChatGPT 套餐权限已失效，请退出后重新授权');
+  if (!force && (method === 'pi' ? g.expires : g.expiresAt) > now()+60000 && !g.pendingIdentity) return previous;
+  renewing = providerAction(method,'refresh',null,previous).then(next=>{
+    if (external !== previous || signingOut) throw new Error('账号已切换');
+    privateSave(oauthFile,next);
+    external = next;
+    return next;
+  }).finally(()=>{ renewing=null; });
+  return renewing;
+}
+function configureProvider(record,args,env) {
+  if (!record) return;
+  const g = record.grant;
+  secretValues.add(g.accessToken || g.access);
+  if (record.method !== 'siwc') return;
+  env.BOTHIVE_PLAN_TOKEN = g.accessToken;
+  const prefix = 'model_providers.bothive_plan.';
+  args.push('-c','model_provider="bothive_plan"', '-c','shell_environment_policy.exclude=["BOTHIVE_PLAN_TOKEN"]');
+  for (const [k,v] of Object.entries({name:'ChatGPT plan',base_url:'https://api.openai.com/v1',
+    wire_api:'responses',env_key:'BOTHIVE_PLAN_TOKEN',requires_openai_auth:false,supports_websockets:false}))
+    args.push('-c',prefix+k+'='+JSON.stringify(v));
+}
+function piTokens(record) {
+  return {accessToken:record.grant.access,chatgptAccountId:record.grant.accountId};
+}
+async function piRefresh(record,p) {
+  if (!external || external.method !== 'pi' || record.grant.accountId !== external.grant.accountId ||
+      (p.previousAccountId && p.previousAccountId !== external.grant.accountId)) throw new Error('请重新登录 Pi');
+  const next = await accessRecord(record===external);
+  secretValues.add(next.grant.access);
+  return piTokens(next);
+}
+async function attachPi(record,rpc) {
+  if (record?.method === 'pi') {
+    const result = await rpc.request('account/login/start',{type:'chatgptAuthTokens',...piTokens(record)},15000);
+    if (result.type !== 'chatgptAuthTokens') throw new Error('当前 Codex 不支持 Pi 授权，请更新 Codex');
+  }
+}
+
 const statusCache = new Map();
 async function engineStatus(engine, force) {
   const c = statusCache.get(engine);
@@ -776,6 +906,7 @@ async function engineStatus(engine, force) {
   if (!def) return { id: engine, installed: false, error: '未知 Agent' };
   const bin = def.bin();
   const v = { id: engine, kind: def.kind, label: def.label, custom: !!def.custom, installed: !!bin, path: bin || '', version: '', loggedIn: null, account: null, canInstall: !def.custom };
+  if (engine === 'codex' && external) v.canLogout = true;
   if (engine === 'claude') v.sdk = claudeSdkEntry() ? 'installed' : 'missing';
   if (bin) {
     try { parseProxy(effectiveRoute(engine).url); }
@@ -785,7 +916,12 @@ async function engineStatus(engine, force) {
     // A found file can still be the wrong ABI, a broken symlink or a failing wrapper.
     v.runnable = r.code === 0 && /\d+\.\d+/.test(v.version);
     try {
-      if (engine === 'codex') {
+      if (engine === 'codex' && external) {
+        const record = await accessRecord();
+        v.loggedIn = v.authVerified = true;
+        v.account = { type:record.method, email:record.grant.email || null, authMethod:record.method };
+        v.requiresAuth = false;
+      } else if (engine === 'codex') {
         const acct = await codexControl.request('account/read', { refreshToken: false }, 20000);
         v.loggedIn = !!acct.account;
         v.authVerified = v.loggedIn;
@@ -824,11 +960,20 @@ const codexControl = {
   async get() {
     const bin = engineDef('codex').bin();
     if (!bin) throw new Error('Codex 未安装');
+    const record = await accessRecord();
+    if (this.rpc && this.record !== record) this.close('授权已更新');
     const key = routeKey('codex');
     const env = agentEnv('codex'); // Validate even when an older control process is already open.
     if (this.rpc && this.key !== key) this.close('Codex 网络设置已变更，请重新发起登录');
     if (!this.rpc || !this.rpc.alive) {
-      const rpc = new JsonRpcProc('codex-control', bin, ['app-server'], { env, cwd: HOME, jsonrpcTag: false });
+      const args = ['app-server'];
+      this.record = record;
+      configureProvider(record,args,env);
+      const rpc = new JsonRpcProc('codex-control', bin, args, { env, cwd: HOME, jsonrpcTag: false });
+      if (record?.method === 'pi') rpc.onRequest = async (m,p) => {
+        if (m === 'account/chatgptAuthTokens/refresh') return piRefresh(record,p);
+        throw rpcError(-32601,'Method not found');
+      };
       this.rpc = rpc;
       this.key = key;
       rpc.onNotify = (m, p) => {
@@ -839,7 +984,7 @@ const codexControl = {
         if (this.rpc === rpc) { this.rpc = null; this.opening = null; }
       };
       this.opening = rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000)
-        .then(() => { rpc.notify('initialized', {}); return rpc; })
+        .then(async () => { rpc.notify('initialized', {}); await attachPi(record,rpc); return rpc; })
         .catch(e => { rpc.kill(); if (this.rpc === rpc) { this.rpc = null; this.opening = null; } throw e; });
     }
     const rpc = await this.opening;
@@ -1046,6 +1191,17 @@ async function startLogin(engine, method, opts) {
 async function beginLogin(l, def, opts) {
   const engine = l.engine;
   if (engine === 'codex') {
+    if (external || signingOut) throw new Error('请先退出当前 ChatGPT 授权再切换登录方式');
+    if (l.method === 'pi' || l.method === 'siwc') {
+      providerAction(l.method,'login',l).then(record=>{
+        if (l.state !== 'waiting' || l.routeKey !== routeKey(engine)) {
+          return finishLogin(l,false,'授权流程已取消','interrupted');
+        }
+        activate(record);
+        finishLogin(l,true);
+      }).catch(e=>finishLogin(l,false,'授权未完成',e.kind || 'provider_failed'));
+      return l;
+    }
     if (l.method === 'device') {
       spawnCodexDevice(l, def.bin()).catch(() => finishLogin(l, false, '无法核对登录状态。', 'status_failed'));
       return l;
@@ -1157,6 +1313,19 @@ async function logout(engine) {
   const def = engineDef(engine);
   if (!def || !def.bin()) throw new Error('未安装');
   statusCache.delete(engine);
+  if (engine === 'codex' && external) {
+    if (signingOut) throw new Error('正在退出登录');
+    signingOut = true;
+    try {
+      const old = external;
+      fs.rmSync(oauthFile,{force:true});
+      external = null;
+      codexControl.close('账号已退出');
+      await Promise.all([...sessions.values()].filter(s=>s.meta.engine === 'codex' && s.adapter).map(s=>sleepSession(s,'账号已退出')));
+      if (old.method === 'siwc' && old.grant.refreshToken) await providerAction('siwc','logout',null,old);
+      return {};
+    } finally { signingOut=false; statusCache.delete(engine); }
+  }
   if (engine === 'codex') return codexControl.request('account/logout', {}, 20000);
   if (engine === 'claude') { delete injectedEnv.claude.CLAUDE_CODE_OAUTH_TOKEN; return runCapture(def.bin(), ['auth', 'logout'], { engine }); }
   if (engine === 'antigravity') return runCapture(def.bin(), ['logout'], { engine });
@@ -1436,6 +1605,8 @@ async function ensureLive(s) {
     if (s.adapter) await sleepSession(s, '应用新的设置');
   }
   if (bridgeStopping) throw new Error('CLI 桥正在停止');
+  if (s.meta.engine === 'codex' && s.live && s.adapter.record !== await accessRecord())
+    await sleepSession(s,'授权更新，恢复会话');
   const key = routeKey(s.meta.engine, s.meta.botId);
   const intendedScope = hiveScopeOf(s);
   // A missing optional profile helper must not make an existing Bot's ordinary chat unusable.
@@ -2033,7 +2204,10 @@ class CodexAdapter {
       args.push('-c', `mcp_servers.${mcp.name}.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.${mcp.name}.args=${JSON.stringify(mcp.args)}`);
       if (mcp.toolTimeoutSec) args.push('-c', `mcp_servers.${mcp.name}.tool_timeout_sec=${mcp.toolTimeoutSec}`);
     }
-    const rpc = new JsonRpcProc('codex', this.def.bin(), args, { env: agentEnv('codex', null, s.meta.botId), cwd: s.meta.cwd, jsonrpcTag: false });
+    const env = agentEnv('codex',null,s.meta.botId);
+    this.record = await accessRecord();
+    configureProvider(this.record,args,env);
+    const rpc = new JsonRpcProc('codex', this.def.bin(), args, { env, cwd: s.meta.cwd, jsonrpcTag: false });
     this.rpc = rpc;
     rpc.onNotify = (m, p) => this.onNotify(m, p);
     rpc.onRequest = (m, p) => this.onRequest(m, p);
@@ -2043,6 +2217,7 @@ class CodexAdapter {
     };
     await rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000);
     rpc.notify('initialized', {});
+    await attachPi(this.record,rpc);
     const pol = this.policy();
     let r;
     if (s.meta.resumeId) {
@@ -2174,6 +2349,7 @@ class CodexAdapter {
     }
   }
   async onRequest(m, p) {
+    if (m === 'account/chatgptAuthTokens/refresh' && this.record?.method === 'pi') return piRefresh(this.record,p);
     const s = this.s;
     if (m === 'item/commandExecution/requestApproval' || m === 'item/fileChange/requestApproval') {
       const isEdit = m.includes('fileChange');

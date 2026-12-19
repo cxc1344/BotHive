@@ -149,7 +149,7 @@ internal object CliHub {
         val nodeRel = ensureNode(ctx, rootfs)
         setPhase("starting", "启动 CLI 桥")
         val bridgeDir = File(rootfs, "root/.bothive-cli").apply { mkdirs() }
-        for (f in listOf("cli-bridge.js", "bothive-http.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
+        for (f in listOf("cli-bridge.js", "bothive-oauth.mjs", "pi-callback-server.mjs", "pi-device-code.mjs", "pi-oauth-page.mjs", "pi-openai-codex.mjs", "pi-pkce.mjs", "pi-provider-env.mjs", "bothive-siwc.mjs", "bothive-http.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
             ctx.assets.open("cli/$f").use { input -> File(bridgeDir, f).outputStream().use { input.copyTo(it) } }
         }
         val tok = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }

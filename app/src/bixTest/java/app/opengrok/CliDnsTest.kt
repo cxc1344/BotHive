@@ -36,7 +36,7 @@ class CliDnsTest {
             refresh("192.0.2.2")
             refresh("127.0.0.1")
             assertEquals("nameserver 192.0.2.2", target.readLines().first())
-            assertEquals("device", BixAuth.methods("codex").first().first)
+            assertEquals(listOf("siwc", "pi", "device", "browser"), BixAuth.methods("codex").map { it.first })
         } finally {
             root.deleteRecursively()
         }
