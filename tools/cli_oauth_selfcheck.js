@@ -31,7 +31,15 @@ read.createInterface({input:process.stdin}).on('line',l=>{
   {id:'fixture-task',model:'wire-task',isDefault:false,defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]},
  ]});
  if(m==='thread/start'||m==='thread/resume')return answer({thread:{id:'native-thread-fixed'},model:'wire-dialog'});
- if(m==='account/read')return answer({account:null});
+ if(m==='account/read'){
+   const flag=require('node:path').join(process.env.HOME,'route-failure');
+   line({check:!process.env.BOTHIVE_PLAN_TOKEN});
+   if(fs.existsSync(flag)){
+     if(fs.readFileSync(flag,'utf8')==='once')fs.unlinkSync(flag);
+     return say({id:req.id,error:{code:-32603,message:'workspace routing discovery failed'}});
+   }
+   return answer({account:authenticated?{type:'chatgpt'}:null,workspaceRouting:{chatgptAccountId:'account'}});
+ }
  if(m==='skills/list')return answer({data:[]});
  if(m==='turn/start'){
    const id='turn-'+(++turn), text=req.params.input[0].text;
@@ -128,6 +136,17 @@ async function main(){
       assert((await fetch(cb)).ok);
     }
     await wait(l.id,'success');
+    const flag=path.join(codexHome,'route-failure');
+    if(method==='pi'){
+      fs.writeFileSync(flag,'persistent');
+      const check=(await api('/v1/bix/check?engine=codex')).tools[0];
+      assert.equal(check.loggedIn,false);assert.equal(check.routingFailed,true);
+      assert.equal(read(codexHome,'codex-wire.jsonl').filter(r=>r.check).length,2);
+      const swap=await begin('siwc');
+      await api('/v1/login/'+swap.id+'/cancel',{});
+      assert.equal((await wait(swap.id,'cancelled')).url,'');
+      fs.writeFileSync(flag,'once');
+    }
     const st=await api('/v1/bix/check?engine=codex');
     assert(st.tools[0].loggedIn,JSON.stringify(st));
     const file=path.join(HOME,'.bothive-cli/chatgpt-private.json');
@@ -138,6 +157,10 @@ async function main(){
     assert(!JSON.stringify(st).includes('mock-'));
     const owner='test-'+method;
     const parent=await api('/v1/sessions',{botId:owner,engine:'codex',cwd});
+    if(method==='pi'){
+      assert.equal(read(codexHome,'codex-wire.jsonl').filter(r=>r.check).length,4);
+      fs.writeFileSync(flag,'once');
+    }
     const cid='turn-'+method;
     await api('/v1/sessions/'+parent.id+'/send',{botId:owner,engine:'codex',clientMsgId:cid,text:'test'});
     let result;
@@ -146,6 +169,17 @@ async function main(){
     const prompts=read(codexHome,'codex-wire.jsonl').filter(r=>r.prompt);
     assert.equal(prompts.length,method==='pi'?2:1,JSON.stringify(result));
     assert(prompts.at(-1).authenticated);
+    if(method==='pi'){
+      const direct=await begin('siwc');
+      fs.writeFileSync(path.join(HOME,'authorize'),direct.url);
+      const p=new URL(direct.url).searchParams;
+      const cb=new URL(p.get('redirect_uri'));
+      cb.search=new URLSearchParams({code:'fake',state:p.get('state'),client_id:'test_client'});
+      assert((await fetch(cb)).ok);
+      await wait(direct.id,'success');
+      assert.equal(JSON.parse(fs.readFileSync(file)).method,'siwc');
+      console.log('routing failure, recovery, exactly one turn, cancellation and direct switch OK');
+    }
     await api('/v1/logout',{engine:'codex'});
     assert(!fs.existsSync(path.join(HOME,'.bothive-cli/chatgpt-private.json')));
     console.log(method,'login, account, authenticated turn, logout OK');

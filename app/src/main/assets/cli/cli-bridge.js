@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.15';
+const BRIDGE_VERSION = '0.9.2-hotfix.16';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -848,6 +848,7 @@ function providerAction(method, action, login, previous) {
 function activate(record) {
   privateSave(oauthFile,record);
   external = record;
+  try { fs.rmSync(path.join(CACHE_DIR,'models-codex.json'),{force:true}); } catch {}
   statusCache.delete('codex');
   codexControl.close('登录方式已更新');
   for (const s of sessions.values()) if (s.meta.engine === 'codex') s.restartPending = true;
@@ -870,7 +871,13 @@ async function accessRecord(force=false) {
   return renewing;
 }
 function configureProvider(record,args,env) {
+  // Rust's root discovery in a minimal guest can differ from Node's bundled roots.
+  const ca = '/etc/ssl/certs/ca-certificates.crt';
+  if (!env.SSL_CERT_FILE && !env.SSL_CERT_DIR && !env.CODEX_CA_CERTIFICATE && exists(ca))
+    env.SSL_CERT_FILE = ca;
   if (!record) return;
+  // Keep native auth.json separate from externally supplied credentials.
+  args.push('-c','cli_auth_credentials_store="ephemeral"');
   const g = record.grant;
   secretValues.add(g.accessToken || g.access);
   if (record.method !== 'siwc') return;
@@ -890,6 +897,29 @@ async function piRefresh(record,p) {
   const next = await accessRecord(record===external);
   secretValues.add(next.grant.access);
   return piTokens(next);
+}
+const WORKSPACE_HINT = 'Pi 已授权，但 Codex 未能连接 ChatGPT 工作区。请检查 BotHive 的网络分流和 CLI 舱代理，重新检查工作区，或改用 ChatGPT 直连。';
+function routingFailure(e) {
+  return /workspace routing discovery (?:failed|timed out)/i.test(String(e?.message || e));
+}
+async function verifyPiWorkspace(record,rpc) {
+  // Login only installs the external credential. Let Codex discover and enforce
+  // the selected workspace itself. Retry the read once, never the user turn.
+  for (let attempt=0; attempt<2; attempt++) {
+    if (external?.method !== 'pi' || external.grant.accountId !== record.grant.accountId || !rpc.alive)
+      throw new Error('授权或连接已变化，请重新检查');
+    try {
+      const result = await rpc.request('account/read',{refreshToken:false},18000);
+      if (result?.account?.type !== 'chatgpt' ||
+          (result.workspaceRouting && result.workspaceRouting.chatgptAccountId !== record.grant.accountId))
+        throw new Error('Codex 返回的工作区与 Pi 账号不符，请检查登录账号');
+      return result;
+    } catch (e) {
+      if (!routingFailure(e)) throw e;
+      if (attempt === 1) throw Object.assign(new Error(WORKSPACE_HINT),{routingFailed:true});
+      await new Promise(resolve=>setTimeout(resolve,600));
+    }
+  }
 }
 async function attachPi(record,rpc) {
   if (record?.method === 'pi') {
@@ -918,8 +948,16 @@ async function engineStatus(engine, force) {
     try {
       if (engine === 'codex' && external) {
         const record = await accessRecord();
+        v.provider = record.method;
+        let email = record.grant.email || null;
+        if (record.method === 'pi') {
+          const rpc = await codexControl.get();
+          const result = await verifyPiWorkspace(record,rpc);
+          if (codexControl.rpc !== rpc || external?.method !== 'pi') throw new Error('授权已变化');
+          email = result.account.email || null;
+        }
         v.loggedIn = v.authVerified = true;
-        v.account = { type:record.method, email:record.grant.email || null, authMethod:record.method };
+        v.account = { type:record.method, email, authMethod:record.method };
         v.requiresAuth = false;
       } else if (engine === 'codex') {
         const acct = await codexControl.request('account/read', { refreshToken: false }, 20000);
@@ -943,7 +981,12 @@ async function engineStatus(engine, force) {
         v.account = v.loggedIn ? { status: '已登录' } : null;
       }
     } catch (e) {
-      v.statusError = redact(String(e.message || e)).slice(0, 300);
+      if (v.provider === 'pi' && (e.routingFailed || routingFailure(e))) {
+        v.routingFailed = true;
+        v.loggedIn = v.authVerified = false;
+        v.statusError = WORKSPACE_HINT;
+        codexControl.close('工作区连接失败');
+      } else v.statusError = redact(String(e.message || e)).slice(0, 300);
     }
   }
   statusCache.set(engine, { at: now(), value: v });
@@ -1016,7 +1059,7 @@ async function bixCheck(whichEngine = '') {
   const tools = await Promise.all(engines.map(async id => {
     const b = await engineStatus(id, true);
     return { id, present: b.installed, runnable: b.runnable === true, version: b.runnable ? b.version : '',
-      loggedIn: b.authVerified === true };
+      loggedIn: b.authVerified === true, ...(b.routingFailed ? {routingFailed:true} : {}) };
   }));
   return { node: process.version, platform: process.platform, arch: ARCH, tools };
 }
@@ -1191,12 +1234,15 @@ async function startLogin(engine, method, opts) {
 async function beginLogin(l, def, opts) {
   const engine = l.engine;
   if (engine === 'codex') {
-    if (external || signingOut) throw new Error('请先退出当前 ChatGPT 授权再切换登录方式');
+    const switchPi = external?.method === 'pi' && l.method === 'siwc';
+    if ((external && !switchPi) || signingOut) throw new Error('请先退出当前 ChatGPT 授权再切换登录方式');
     if (l.method === 'pi' || l.method === 'siwc') {
       providerAction(l.method,'login',l).then(record=>{
         if (l.state !== 'waiting' || l.routeKey !== routeKey(engine)) {
           return finishLogin(l,false,'授权流程已取消','interrupted');
         }
+        if (switchPi && (external?.method !== 'pi' || signingOut))
+          return finishLogin(l,false,'账号已变化','interrupted');
         activate(record);
         finishLogin(l,true);
       }).catch(e=>finishLogin(l,false,'授权未完成',e.kind || 'provider_failed'));
@@ -1967,7 +2013,13 @@ async function pump(s) {
         }
         if (!handoffTargetStillCurrent(s, item)) throw new Error('子 Bot 的会话或工作权限已变化，未执行委派。');
       } catch (e) {
-        const err = redact(String(e.message || e));
+        const routeError = s.meta.engine === 'codex' && external?.method === 'pi' && (e.routingFailed || routingFailure(e));
+        if (routeError) {
+          // The catalog process may still have a cached route from the old network.
+          statusCache.delete('codex');
+          codexControl.close('请重新检查工作区');
+        }
+        const err = routeError ? WORKSPACE_HINT : redact(String(e.message || e));
         s.emit('turn_end', { status: 'failed', error: err, usage: null });
         s.emit('status', { state: s.meta.state });
         s.lastTurn = { clientMsgId: item.clientMsgId, status: 'failed', error: err, text: '', files: [], at: now() };
@@ -2016,6 +2068,12 @@ async function pump(s) {
       if (s.handoffDraft?.humanId === item.clientMsgId) settleHandoffPreparation(s, result);
       if (!bridgeStopping && result.status === 'interrupted' && s.profileDraft?.humanId === item.clientMsgId)
         invalidateProfileDraft(s);
+      if (s.adapter?.record?.method === 'pi' && (routingFailure(result.error) || result.error === WORKSPACE_HINT)) {
+        statusCache.delete('codex');
+        codexControl.close('请重新检查工作区');
+        s.restartPending = true;
+        result.error = WORKSPACE_HINT;
+      }
       const changed = diffTrees(before, snapshotTree(s.meta.cwd));
       if (changed.length) s.emit('files', { changed });
       s.emit('turn_end', { status: result.status || 'completed', error: result.error || '', usage: result.usage || null });
@@ -2221,6 +2279,7 @@ class CodexAdapter {
     await rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000);
     rpc.notify('initialized', {});
     await attachPi(this.record,rpc);
+    if (this.record?.method === 'pi') await verifyPiWorkspace(this.record,rpc);
     const pol = this.policy();
     let r;
     if (s.meta.resumeId) {
@@ -2351,7 +2410,7 @@ class CodexAdapter {
           for (const id of this.partial.keys()) this.settleAnswer(id);
           const failure = t.error?.message || (typeof t.error === 'string' ? t.error : '') ||
             (t.status === 'failed' || !s.turnText.length ? this.lastError : '');
-          this.turnDone({status:t.status || (failure ? 'failed' : 'completed'),error:redact(failure)});
+          this.turnDone({status:t.status || (failure ? 'failed' : 'completed'),error:this.record?.method === 'pi' && routingFailure(failure) ? WORKSPACE_HINT : redact(failure)});
         }
         break;
       }

@@ -19,7 +19,7 @@ import org.json.JSONObject
 import java.net.URI
 
 /** Provisioning and sign-in are intentionally separate. No 'ready' bit or token in SharedPreferences. */
-internal data class BixTool(val id: String, val present: Boolean, val runnable: Boolean, val version: String, val signedIn: Boolean)
+internal data class BixTool(val id: String, val present: Boolean, val runnable: Boolean, val version: String, val signedIn: Boolean, val routingFailed: Boolean = false)
 internal data class BixCheck(val node: String, val tools: List<BixTool>) {
     fun tool(engine: String) = tools.singleOrNull { it.id == engine }
     fun usable(engine: String) = tool(engine)?.let { it.present && it.runnable } == true
@@ -39,7 +39,7 @@ internal data class BixCheck(val node: String, val tools: List<BixTool>) {
                 val t = array.getJSONObject(it)
                 val version = t.optString("version")
                 val valid = t.optBoolean("present") && t.optBoolean("runnable") && Regex("\\d+\\.\\d+").containsMatchIn(version)
-                BixTool(t.getString("id"), t.optBoolean("present"), valid, version, valid && t.optBoolean("loggedIn"))
+                BixTool(t.getString("id"), t.optBoolean("present"), valid, version, valid && t.optBoolean("loggedIn"), t.optBoolean("routingFailed"))
             }
             val expected = if (chosen == null) EngineSwitch.CLI_ENGINES else listOf(chosen)
             check(expected.all { it in EngineSwitch.CLI_ENGINES } && tools.map { it.id }.sorted() == expected.sorted()) { "工具清单不完整" }
@@ -449,6 +449,8 @@ internal class BixSetup(
             stage = BixStage.Verifying
             val fresh = backend.check(engine)
             update(fresh)
+            if (fresh.tool(engine)?.routingFailed == true)
+                throw BixSignInFailure("Pi 已授权，但 Codex 未能连接 ChatGPT 工作区。可重新检查或改用 ChatGPT 直连。")
             check(fresh.authorized(engine))
             finish(fresh)
         }

@@ -534,6 +534,11 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             items(spoken, key = { it.key }) { r ->
                 CliRowView(r, sid, onEdit = if (isBot) { value -> editAsDraft = value } else null)
             }
+            if (isBot && bot.engine == "codex" && spoken.lastOrNull()?.let {
+                    it.kind == "error" && (it.text.contains("workspace routing", ignoreCase = true) || it.text.contains("ChatGPT 工作区"))
+                } == true) item {
+                HiveButton("检查 Codex 工作区", compact = true) { go(Screen.CliEngine("codex")) }
+            }
             if (approval != null) item(key = "profile:" + approval.id) { BixInlineProfileApproval(store, approval) }
             if (handoffDraft != null) item(key = "handoff:" + handoffDraft.id) { reviewHandoff(store, handoffDraft) }
             if (!isBot) item { ApprovalCards(store, chatKey) }
@@ -1135,7 +1140,7 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
     var msg by remember { mutableStateOf("") }
     val encodedEngine = remember(engine) { java.net.URLEncoder.encode(engine, "UTF-8") }
     suspend fun readStatus(force: Boolean): JSONObject? =
-        CliHub.aget(ctx, "/v1/backends?engine=$encodedEngine" + if (force) "&refresh=1" else "", 15)
+        CliHub.aget(ctx, "/v1/backends?engine=$encodedEngine" + if (force) "&refresh=1" else "", if (engine == "codex") 55 else 15)
             .optJSONArray("backends")?.optJSONObject(0)?.takeIf { it.optString("id") == engine }
     suspend fun refresh(force: Boolean) {
         runCatching { status = readStatus(force) }.onFailure { msg = it.message.orEmpty() }
@@ -1207,7 +1212,8 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
                         if (loginId.isBlank() && stage == LoginStage.LOGGED_IN) models = next
                     }
                 } else {
-                    login = JSONObject().put("error", "授权已结束，但还没读到登录状态。请刷新或重试。")
+                    login = JSONObject().put("error", current?.optString("statusError").orEmpty()
+                        .ifBlank { "授权已结束，但还没读到登录状态。请刷新或重试。" })
                     stage = LoginStage.FAILED
                 }
                 break
@@ -1260,7 +1266,14 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
         val st = status
         HiveCard {
             Text(when { st == null -> "状态未知（CLI 桥未启动）"; !st.optBoolean("installed") -> "未安装"; else -> "已安装 ${st.optString("version")}" }, style = HiveType.bodyStrong)
-            if (st?.optBoolean("installed") == true) Text(if (st.optBoolean("loggedIn")) "已登录 " + CliParsers.accountLabel(st.optJSONObject("account")) else "未登录", style = HiveType.caption.copy(color = if (st.optBoolean("loggedIn")) HiveColors.success else HiveColors.ink2))
+            if (st?.optBoolean("routingFailed") == true) {
+                Text("Pi 已授权  工作区未连接", style = HiveType.bodyStrong)
+                var checking by remember { mutableStateOf(false) }
+                HiveButton(if (checking) "正在检查工作区" else "重新检查工作区", compact = true, enabled = !checking) {
+                    checking = true
+                    scope.launch { try { refresh(true) } finally { checking = false } }
+                }
+            } else if (st?.optBoolean("installed") == true) Text(if (st.optBoolean("loggedIn")) "已登录 " + CliParsers.accountLabel(st.optJSONObject("account")) else "未登录", style = HiveType.caption.copy(color = if (st.optBoolean("loggedIn")) HiveColors.success else HiveColors.ink2))
             if (st?.optString("statusError").orEmpty().isNotBlank()) Text(st!!.optString("statusError").take(200), style = HiveType.micro)
             if (!engine.startsWith("acp:")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HiveButton(if (st?.optBoolean("installed") == true) "更新" else "安装", compact = true, enabled = jobStatus != "running") {
@@ -1272,7 +1285,9 @@ fun CliEngineScreen(store: Store, engine: String, go: (Screen) -> Unit) {
         }
         if (st?.optBoolean("installed") == true) {
             SectionTitle("登录")
-            Text(if (engine == "codex") "直连会请求使用你的 ChatGPT 套餐。Pi 使用内置授权模块。请先退出再切换登录方式。"
+            Text(if (engine == "codex" && st?.optString("provider") == "pi")
+                "可直接切换到 ChatGPT 直连。新授权成功后替换 Pi 登录，取消会保留原账号。"
+                else if (engine == "codex") "直连会请求使用你的 ChatGPT 套餐。Pi 使用内置授权模块。请先退出再切换登录方式。"
                 else "点登录会打开系统浏览器；只有工具明确要求时才需要粘贴授权码。", style = HiveType.caption)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (engine) {

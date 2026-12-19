@@ -217,6 +217,7 @@ internal object CliHub {
 
     /** Per-engine / per-agent proxy overrides (the global proxy came in with the bridge's env). */
     private fun pushNet(ctx: Context, required: Boolean = false) {
+        LinuxRuntime.refreshCliDns(ctx, rootfs(ctx))
         val result = runCatching { check(post("/v1/net", CliPrefs.netPayload(ctx), 8).optBoolean("ok")) }
         if (required) check(result.isSuccess) { "代理设置没有同步，未开放外联。请重试" }
         else if (result.isFailure) {
@@ -470,6 +471,8 @@ internal object CliHub {
     /** A screen disappearing cancels just this long poll, not the bridge, engine or login. */
     suspend fun aget(ctx: Context, path: String, timeoutSec: Long = 0): JSONObject {
         if (!ensure(ctx)) throw IOException(phaseText.value.ifBlank { "CLI 运行环境没有启动" })
+        if (path.startsWith("/v1/bix/check") || (path.startsWith("/v1/backends") && path.contains("refresh=1")))
+            withContext(Dispatchers.IO) { LinuxRuntime.refreshCliDns(ctx, rootfs(ctx)) }
         return suspendCancellableCoroutine { cont ->
             val call = bridgeCall(path, timeoutSec, polling = true) { get() }
             cont.invokeOnCancellation { call.cancel() }
@@ -487,7 +490,9 @@ internal object CliHub {
     suspend fun apost(ctx: Context, path: String, body: JSONObject = JSONObject(), timeoutSec: Long = 0): JSONObject {
         if (!ensure(ctx)) throw IOException(phaseText.value.ifBlank { "CLI 运行环境没有启动" })
         return withContext(Dispatchers.IO) {
-            if (path == "/v1/login") LinuxRuntime.refreshCliDns(ctx, rootfs(ctx))
+            if (path == "/v1/login" || path == "/v1/net" || path == "/v1/bix/task" ||
+                (path.startsWith("/v1/sessions/") && path.endsWith("/send")))
+                LinuxRuntime.refreshCliDns(ctx, rootfs(ctx))
             post(path, body, timeoutSec)
         }
     }
