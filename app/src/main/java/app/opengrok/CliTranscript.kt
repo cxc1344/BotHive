@@ -33,9 +33,13 @@ object CliTranscript {
         val own = local.filter { it.role in setOf("user", "assistant") && it.text.isNotBlank() }.map {
             CliRow("local:${it.id}", it.role, if (it.role == "assistant") splitThinkingContent(it.text).second else it.text, at = it.time, relayedByBix = it.relayedByBix, authoredByBix = it.authoredByBix, handoffResultData = it.handoffResultData)
         }
-        return (native.filter { it.kind in setOf("user", "assistant") && it.title != "计划" }.map {
+        return (native.filter {
+            (it.kind in setOf("user", "assistant") && it.title != "计划") ||
+                it.kind == "error" || (it.kind == "notice" && it.key.startsWith("e:")) ||
+                (it.kind == "approval" && it.resolved.isEmpty())
+        }.map {
             if (it.kind == "assistant") it.copy(text = splitThinkingContent(it.text).second) else it
-        } + own).filter { it.text.isNotBlank() }.sortedBy { it.at }
+        } + own).filter { it.kind == "approval" || it.text.isNotBlank() }.sortedBy { it.at }
     }
 
     fun apply(rows: MutableList<CliRow>, ev: JSONObject) {
@@ -56,7 +60,10 @@ object CliTranscript {
             "reasoning" -> appendDelta(rows, "r:$itemId", "reasoning", ev.optString("delta"), ev.optLong("t"))
             "message" -> {
                 val t = ev.optString("text")
-                if (t.isBlank()) rows.removeAll { it.key == "a:$itemId" }
+                if (t.isBlank()) {
+                    val i = rows.indexOfFirst { it.key == "a:$itemId" }
+                    if (i >= 0) rows[i] = rows[i].copy(streaming = false)
+                }
                 else upsert(rows, CliRow("a:$itemId", "assistant", t, title = if (ev.optBoolean("plan")) "计划" else "", at = ev.optLong("t")))
             }
             "reasoning_done" -> {
@@ -80,7 +87,7 @@ object CliTranscript {
                 val list = mutableListOf<Triple<String, String, String>>()
                 if (opts != null) for (k in 0 until opts.length()) opts.optJSONObject(k)?.let { list.add(Triple(it.optString("id"), it.optString("label"), it.optString("kind"))) }
                 val rid = ev.optString("requestId")
-                upsert(rows, CliRow("p:$rid", "approval", title = ev.optString("title"), detail = ev.optString("detail"), options = list, requestId = rid, text = ev.optString("category")))
+                upsert(rows, CliRow("p:$rid", "approval", title = ev.optString("title"), detail = ev.optString("detail"), options = list, requestId = rid, text = ev.optString("category"), at = ev.optLong("t")))
             }
             "approval_resolved" -> {
                 val rid = ev.optString("requestId")
@@ -106,11 +113,22 @@ object CliTranscript {
             "notice" -> rows.add(CliRow("n:" + ev.optLong("seq"), "notice", ev.optString("text"), status = ev.optString("level")))
             "turn_end" -> {
                 finishStreaming(rows)
-                val err = ev.optString("error")
                 val st = ev.optString("status")
-                if (st == "interrupted") rows.add(CliRow("e:" + ev.optLong("seq"), "notice", "已中断", status = "info"))
-                else if (err.isNotBlank() && rows.lastOrNull()?.let { it.kind == "assistant" && it.text.trim() == err.trim() } != true) {
-                    rows.add(CliRow("e:" + ev.optLong("seq"), "error", err))
+                val recent = rows.asReversed().takeWhile { it.kind != "user" && !it.key.startsWith("e:") }
+                val answered = recent.any { it.kind == "assistant" && it.title != "计划" && splitThinkingContent(it.text).second.isNotBlank() }
+                val err = ev.optString("error").takeUnless { it == "null" }.orEmpty().trim()
+                val reason = when {
+                    st == "interrupted" -> err.ifBlank { "已中断" }
+                    err.isNotBlank() -> err
+                    st == "failed" -> recent.firstOrNull { it.kind == "notice" && it.status == "error" }?.text
+                        ?.takeIf { it.isNotBlank() } ?: "请求失败  CLI 没有返回错误详情"
+                    st == "completed" && !answered -> if (recent.any { it.kind in setOf("tool", "files", "plan") })
+                        "本轮没有文字回复  可在任务详情查看执行记录" else "本轮已结束  模型没有返回文字  可编辑原消息重试"
+                    else -> ""
+                }
+                if (reason.isNotBlank() && recent.none { it.kind == "assistant" && it.text.trim() == reason }) {
+                    val kind = if (st == "interrupted" || st == "completed" && err.isBlank()) "notice" else "error"
+                    upsert(rows, CliRow("e:" + ev.optLong("seq"), kind, reason, status = st, at = ev.optLong("t")))
                 }
             }
             else -> {}

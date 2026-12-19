@@ -11,8 +11,8 @@ android {
         applicationId = "app.opengrok"
         minSdk = 26
         targetSdk = 35
-        versionCode = 105
-        versionName = "0.9.2-hotfix.13"
+        versionCode = 107
+        versionName = "0.9.2-hotfix.15"
         manifestPlaceholders["bixAppLabel"] = "@string/app_name"
     }
     // Fixed signing for CI builds: when KEYSTORE_FILE points at an existing file, builds are

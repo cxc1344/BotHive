@@ -19,8 +19,20 @@ class BixNativeSelectionsTest {
         assertEquals("medium", BixCatalogChoice.preserve("medium", b))
         assertEquals("", BixCatalogChoice.preserve("high", a))
         assertEquals(BixPinnedTask("model-b", "medium", "medium"), BixCatalogChoice.pin(b, "medium"))
-        assertEquals(BixPinnedTask("model-b", "", "high"), BixCatalogChoice.pin(b, ""))
+        assertEquals(BixPinnedTask("model-b"), BixCatalogChoice.pin(b, ""))
         assertNull(BixCatalogChoice.pin(a, "high"))
+    }
+
+    @Test fun displayedDefaultIsNotAnOverrideForEitherLane() {
+        val luna = CliModel("gpt-6-luna", "GPT-6-Luna", efforts = listOf("medium", "high"), defaultEffort = "medium")
+        assertEquals(BixLane.TASK, BixNativeInput.route("帮我做一个网页").lane)
+        for (lane in BixLane.values()) {
+            val selection = BixCliSelection(lane, requireNotNull(BixCatalogChoice.pin(luna, ""))).json()
+            assertEquals("gpt-6-luna", selection.getString("model"))
+            assertEquals("", selection.getString("effort"))
+            assertEquals("", selection.getString("labelEffort"))
+        }
+        assertEquals(BixPinnedTask("gpt-6-luna","high","high"), BixCatalogChoice.pin(luna,"high"))
     }
 
     @Test fun wireOptionsUseOwnModelVariantAndDontInventExtraEffort() {

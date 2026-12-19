@@ -536,10 +536,9 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             }
             if (approval != null) item(key = "profile:" + approval.id) { BixInlineProfileApproval(store, approval) }
             if (handoffDraft != null) item(key = "handoff:" + handoffDraft.id) { reviewHandoff(store, handoffDraft) }
-            if (!isBot) {
-                item { ApprovalCards(store, chatKey) }
-                if (running) item { BixTip(meta?.let { lastStepOf(rows) } ?: "工作中", BixAction.Coding) }
-            }
+            if (!isBot) item { ApprovalCards(store, chatKey) }
+            if (running && spoken.none { it.kind == "approval" && it.resolved.isEmpty() } && spoken.lastOrNull()?.streaming != true)
+                item { BixTip(if (isBot) "正在等待回复" else lastStepOf(rows), BixAction.Coding) }
         }
     }
 }

@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.13';
+const BRIDGE_VERSION = '0.9.2-hotfix.15';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -1802,7 +1802,10 @@ function manualChoice(s, b) {
       !['dialogue','task'].includes(o.lane)) throw new Error('无效的对话或任务模型选择');
   const model = o.model === undefined ? '' : o.model;
   const effort = o.effort === undefined ? '' : o.effort;
-  const labelEffort = o.labelEffort === undefined ? '' : o.labelEffort;
+  let labelEffort = o.labelEffort === undefined ? '' : o.labelEffort;
+  // Older Android drafts include the cached default label. Never use that as a wire override.
+  if (effort === '' && ['codex','claude'].includes(s.meta.engine) &&
+      typeof labelEffort === 'string' && /^[A-Za-z0-9_-]{1,30}$/.test(labelEffort)) labelEffort = '';
   if (typeof model !== 'string' || model && !/^[A-Za-z0-9][A-Za-z0-9._:@/+\-]{0,159}$/.test(model) ||
       [effort,labelEffort].some(e => typeof e !== 'string' || e && !/^[A-Za-z0-9_-]{1,30}$/.test(e)) ||
       labelEffort && labelEffort !== effort && (effort || s.meta.engine !== 'antigravity' || !model.toLowerCase().endsWith('-' + labelEffort.toLowerCase())))
@@ -1964,7 +1967,7 @@ async function pump(s) {
         }
         if (!handoffTargetStillCurrent(s, item)) throw new Error('子 Bot 的会话或工作权限已变化，未执行委派。');
       } catch (e) {
-        const err = String(e.message || e);
+        const err = redact(String(e.message || e));
         s.emit('turn_end', { status: 'failed', error: err, usage: null });
         s.emit('status', { state: s.meta.state });
         s.lastTurn = { clientMsgId: item.clientMsgId, status: 'failed', error: err, text: '', files: [], at: now() };
@@ -2008,7 +2011,7 @@ async function pump(s) {
         }
         result = await s.adapter.prompt(promptText, effective);
       } catch (e) {
-        result = { status: 'failed', error: String(e.message || e) };
+        result = { status: 'failed', error: redact(String(e.message || e)) };
       } finally { closeProfileTurn(s); s.handoffTurn = null; }
       if (s.handoffDraft?.humanId === item.clientMsgId) settleHandoffPreparation(s, result);
       if (!bridgeStopping && result.status === 'interrupted' && s.profileDraft?.humanId === item.clientMsgId)
@@ -2288,32 +2291,68 @@ class CodexAdapter {
       params.collaborationMode = { mode: pol.plan ? 'plan' : 'default', settings: { model: model || null, reasoning_effort: effort || null, developer_instructions: null } };
       this.wasPlan = !!pol.plan;
     }
+    this.partial = new Map();
+    this.settled = new Set();
+    this.lastError = '';
     const done = new Promise((res) => { this.turnDone = res; });
-    const r = await this.rpc.request('turn/start', params, 60000);
-    this.turnId = r.turn.id;
-    s.emit('turn_start', { turnId: this.turnId });
-    const out = await done;
-    this.turnDone = null;
-    this.turnId = '';
-    return out;
+    try {
+      const r = await this.rpc.request('turn/start', params, 60000);
+      this.turnId = r.turn.id;
+      s.emit('turn_start', { turnId: this.turnId });
+      return await done;
+    } finally {
+      this.turnDone = null;
+      this.turnId = '';
+      this.partial.clear();
+      this.settled.clear();
+    }
+  }
+  settleAnswer(id, text) {
+    if (!this.turnDone || this.settled.has(id)) return;
+    const answer = typeof text === 'string' && text.trim() ? text : this.partial.get(id);
+    if (!answer?.trim()) return;
+    this.partial.delete(id);
+    this.settled.add(id);
+    this.s.settle(id,'message',{text:answer});
+    this.s.turnText.push(answer);
   }
   onNotify(m, p) {
     const s = this.s;
     if (p.threadId && this.threadId && p.threadId !== this.threadId) return;
     switch (m) {
-      case 'item/agentMessage/delta': s.emit('text', { itemId: p.itemId, delta: p.delta || '' }, { transient: true }); break;
+      case 'item/agentMessage/delta':
+        if (!this.turnDone || this.settled.has(p.itemId) || (this.turnId && p.turnId && p.turnId !== this.turnId)) break;
+        this.partial.set(p.itemId,(this.partial.get(p.itemId) || '') + (p.delta || ''));
+        s.emit('text', { itemId: p.itemId, delta: p.delta || '' }, { transient: true });
+        break;
       case 'item/reasoning/summaryTextDelta': case 'item/reasoning/textDelta': s.emit('reasoning', { itemId: p.itemId, delta: p.delta || '' }, { transient: true }); break;
       case 'item/plan/delta': s.emit('reasoning', { itemId: p.itemId, delta: p.delta || '' }, { transient: true }); break;
       case 'item/commandExecution/outputDelta': break; // the completed item carries the output tail
       case 'item/started': this.item(p.item, false); break;
-      case 'item/completed': this.item(p.item, true); break;
+      case 'item/completed':
+        if (!this.turnId || !p.turnId || p.turnId === this.turnId) this.item(p.item,true);
+        break;
       case 'turn/plan/updated': s.emit('plan', { entries: (p.plan || []).map((x) => ({ text: x.step, status: x.status })) }); break;
       case 'thread/tokenUsage/updated': s.setMeta({ context: contextFromCodex(p.tokenUsage) || s.meta.context, usage: p.tokenUsage || null }); break;
-      case 'error': s.emit('notice', { level: p.willRetry ? 'warn' : 'error', text: ((p.error || {}).message || '错误') + (p.willRetry ? '（正在重试）' : '') }); break;
+      case 'error': {
+        const message = redact(p.error?.message || 'Codex 请求失败');
+        if (!p.willRetry) this.lastError = message;
+        s.emit('notice', { level: p.willRetry ? 'warn' : 'error', text: message + (p.willRetry ? '（正在重试）' : '') });
+        break;
+      }
       case 'warning': s.emit('notice', { level: 'warn', text: p.message || '' }); break;
       case 'turn/completed': {
         const t = p.turn || {};
-        if (this.turnDone && (!this.turnId || t.id === this.turnId)) this.turnDone({ status: t.status || 'completed', error: (t.error || {}).message || '' });
+        if (this.turnDone && (!this.turnId || t.id === this.turnId)) {
+          // Some app-server versions only supply the final message on the turn,
+          // or finish after streaming without an item/completed notification.
+          if (Array.isArray(t.items)) for (const it of t.items)
+            if (it?.type === 'agentMessage') this.settleAnswer(it.id,it.text);
+          for (const id of this.partial.keys()) this.settleAnswer(id);
+          const failure = t.error?.message || (typeof t.error === 'string' ? t.error : '') ||
+            (t.status === 'failed' || !s.turnText.length ? this.lastError : '');
+          this.turnDone({status:t.status || (failure ? 'failed' : 'completed'),error:redact(failure)});
+        }
         break;
       }
       case 'thread/name/updated': if (p.name) s.setMeta({ title: p.name }); break;
@@ -2325,7 +2364,7 @@ class CodexAdapter {
     if (!it) return;
     switch (it.type) {
       case 'agentMessage':
-        if (completed) { s.settle(it.id, 'message', { text: it.text || '' }); if (it.text) s.turnText.push(it.text); }
+        if (completed) this.settleAnswer(it.id,it.text);
         break;
       case 'reasoning':
         if (completed) s.settle(it.id, 'reasoning_done', { text: [].concat(it.summary || []).join('\n') });

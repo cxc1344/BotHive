@@ -23,6 +23,7 @@ read.createInterface({input:process.stdin}).on('line',l=>{
  if(m==='initialize')return answer({});
  if(m==='model/list')return answer({data:[
   {id:'fixture-dialog',model:'wire-dialog',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'}]},
+  {id:'gpt-6-luna',model:'gpt-6-luna',displayName:'GPT-6-Luna',defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'}]},
   {id:'fixture-task',model:'wire-task',isDefault:false,defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]},
  ]});
  if(m==='thread/start'||m==='thread/resume')return answer({thread:{id:'native-thread-fixed'},model:'wire-dialog'});
@@ -34,6 +35,22 @@ read.createInterface({input:process.stdin}).on('line',l=>{
    answer({turn:{id}});
    setTimeout(()=>{
     const threadId='native-thread-fixed';
+    if(text.startsWith('reply-test-')){
+      const item={id:'part-'+id,type:'agentMessage',text:'回复'};
+      const end={id,status:'completed'};
+      if(text.endsWith('delta') || text.endsWith('empty')){
+        for(const delta of ['回','复']) say({method:'item/agentMessage/delta',params:{threadId,turnId:id,itemId:item.id,delta}});
+        if(text.endsWith('empty')) say({method:'item/completed',params:{threadId,item:{...item,text:''}}});
+      } else if(text.endsWith('error')){
+        say({method:'error',params:{threadId,error:{message:'fixture network failed'},willRetry:false}});
+        end.status='failed';
+      } else {
+        if(text.endsWith('both')) say({method:'item/completed',params:{threadId,item}});
+        end.items=[item];
+      }
+      say({method:'turn/completed',params:{threadId,turn:end}});
+      return;
+    }
     say({method:'item/completed',params:{threadId,item:{id:'answer-'+id,type:'agentMessage',text:'actual '+req.params.model+' '+req.params.effort}}});
     say({method:'turn/completed',params:{threadId,turn:{id,status:'completed'}}});
    },text.includes('slow')?430:12);
@@ -120,6 +137,35 @@ async function main(){
   assert.equal((await turn(parent.id,'pinned-bad')).status,'failed');
   assert.equal(read(codexHome,'codex-wire.jsonl').filter(x=>x.prompt).length,2);
   console.log('ok Codex uses original thread, real concrete wire ids and advertised default effort, queues immutably, no duplicate or fallback');
+  // Older Android builds sent a display-only default even when effort was unset.
+  for(const [lane,labelEffort] of [['task','medium'],['dialogue',''],['task','high']]){
+    const clientMsgId='luna-'+lane+'-'+(labelEffort||'default');
+    const res=await api('/v1/sessions/'+parent.id+'/send',{botId:owner,engine:'codex',clientMsgId,
+      text:lane==='task'?'帮我做一个网页':'你好',selection:{lane,model:'gpt-6-luna',effort:'',labelEffort}});
+    assert(res.accepted);
+    const done=await turn(parent.id,clientMsgId);
+    assert.equal(done.status,'completed');
+    assert.equal(done.selection.effort,'medium');
+    const wire=read(codexHome,'codex-wire.jsonl').filter(x=>x.prompt).at(-1).prompt;
+    assert.equal(wire.model,'gpt-6-luna');assert.equal(wire.effort,'medium');
+  }
+  for (const [effort,labelEffort] of [['medium','high'],['','invalid label']]) {
+    const invalid=await api('/v1/sessions/'+parent.id+'/send',{botId:owner,engine:'codex',clientMsgId:'invalid-'+randomUUID(),
+      text:'must stay local',selection:{lane:'task',model:'gpt-6-luna',effort,labelEffort}},400);
+    assert.match(invalid.error,/模型或思考强度无效/);
+  }
+  assert.equal(read(codexHome,'codex-wire.jsonl').filter(x=>x.prompt).length,5);
+  console.log('ok Luna dialogue and task defaults use live effort even with a stale UI label');
+  for(const kind of ['delta','empty','final','both','error']){
+    const cid='reply-test-'+kind;
+    await send('dialogue','gpt-6-luna','medium',cid,cid);
+    const result=await turn(parent.id,cid);
+    if(kind==='error')assert.equal(result.error,'fixture network failed');
+    else assert.equal(result.text,'回复',kind);
+  }
+  const replay=await api('/v1/sessions/'+parent.id+'/events?after=0&wait=0');
+  assert.equal(replay.events.filter(e=>e.type==='message' && e.text==='回复').length,4);
+  console.log('ok streamed-only, empty final, final-only, duplicate final, terminal failure and replay');
   const worker=await api('/v1/bix/task',workerBody);
   assert.notEqual(worker.sessionId,parent.id);
   assert.equal((await turn(worker.sessionId,worker.clientMsgId)).status,'completed');

@@ -65,9 +65,10 @@ internal object BixCatalogChoice {
 
     fun pin(row: CliModel, setting: String): BixPinnedTask? {
         if (setting.isNotBlank() && setting !in row.efforts) return null
-        val level = setting.ifBlank { row.defaultEffort.takeIf { it in row.efforts }.orEmpty() }
-        return BixPinnedTask(if (row.passModel) row.idFor(setting) else "",
-            setting.takeUnless { it in row.effortIds }.orEmpty(), level)
+        // The displayed default is only a preview. Resolve it from the live CLI at send time.
+        val level = setting.takeUnless { it.isBlank() }.orEmpty()
+        return BixPinnedTask(if (row.passModel) row.idFor(level) else "",
+            level.takeUnless { it in row.effortIds }.orEmpty(), level)
     }
 }
 internal data class BixPinnedTask(val model: String, val effort: String = "", val labelEffort: String = "")
