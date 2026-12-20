@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.16';
+const BRIDGE_VERSION = '0.9.2-hotfix.17';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -93,6 +93,14 @@ function engineHome(engine) {
   const h = path.join(HOME, '.bothive', 'engines', safe);
   try { fs.mkdirSync(h, { recursive: true, mode: 0o700 }); } catch (_) {}
   return h;
+}
+/** SQLite is isolated per durable bridge session; CODEX_HOME/auth and rollout files stay shared. */
+function codexSqliteHome(s) {
+  const id = String(s?.meta?.id || '');
+  if (!SESSION_ID.test(id)) throw new Error('Codex 会话 id 无效，无法准备独立 SQLite 状态目录');
+  const dir = path.join(engineHome('codex'), 'sqlite', id);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
 }
 /**
  * Network settings arrive over authenticated loopback after the app confirms the process.
@@ -1521,6 +1529,8 @@ class Session {
     this.turnText = [];
     this.turnFiles = null;
     this.turnWaiters = [];
+    this.turnResults = [];
+    this.activeItem = null;
     this.metaVersion = 0;
   }
   get live() { return !!(this.adapter && this.adapter.alive); }
@@ -1546,7 +1556,7 @@ class Session {
   persist(required = false) {
     if (this.meta.ephemeral && this.meta.state === 'closed') return;
     const keep = this.log.filter((e) => !e.transient).slice(-DISK_KEEP);
-    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}) }); }
+    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, turnResults: (this.turnResults || []).slice(-200), activeItem: this.activeItem || null, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}) }); }
     catch (e) { log('persist', String(e)); if (required) throw new Error('无法保存会话，请检查设备存储'); }
   }
   publicMeta() {
@@ -1555,6 +1565,12 @@ class Session {
     m.lastSeq = this.seq;
     return m;
   }
+}
+
+function rememberTurn(s, turn) {
+  if (!turn || !turn.clientMsgId) return;
+  s.lastTurn = turn;
+  s.turnResults = (s.turnResults || []).filter(t => t.clientMsgId !== turn.clientMsgId).concat(turn).slice(-200);
 }
 
 function loadSessions() {
@@ -1571,21 +1587,50 @@ function loadSessions() {
     s.seq = d.seq || 0;
     s.log = Array.isArray(d.log) ? d.log : [];
     s.seenClientIds = Array.isArray(d.seen) ? d.seen : [];
+    s.turnResults = Array.isArray(d.turnResults) ? d.turnResults.filter(t => t && typeof t.clientMsgId === 'string').slice(-200) : [];
+    s.activeItem = d.activeItem && typeof d.activeItem.clientMsgId === 'string' ? d.activeItem : null;
     s.relayReceipts = Array.isArray(d.relays) ? d.relays.map(loadRelayReceipt).filter(Boolean).slice(-RELAY_RECEIPTS) : [];
     const interrupted = s.relayReceipts.some(r => HANDOFF_MSG_ID.test(r.id) && !r.result);
     if (interrupted) s.relayReceipts = s.relayReceipts.map(r => HANDOFF_MSG_ID.test(r.id) && !r.result
       ? { ...r, result: handoffTerminal(s, r.id, { status: 'interrupted', error: 'CLI 桥重启，无法核实子 Bot 是否完成；没有自动重发。' }) } : r);
+    const wasRunning = ['running', 'starting'].includes(s.meta.state);
     if (s.meta.state !== 'closed') s.meta.state = 'asleep';
     s.profileDraft = loadProfileDraft(s, d.profileDraft);
     s.handoffDraft = loadHandoffDraft(s, d.handoffDraft);
-    const abandoned = Array.isArray(s.meta.queue) ? s.meta.queue.filter(q => q && (q.selection || q.profileIntent || q.handoffIntent || q.relayReceipt)) : [];
-    s.meta.queue = [];
+    const savedQueue = Array.isArray(s.meta.queue) ? s.meta.queue.filter(q => q && typeof q.clientMsgId === 'string' && typeof q.text === 'string') : [];
+    const abandoned = savedQueue.filter(q => q.selection || q.profileIntent || q.handoffIntent || q.relayReceipt);
+    s.meta.queue = savedQueue.filter(q => !abandoned.includes(q));
+    for (const q of savedQueue) if (!s.seenClientIds.includes(q.clientMsgId)) s.seenClientIds.push(q.clientMsgId);
+    let recovered = false;
     for (const q of abandoned) {
-      // Keep the acknowledged message, but never rerun a turn automatically after a crash.
-      s.emit('user', { clientMsgId: q.clientMsgId, text: q.text, from: q.from || '', ...(q.selection ? { selection: q.selection } : {}) });
-      s.emit('turn_end', { status: 'interrupted', error: 'CLI 桥重启前尚未执行，没有自动重发。', usage: null });
+      if (!s.log.some(e => e.type === 'user' && e.clientMsgId === q.clientMsgId))
+        s.emit('user', { clientMsgId: q.clientMsgId, text: q.text, from: q.from || '', ...(q.selection ? { selection: q.selection } : {}) });
+      if (!(s.turnResults || []).some(t => t.clientMsgId === q.clientMsgId)) {
+        const turn = { clientMsgId: q.clientMsgId, status: 'interrupted', error: '需要重新确认的排队消息在 CLI 桥重启后已中断，没有自动重放。', text: '', files: [], at: now() };
+        rememberTurn(s, turn);
+        s.emit('turn_end', { clientMsgId: q.clientMsgId, status: turn.status, error: turn.error, usage: null });
+      }
+      recovered = true;
     }
-    if (abandoned.length || staleHive || interrupted || d.profileDraft && !s.profileDraft || d.handoffDraft && !s.handoffDraft) s.persist();
+    let active = s.activeItem;
+    if (!active && wasRunning) {
+      const latestUser = [...s.log].reverse().find(e => e.type === 'user' && e.clientMsgId &&
+        !(s.turnResults || []).some(t => t.clientMsgId === e.clientMsgId));
+      if (latestUser) active = { clientMsgId: latestUser.clientMsgId, text: latestUser.text || '', from: latestUser.from || '', at: latestUser.t || now() };
+    }
+    if (active) {
+      if (!s.log.some(e => e.type === 'user' && e.clientMsgId === active.clientMsgId))
+        s.emit('user', { clientMsgId: active.clientMsgId, text: active.text || '', from: active.from || '' });
+      if (!(s.turnResults || []).some(t => t.clientMsgId === active.clientMsgId)) {
+        const turn = { clientMsgId: active.clientMsgId, status: 'interrupted', error: 'CLI 桥重启时这条消息正在执行，结果无法确认；没有自动重放。', text: '', files: [], at: now() };
+        rememberTurn(s, turn);
+        s.emit('turn_end', { clientMsgId: active.clientMsgId, status: turn.status, error: turn.error, usage: null });
+      }
+      s.activeItem = null;
+      recovered = true;
+    }
+    if (s.meta.queue.length) s.emit('queue', { items: s.meta.queue.map(q => ({ clientMsgId: q.clientMsgId, text: q.text, from: q.from || '' })) });
+    if (recovered || savedQueue.length || staleHive || interrupted || wasRunning || d.profileDraft && !s.profileDraft || d.handoffDraft && !s.handoffDraft) s.persist();
     sessions.set(s.meta.id, s);
   }
 }
@@ -1943,7 +1988,8 @@ async function sendMessage(s, clientMsgId, text, from, selection = null, profile
   if ((selection || profileIntent || relayReceipt || handoffIntent) && s.meta.queue.length >= 8) throw new Error('这个 Bot 的待处理消息已满');
   parseProxy(effectiveRoute(s.meta.engine, s.meta.botId).url);
   const queued = !!workingTurn(s);
-  const oldSeen = relayReceipt ? s.seenClientIds.slice() : null;
+  const oldSeen = s.seenClientIds.slice();
+  const oldQueue = s.meta.queue.slice();
   const oldReceipts = s.relayReceipts;
   const oldLastActive = s.meta.lastActive;
   s.seenClientIds.push(cid);
@@ -1955,23 +2001,20 @@ async function sendMessage(s, clientMsgId, text, from, selection = null, profile
     ...(handoffIntent ? { handoffIntent } : {}),
     ...(relayReceipt?.targetProfile ? { handoffTargetProfile: relayReceipt.targetProfile } : {}) };
   s.meta.queue.push(item);
-  if (relayReceipt) {
-    // Queue + fingerprint + receipt are a single atomic session snapshot, before any child turn.
-    // A failed disk write gives a trustworthy not-sent response, and cannot leave a ghost turn.
-    s.relayReceipts = oldReceipts.concat({ ...relayReceipt, queued }).slice(-RELAY_RECEIPTS);
-    try { s.persist(true); }
-    catch (_) {
-      s.relayReceipts = oldReceipts;
-      s.meta.queue.pop();
-      s.seenClientIds = oldSeen;
-      s.meta.lastActive = oldLastActive;
-      throw Object.assign(new Error('无法保存转发凭据，未转发'), { status: 507 });
-    }
+  if (relayReceipt) s.relayReceipts = oldReceipts.concat({ ...relayReceipt, queued }).slice(-RELAY_RECEIPTS);
+  // Receipt, idempotency key and queue entry are durable before the caller is told this was accepted.
+  try { s.persist(true); }
+  catch (_) {
+    s.relayReceipts = oldReceipts;
+    s.meta.queue = oldQueue;
+    s.seenClientIds = oldSeen;
+    s.meta.lastActive = oldLastActive;
+    throw Object.assign(new Error('无法保存消息，未发送'), { status: 507 });
   }
   if (queued) {
     s.setMeta({ queue: s.meta.queue });
     s.emit('queue', { items: s.meta.queue.map((q) => ({ clientMsgId: q.clientMsgId, text: q.text, from: q.from || '' })) });
-    if (!relayReceipt && (selection || profileIntent || handoffIntent)) s.persist(); // A visible queued receipt has a recoverable record, not an implicit replay.
+    s.persist();
     return { queued: true, seq: s.seq };
   }
   const seq = s.seq;
@@ -1985,9 +2028,18 @@ async function pump(s) {
   try {
     while (!bridgeStopping && s.meta.queue.length && s.meta.state !== 'closed') {
       const item = s.meta.queue.shift();
+      s.activeItem = item;
+      try { s.persist(true); }
+      catch (e) {
+        s.activeItem = null;
+        s.meta.queue.unshift(item);
+        s.emit('notice', { level: 'error', text: '消息已保存但暂时无法启动：会话状态写入失败，请检查设备存储后重试。' });
+        s.persist();
+        log('pump persist', String(e));
+        break;
+      }
       s.setMeta({ queue: s.meta.queue });
       s.emit('queue', { items: s.meta.queue.map((q) => ({ clientMsgId: q.clientMsgId, text: q.text })) });
-      s.activeItem = item;
       s.profileTurnInterrupted = false;
       s.emit('user', { clientMsgId: item.clientMsgId, text: item.text, from: item.from || '',
         ...(item.selection ? { selection: item.selection } : {}),
@@ -2020,17 +2072,21 @@ async function pump(s) {
           codexControl.close('请重新检查工作区');
         }
         const err = routeError ? WORKSPACE_HINT : redact(String(e.message || e));
-        s.emit('turn_end', { status: 'failed', error: err, usage: null });
-        s.emit('status', { state: s.meta.state });
         s.lastTurn = { clientMsgId: item.clientMsgId, status: 'failed', error: err, text: '', files: [], at: now() };
-        s.turnResults = (s.turnResults || []).concat([s.lastTurn]).slice(-20);
+        rememberTurn(s, s.lastTurn);
+        s.activeItem = null;
+        s.emit('turn_end', { clientMsgId: item.clientMsgId, status: 'failed', error: err, usage: null });
+        s.emit('status', { state: s.meta.state });
         saveHandoffTerminal(s, item.clientMsgId, s.lastTurn);
         finishTurnWaiters(s, s.lastTurn);
         s.persist();
         continue;
       }
       if (bridgeStopping) {
-        s.emit('turn_end', { status: 'interrupted', error: 'CLI 桥正在停止，没有执行此消息。', usage: null });
+        const turn = { clientMsgId: item.clientMsgId, status: 'interrupted', error: 'CLI 桥正在停止，没有执行此消息。', text: '', files: [], at: now() };
+        rememberTurn(s, turn);
+        s.activeItem = null;
+        s.emit('turn_end', { clientMsgId: item.clientMsgId, status: turn.status, error: turn.error, usage: null });
         s.persist();
         break;
       }
@@ -2076,13 +2132,14 @@ async function pump(s) {
       }
       const changed = diffTrees(before, snapshotTree(s.meta.cwd));
       if (changed.length) s.emit('files', { changed });
-      s.emit('turn_end', { status: result.status || 'completed', error: result.error || '', usage: result.usage || null });
+      s.emit('turn_end', { clientMsgId: item.clientMsgId, status: result.status || 'completed', error: result.error || '', usage: result.usage || null });
       s.meta.lastActive = now();
       if (s.meta.state !== 'closed') s.setMeta({ state: s.live ? 'idle' : 'asleep' });
       s.emit('status', { state: s.meta.state });
       s.lastTurn = { clientMsgId: item.clientMsgId, status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed, at: now(),
         ...(item.selection && effective ? { selection: { lane: item.selection.lane, model: effective.model, effort: effective.effort, labelEffort: effective.labelEffort } } : {}) };
-      s.turnResults = (s.turnResults || []).concat([s.lastTurn]).slice(-20);
+      rememberTurn(s, s.lastTurn);
+      s.activeItem = null;
       saveHandoffTerminal(s, item.clientMsgId, s.lastTurn);
       finishTurnWaiters(s, { status: result.status || 'completed', error: result.error || '', text: s.turnText.join('\n\n').trim(), files: changed });
       s.persist();
@@ -2099,10 +2156,12 @@ async function interruptSession(s, dropQueue) {
   if (s.pumping && s.activeItem?.clientMsgId === s.handoffDraft?.humanId) invalidateHandoffDraft(s);
   if (dropQueue) {
     const cancelled = s.meta.queue.filter(i => !HANDOFF_MSG_ID.test(i.clientMsgId));
-    if (cancelled.length) {
-      s.turnResults = (s.turnResults || []).concat(cancelled.map(i => ({
-        clientMsgId: i.clientMsgId, status: 'interrupted', error: '排队已取消', files: [], text: '', at: now()
-      }))).slice(-200);
+    for (const item of cancelled) {
+      const turn = { clientMsgId: item.clientMsgId, status: 'interrupted', error: '排队已取消', files: [], text: '', at: now() };
+      rememberTurn(s, turn);
+      if (!s.log.some(e => e.type === 'user' && e.clientMsgId === item.clientMsgId))
+        s.emit('user', { clientMsgId: item.clientMsgId, text: item.text, from: item.from || '' });
+      s.emit('turn_end', { clientMsgId: item.clientMsgId, status: turn.status, error: turn.error, usage: null });
     }
     const authored = s.meta.queue.filter(i => HANDOFF_MSG_ID.test(i.clientMsgId));
     for (const item of authored) saveHandoffTerminal(s, item.clientMsgId, { status: 'interrupted', error: '用户取消了队列中的委派。' });
@@ -2246,6 +2305,12 @@ function claudeTurnChoice(catalog, requested) {
     throw new Error('Claude 当前模型没有公布所选思考强度，未发送');
   return { model, effort, labelEffort: effort };
 }
+function explainCodexStreamError(message) {
+  const text = String(message || 'Codex 请求失败');
+  return /reconnecting\.{0,3}\s*waiting for network/i.test(text)
+    ? text + '（Codex 正在重试响应流；这条提示本身不能区分网络问题与本地状态/存储 I/O）'
+    : text;
+}
 async function retireBeforeRestart(wait, label) {
   let timeout;
   try { await Promise.race([wait, new Promise((_, reject) => {
@@ -2265,25 +2330,51 @@ class CodexAdapter {
       args.push('-c', `mcp_servers.${mcp.name}.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.${mcp.name}.args=${JSON.stringify(mcp.args)}`);
       if (mcp.toolTimeoutSec) args.push('-c', `mcp_servers.${mcp.name}.tool_timeout_sec=${mcp.toolTimeoutSec}`);
     }
-    const env = agentEnv('codex',null,s.meta.botId);
     this.record = await accessRecord();
-    configureProvider(this.record,args,env);
-    const rpc = new JsonRpcProc('codex', this.def.bin(), args, { env, cwd: s.meta.cwd, jsonrpcTag: false });
-    this.rpc = rpc;
-    rpc.onNotify = (m, p) => this.onNotify(m, p);
-    rpc.onRequest = (m, p) => this.onRequest(m, p);
-    rpc.onExit = (code) => {
-      if (this.turnDone) this.turnDone({ status: 'failed', error: 'Codex 进程退出 ' + code + rpc.tail() });
-      cancelApprovals(s);
+    const sqliteHome = codexSqliteHome(s);
+    const launch = async (isolated) => {
+      const launchArgs = args.slice();
+      const env = agentEnv('codex',null,s.meta.botId);
+      if (isolated) {
+        // The config override wins over a user config.toml sqlite_home, while CODEX_SQLITE_HOME
+        // keeps the process contract explicit. Auth, logs and sessions/rollout remain in CODEX_HOME.
+        env.CODEX_SQLITE_HOME = sqliteHome;
+        launchArgs.push('-c', `sqlite_home=${JSON.stringify(sqliteHome)}`);
+      }
+      configureProvider(this.record,launchArgs,env);
+      const rpc = new JsonRpcProc('codex', this.def.bin(), launchArgs, { env, cwd: s.meta.cwd, jsonrpcTag: false });
+      this.rpc = rpc;
+      rpc.onNotify = (m, p) => this.onNotify(m, p);
+      rpc.onRequest = (m, p) => this.onRequest(m, p);
+      rpc.onExit = (code) => {
+        if (this.turnDone) this.turnDone({ status: 'failed', error: 'Codex 进程退出 ' + code + rpc.tail() });
+        cancelApprovals(s);
+      };
+      await rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000);
+      rpc.notify('initialized', {});
+      await attachPi(this.record,rpc);
+      if (this.record?.method === 'pi') await verifyPiWorkspace(this.record,rpc);
+      return rpc;
     };
-    await rpc.request('initialize', { clientInfo: { name: 'bothive', title: 'BotHive', version: BRIDGE_VERSION }, capabilities: { experimentalApi: true } }, 30000);
-    rpc.notify('initialized', {});
-    await attachPi(this.record,rpc);
-    if (this.record?.method === 'pi') await verifyPiWorkspace(this.record,rpc);
+    let rpc = await launch(true);
     const pol = this.policy();
     let r;
     if (s.meta.resumeId) {
-      r = await rpc.request('thread/resume', { threadId: s.meta.resumeId, excludeTurns: true }, 60000);
+      try {
+        r = await rpc.request('thread/resume', { threadId: s.meta.resumeId, excludeTurns: true }, 60000);
+      } catch (isolatedError) {
+        log('Codex isolated thread resume failed; retrying the existing shared SQLite home', redact(isolatedError.message || isolatedError));
+        const exited = rpc.alive ? new Promise(resolve => rpc.proc.once('close', resolve)) : Promise.resolve();
+        rpc.kill();
+        await retireBeforeRestart(exited, 'Codex app-server');
+        rpc = await launch(false);
+        try {
+          r = await rpc.request('thread/resume', { threadId: s.meta.resumeId, excludeTurns: true }, 60000);
+          s.emit('notice', { level: 'warn', text: '旧 Codex 对话已从原共享状态目录恢复；此会话暂未切换到隔离 SQLite。' });
+        } catch (sharedError) {
+          throw new Error('旧 Codex 对话无法恢复：隔离状态与原共享状态均失败。' + redact(sharedError.message || sharedError));
+        }
+      }
     } else {
       r = await rpc.request('thread/start', { cwd: s.meta.cwd, approvalPolicy: pol.approvalPolicy, sandbox: pol.sandbox, serviceName: 'bothive', ...(s.meta.model ? { model: s.meta.model } : {}) }, 60000);
     }
@@ -2395,8 +2486,9 @@ class CodexAdapter {
       case 'thread/tokenUsage/updated': s.setMeta({ context: contextFromCodex(p.tokenUsage) || s.meta.context, usage: p.tokenUsage || null }); break;
       case 'error': {
         const message = redact(p.error?.message || 'Codex 请求失败');
-        if (!p.willRetry) this.lastError = message;
-        s.emit('notice', { level: p.willRetry ? 'warn' : 'error', text: message + (p.willRetry ? '（正在重试）' : '') });
+        const explained = explainCodexStreamError(message);
+        if (!p.willRetry) this.lastError = explained;
+        s.emit('notice', { level: p.willRetry ? 'warn' : 'error', text: explained + (p.willRetry ? '（正在重试）' : '') });
         break;
       }
       case 'warning': s.emit('notice', { level: 'warn', text: p.message || '' }); break;
@@ -3797,6 +3889,7 @@ route('POST', '/v1/net', async (_q, b) => {
   }
   if (oldCodex !== routeKey('codex')) codexControl.close('Codex 网络设置已变更，请重新发起登录');
   statusCache.clear();
+  if (netReady) for (const s of sessions.values()) if (s.meta.queue.length && s.meta.state !== 'closed') void pump(s);
   return { ok: true };
 });
 // ---- bothive-hive channel (see hiveMcp) ----

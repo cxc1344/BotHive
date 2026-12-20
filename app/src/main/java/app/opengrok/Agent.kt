@@ -1031,11 +1031,17 @@ object Agent {
             "ticket_create" -> {
                 val title = a.optString("title").trim()
                 val goal = a.optString("goal").trim()
-                if (goal.isBlank()) "请提供工单 goal。"
-                else {
-                    val owner = a.optString("owner_bot_id").trim().ifBlank { bot.id }
+                val owner = a.optString("owner_bot_id").trim().ifBlank { bot.id }
+                val ownerIssue = withContext(Dispatchers.Main) {
+                    SuperAgent.ticketOwnerIssue(bot.id, owner, store.anyBot(owner), owner in store.changingBots)
+                }
+                when {
+                    goal.isBlank() -> "请提供工单 goal。"
+                    ownerIssue != null -> ownerIssue
+                    else -> {
                     val t = SuperAgent.createTicket(title.ifBlank { goal.take(24) }, goal, owner, source = "router", sourceKey = a.optString("source_key"))
                     "已创建持久化工单 ${t.id}（「${t.title}」，责任 Worker：$owner）。"
+                    }
                 }
             }
             "ticket_update" -> {
@@ -1044,9 +1050,16 @@ object Agent {
                     runCatching { TicketStatus.valueOf(it) }.getOrNull()
                 }
                 val cp = a.optString("checkpoint").trim()
-                val updated = SuperAgent.updateTicket(tid, status = st, checkpoint = cp)
-                if (updated == null) "未找到工单 $tid。"
-                else "工单 ${updated.id} 已更新（状态：${updated.status.label}，检查点数：${updated.checkpoints.size}）。"
+                val current = SuperAgent.tickets.firstOrNull { it.id == tid }
+                when {
+                    current == null -> "未找到工单 $tid。"
+                    current.ownerBotId != bot.id -> "拒绝更新：工单 $tid 分配给其他 Worker。"
+                    else -> {
+                        val updated = SuperAgent.updateTicketAsOwner(tid, bot.id, status = st, checkpoint = cp)
+                        if (updated == null) "工单 $tid 已变化，未更新；请重新读取工单。"
+                        else "工单 ${updated.id} 已更新（状态：${updated.status.label}，检查点数：${updated.checkpoints.size}）。"
+                    }
+                }
             }
             "ticket_list" -> {
                 val list = SuperAgent.tickets.take(20)
@@ -1637,4 +1650,3 @@ internal fun buildSkillSuffix(skills: List<Skill>, attachedIds: List<String>): S
     }
     return sb.toString()
 }
-

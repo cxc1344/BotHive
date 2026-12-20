@@ -258,6 +258,31 @@ class BixRuntimeTest {
         again.scope.cancel()
     }
 
+    @Test fun persistentAgentConversationAndSessionSurviveColdStoreReopen() {
+        val id = "persistent-agent"
+        val sessionId = "s_012345abcdef"
+        val created = PersistentAgentFactory.create(id, "项目助手", "长期目标：维护项目", "codex", "local", "")
+            .copy(cliSessionId = sessionId)
+        assertTrue(store.saveBot(created))
+        store.chat("bot:$id").add(Msg(role = "user", text = "检查本机环境"))
+        store.chat("bot:$id").add(Msg(role = "assistant", text = "Node 24.24.0，npm 11.6.0。", from = id))
+        assertTrue(store.save())
+        written(store)
+
+        store.scope.cancel()
+        val reopened = Store(app)
+        try {
+            val restored = requireNotNull(reopened.bot(id))
+            assertEquals(sessionId, restored.cliSessionId)
+            assertEquals(created.prompt, restored.prompt)
+            assertEquals(listOf("检查本机环境", "Node 24.24.0，npm 11.6.0。"),
+                reopened.chat("bot:$id").map { it.text })
+            assertTrue("Agent thread remains available after a cold Store reopen", "bot:$id" in reopened.chatList())
+        } finally {
+            reopened.scope.cancel()
+        }
+    }
+
     @Test fun cancelDuringSwitchDoesNotMistakeAnOldAccountForNewCredentials() {
         val api = Session().apply { account = "claude"; url = "https://claude.ai/test" }
         val setup = open(api, "claude", "claudeai")

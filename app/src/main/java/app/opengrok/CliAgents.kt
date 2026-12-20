@@ -212,6 +212,18 @@ object CliAgents {
     }
 }
 
+/** The Drawer creates a real durable Bot record; its one CLI session is bound lazily on first chat. */
+internal object PersistentAgentFactory {
+    fun create(id: String, name: String, instructions: String, engine: String,
+        computer: String, machineId: String): Bot = Bot(
+        id = id, name = name.trim(), prompt = instructions.trim(),
+        baseUrl = "", apiKey = "", model = "", engine = engine,
+        cliMode = "default", computer = computer,
+        cloudMachineId = if (computer == "cloud") machineId.trim() else "",
+        allowDispatch = true
+    )
+}
+
 data class BotSendResult(
     val sessionId: String, val clientMsgId: String, val status: String,
     val text: String, val files: List<String>, val error: String = ""

@@ -15,7 +15,7 @@ const install=(name,script)=>fs.writeFileSync(path.join(bin,name),'#!'+process.e
 install('codex',String.raw`const fs=require('node:fs'),read=require('node:readline');
 const line=(entry)=>fs.appendFileSync(require('node:path').join(process.env.HOME,'codex-wire.jsonl'),JSON.stringify(entry)+'\n');
 const say=o=>process.stdout.write(JSON.stringify(o)+'\n');
-line({spawn:process.argv.slice(2)});
+line({spawn:process.argv.slice(2),sqliteHome:process.env.CODEX_SQLITE_HOME||''});
 let turn=0;
 read.createInterface({input:process.stdin}).on('line',l=>{
  const req=JSON.parse(l), answer=result=>say({id:req.id,result});if(!req.id)return;
@@ -127,7 +127,9 @@ async function main(){
   assert.equal((await turn(parent.id,'pinned-b')).selection.effort,'medium');
   const events=read(codexHome,'codex-wire.jsonl');
   assert.equal(events.filter(x=>x.spawn).length,1);
-  assert.deepEqual(events[0].spawn,['app-server']);
+  assert.equal(events[0].spawn[0],'app-server');
+  assert.equal(events[0].sqliteHome,path.join(codexHome,'sqlite',parent.id));
+  assert(events[0].spawn.includes('sqlite_home='+JSON.stringify(events[0].sqliteHome)));
   const p=events.filter(x=>x.prompt).map(x=>[x.prompt.threadId,x.prompt.model,x.prompt.effort]);
   assert.deepEqual(p,[['native-thread-fixed','wire-task','high'],['native-thread-fixed','wire-dialog','medium']]);
   const act=(await api('/v1/bix/activity',{bots:[owner]})).sessions[0].items;

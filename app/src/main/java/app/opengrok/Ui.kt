@@ -1417,8 +1417,8 @@ private fun ToolActionRow(t: ToolCall, a: ToolActions) {
 }
 
 @Composable
-fun SmallChip(text: String, onClick: () -> Unit) {
-    HiveChipPill(text, selected = false, onClick = onClick)
+fun SmallChip(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    HiveChipPill(text, selected = false, enabled = enabled, onClick = onClick)
 }
 
 /** Three-dot loading indicator shown while a Bot is preparing its reply — coral, sequentially lit. */

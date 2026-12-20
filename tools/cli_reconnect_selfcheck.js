@@ -15,6 +15,7 @@ const TOKEN = 'fixture-local-bridge-token-only';
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-reconnect-'));
 const SID = 's_012345abcdef';
 const SIBLING = 's_abcdef012345';
+const RECOVERY = 's_303030303030';
 
 async function start() {
   const proc = spawn(process.execPath, [BRIDGE], {
@@ -61,8 +62,10 @@ function installFixture() {
     '  if(m.method==="initialize") answer({protocolVersion:1,agentCapabilities:{loadSession:false}});',
     '  else if(m.method==="session/new") answer({sessionId:"fixture"});',
     '  else if(m.method==="session/prompt") {',
-    '    fs.appendFileSync("handled.txt", m.params.prompt[0].text+"\\n");',
-    '    setTimeout(()=>{ emit({jsonrpc:"2.0",method:"session/update",params:{sessionId:"fixture",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"fixture done"}}}});answer({stopReason:"end_turn"});},200);',
+    '    const text=m.params.prompt[0].text;fs.appendFileSync("handled.txt",text+"\\n");',
+    '    if(text.includes("hold-active"))fs.writeFileSync("agent.pid",String(process.pid));',
+    '    const delayMs=text.includes("hold-active")?15000:200;',
+    '    setTimeout(()=>{ emit({jsonrpc:"2.0",method:"session/update",params:{sessionId:"fixture",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"fixture done"}}}});answer({stopReason:"end_turn"});},delayMs);',
     '  } else answer({});',
     '});',
   ].join('\n');
@@ -137,6 +140,56 @@ async function main() {
     assert.equal(after.events.some(e => e.type === 'message' && e.text === 'fixture done'), true);
     assert.equal(fs.readFileSync(account, 'utf8'), '{"fixture":"leave untouched"}');
     console.log('ok bridge replacement replays owned history, rejects stale epoch sends, preserves login storage');
+
+    const recoveryWork = path.join(HOME, 'recovery-work');
+    await bridge.api('/v1/sessions', { engine: 'acp:local', cwd: recoveryWork, botId: 'recovery', sessionId: RECOVERY });
+    await bridge.api('/v1/sessions/' + RECOVERY + '/send', { clientMsgId: 'crash-active', text: 'hold-active before restart' });
+    const queued = await bridge.api('/v1/sessions/' + RECOVERY + '/send', { clientMsgId: 'crash-queued', text: 'queued survives restart' });
+    assert.equal(queued.queued, true);
+    const snapshot = path.join(HOME, '.bothive-cli', 'sessions', RECOVERY + '.json');
+    let durable = null;
+    for (let i = 0; i < 100; i++) {
+      durable = JSON.parse(fs.readFileSync(snapshot, 'utf8'));
+      if (durable.activeItem?.clientMsgId === 'crash-active' && durable.meta.queue.some(x => x.clientMsgId === 'crash-queued')) break;
+      await delay(25);
+    }
+    assert.equal(durable.activeItem?.clientMsgId, 'crash-active', 'active item is durable before execution');
+    assert.deepEqual(durable.meta.queue.map(x => x.clientMsgId), ['crash-queued'], 'accepted queued item is durable');
+    const pidFile = path.join(recoveryWork, 'agent.pid');
+    for (let i = 0; i < 200 && !fs.existsSync(pidFile); i++) await delay(25);
+    assert.ok(fs.existsSync(pidFile), 'fake ACP received the active prompt before the crash');
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    await new Promise(resolve => { const done = once(bridge.proc, 'exit'); bridge.proc.kill('SIGKILL'); done.then(resolve); });
+    try { process.kill(pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+
+    bridge = await start();
+    const activeReceipt = await bridge.api('/v1/sessions/' + RECOVERY + '/turn?clientMsgId=crash-active');
+    assert.equal(activeReceipt.received, true);
+    assert.equal(activeReceipt.done, true);
+    assert.equal(activeReceipt.turn.status, 'interrupted');
+    assert.match(activeReceipt.turn.error, /没有自动重放/);
+    let queuedReceipt;
+    for (let i = 0; i < 100; i++) {
+      queuedReceipt = await bridge.api('/v1/sessions/' + RECOVERY + '/turn?clientMsgId=crash-queued');
+      if (queuedReceipt.done) break;
+      await delay(50);
+    }
+    assert.equal(queuedReceipt.received, true);
+    assert.equal(queuedReceipt.done, true);
+    assert.equal(queuedReceipt.turn.status, 'completed');
+    const handled = fs.readFileSync(path.join(recoveryWork, 'handled.txt'), 'utf8').trim().split('\n');
+    assert.equal(handled.filter(x => x === 'hold-active before restart').length, 1, 'active work is not replayed');
+    assert.equal(handled.filter(x => x === 'queued survives restart').length, 1, 'queued work resumes exactly once');
+    console.log('ok crash recovery interrupts active work, resumes queued once, and returns /turn receipts');
+
+    await bridge.close();
+    bridge = await start();
+    const activeAgain = await bridge.api('/v1/sessions/' + RECOVERY + '/turn?clientMsgId=crash-active');
+    const queuedAgain = await bridge.api('/v1/sessions/' + RECOVERY + '/turn?clientMsgId=crash-queued');
+    assert.equal(activeAgain.turn.status, 'interrupted');
+    assert.equal(queuedAgain.turn.status, 'completed');
+    assert.equal(fs.readFileSync(path.join(recoveryWork, 'handled.txt'), 'utf8').trim().split('\n').filter(x => x === 'queued survives restart').length, 1);
+    console.log('ok terminal /turn results survive another bridge restart without re-execution');
   } finally {
     await bridge.close();
     fs.rmSync(HOME, { recursive: true, force: true });

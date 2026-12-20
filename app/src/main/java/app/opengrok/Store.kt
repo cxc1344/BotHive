@@ -1411,10 +1411,13 @@ class Store(private val ctx: Context) {
 
     // ---- chatting ----
     /** Runs [b] in [chatId]: adds a live placeholder message (tool calls stream into it) and returns the reply. Call on Main. */
-    suspend fun runBotIn(chatId: String, b: Bot, depth: Int = 0): String {
+    suspend fun runBotIn(
+        chatId: String, b: Bot, depth: Int = 0,
+        onFailure: ((String) -> Unit)? = null, onCancelled: ((String) -> Unit)? = null
+    ): String {
         ensureChat(chatId)
         val list = chat(chatId)
-        if (b.isCli) return runCliIn(chatId, b)
+        if (b.isCli) return runCliIn(chatId, b, onFailure, onCancelled)
         val history = list.toList()
         list.add(Msg(role = "assistant", text = "", from = b.id))
         val idx = list.lastIndex
@@ -1427,6 +1430,7 @@ class Store(private val ctx: Context) {
             save()
             throw e
         }
+        if (reply.startsWith("出错:")) runCatching { onFailure?.invoke(reply.removePrefix("出错:")) }
         list[idx] = list[idx].copy(text = reply)
         save()
         // The floating virtual-screen preview must never outlive the task that opened it.
@@ -1439,7 +1443,10 @@ class Store(private val ctx: Context) {
      * v0.9.2: a CLI agent's turn in a BotHive chat. In a group it speaks only when it has something
      * (a [PASS] answer leaves no message); its working step shows in [CliAgents.working] meanwhile.
      */
-    private suspend fun runCliIn(chatId: String, b: Bot): String {
+    private suspend fun runCliIn(
+        chatId: String, b: Bot,
+        onFailure: ((String) -> Unit)? = null, onCancelled: ((String) -> Unit)? = null
+    ): String {
         val list = chat(chatId)
         val latest = list.lastOrNull { it.role == "user" || (it.from != null && it.from != b.id && it.text.isNotBlank()) }
         val fromName = latest?.from?.let { botName(it) } ?: "用户"
@@ -1450,11 +1457,17 @@ class Store(private val ctx: Context) {
                 CliAgents.groupTurn(this, g?.name ?: "群聊", b, text, fromName)
             } else {
                 val r = CliAgents.send(this, b.id, text, if (fromName == "用户") "" else fromName, wait = true)
+                if (r.status in setOf("failed", "interrupted")) {
+                    runCatching { onFailure?.invoke(r.error.ifBlank { "Agent 状态：${r.status}" }) }
+                } else if (r.status == "cancelled") {
+                    runCatching { onCancelled?.invoke(r.error.ifBlank { "任务已停止" }) }
+                }
                 r.text.ifBlank { if (r.error.isNotBlank()) "（出错：${r.error.take(200)}）" else "" }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            runCatching { onFailure?.invoke(e.message ?: e.javaClass.simpleName) }
             "（${b.name} 没能处理：${e.message?.take(200)}）"
         }
         if (reply.isNotBlank()) {
@@ -1586,11 +1599,12 @@ class Store(private val ctx: Context) {
 
     fun send(
         chatId: String, text: String, items: List<AttachItem> = emptyList(),
-        imageNames: List<String> = emptyList()
-    ) {
+        imageNames: List<String> = emptyList(), onFailure: ((String) -> Unit)? = null,
+        onCancelled: ((String) -> Unit)? = null
+    ): Boolean {
         if (chatId.startsWith("bot:")) {
             val id = chatId.removePrefix("bot:")
-            if (bot(id) == null || id in changingBots) return
+            if (bot(id) == null || id in changingBots) return false
             touchBot(id)
         }
         val job = scope.launch {
@@ -1609,25 +1623,54 @@ class Store(private val ctx: Context) {
                 val list = chat(chatId)
                 list.add(Msg(role = "user", text = text + suffix, images = imgs))
                 save()
+                if (chatId.startsWith("bot:") && targets.isEmpty() && onFailure != null) {
+                    throw IllegalStateException("责任 Worker 不存在或正在切换")
+                }
                 // v0.9.2: CLI agents in a group work in parallel (each in its own session); BotHive
                 // agents keep taking turns one after another as before.
                 val cli = targets.filter { it.isCli }
                 coroutineScope {
-                    val jobsCli = cli.map { b -> async { runCatching { runBotIn(chatId, b) } } }
-                    for (b in targets.filter { !it.isCli }) runBotIn(chatId, b)
-                    jobsCli.forEach { it.await() }
+                    val jobsCli = cli.map { b -> async {
+                        try {
+                            runBotIn(chatId, b, onFailure = onFailure, onCancelled = onCancelled)
+                            null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            e
+                        }
+                    } }
+                    for (b in targets.filter { !it.isCli }) runBotIn(chatId, b, onFailure = onFailure, onCancelled = onCancelled)
+                    jobsCli.forEach { result ->
+                        result.await()?.let { error ->
+                            if (onFailure == null) throw error
+                            runCatching { onFailure(error.message ?: error.javaClass.simpleName) }
+                        }
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (onFailure == null) throw e
+                runCatching { onFailure(e.message ?: e.javaClass.simpleName) }
             } finally {
                 busy.remove(chatId)
                 jobs.remove(chatId)
             }
         }
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) runCatching { onCancelled?.invoke(cause.message ?: "任务已停止") }
+        }
         jobs[chatId] = job
+        return true
     }
 
     /** Sends a user message to the on-device Agent (chat id "agent"). */
-    fun sendAgent(text: String, items: List<AttachItem> = emptyList(), imageNames: List<String> = emptyList()) {
-        val a = agent.value ?: return
+    fun sendAgent(
+        text: String, items: List<AttachItem> = emptyList(), imageNames: List<String> = emptyList(),
+        onFailure: ((String) -> Unit)? = null, onCancelled: ((String) -> Unit)? = null
+    ): Boolean {
+        val a = agent.value ?: return false
         val job = scope.launch {
             busy.add(AGENT_ID)
             try {
@@ -1636,13 +1679,22 @@ class Store(private val ctx: Context) {
                 val list = chat(AGENT_ID)
                 list.add(Msg(role = "user", text = text + suffix, images = imgs))
                 save()
-                runBotIn(AGENT_ID, a)
+                runBotIn(AGENT_ID, a, onFailure = onFailure, onCancelled = onCancelled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (onFailure == null) throw e
+                runCatching { onFailure(e.message ?: e.javaClass.simpleName) }
             } finally {
                 busy.remove(AGENT_ID)
                 jobs.remove(AGENT_ID)
             }
         }
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) runCatching { onCancelled?.invoke(cause.message ?: "任务已停止") }
+        }
         jobs[AGENT_ID] = job
+        return true
     }
 
     /** Re-send an earlier user message: drops it and everything after it, then sends it again. */

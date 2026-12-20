@@ -25,6 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.launch
 
 /** The real native chat composable and authenticated CliHub client, with only the CLI process replaced. */
 @RunWith(RobolectricTestRunner::class)
@@ -90,6 +91,65 @@ class CliChatNavigationTest {
             ui.onNodeWithText("青柠历史").assertDoesNotExist()
             ui.onNodeWithText("雪梨历史").assertDoesNotExist()
             assertEquals(1, fixture.created.get())
+        } finally {
+            ui.runOnUiThread { CliHub.stop() }
+            fixture.close()
+        }
+    }
+
+    @Test fun newlyCreatedPersistentAgentKeepsItsOwnSessionAndExecutionFeedbackAcrossReentry(): Unit = withBixFixtureKeyStore {
+        val store = (ui.activity.application as OgApp).store
+        val fixture = Fixture(withModels = true, withExecutionFeedback = true)
+        ui.runOnUiThread {
+            fixture.attach()
+            ui.activity.setContent {
+                var agentId by remember { mutableStateOf("") }
+                var showCreate by remember { mutableStateOf(false) }
+                var chat by remember { mutableStateOf(false) }
+                Column {
+                    if (agentId.isBlank()) {
+                        TextButton(onClick = { showCreate = true }) { Text("创建 Agent") }
+                    } else if (chat) {
+                        TextButton(onClick = { chat = false }) { Text("返回 Agent 列表") }
+                        AgentChatScreen(store, agentId, {})
+                    } else TextButton(onClick = { chat = true }) { Text("打开青柠 Agent") }
+                }
+                if (showCreate) CreateAgentDialog(store, onDismiss = { showCreate = false }) { id ->
+                    agentId = id
+                    showCreate = false
+                    chat = true
+                }
+            }
+        }
+        try {
+            ui.onNodeWithText("创建 Agent").performClick()
+            ui.onNode(hasSetTextAction(), useUnmergedTree = true).performTextInput("青柠")
+            ui.onNodeWithText("下一步").performClick()
+            ui.onNode(hasSetTextAction(), useUnmergedTree = true).performTextInput("负责检查本机环境并报告结果。")
+            ui.onNodeWithText("创建", useUnmergedTree = true).performClick()
+            awaitText("青柠历史")
+            val createdAgent = store.bots.single { it.name == "青柠" }
+            assertEquals("负责检查本机环境并报告结果。", createdAgent.prompt)
+            val createdSession = createdAgent.cliSessionId
+            assertTrue(createdSession.matches(Regex("s_[0-9a-f]{12}")))
+            assertEquals(1, fixture.created.get())
+
+            val prompt = "请检查 Node 环境"
+            ui.onNode(hasSetTextAction(), useUnmergedTree = true).performTextInput(prompt)
+            awaitSendEnabled()
+            ui.onNodeWithContentDescription("发送").performClick()
+            waitNative { fixture.posts.size == 1 }
+            assertEquals(createdAgent.id, fixture.posts.single().getString("botId"))
+            assertEquals(prompt, fixture.posts.single().getString("text"))
+            awaitText("执行回执：Node 正常。")
+
+            ui.onNodeWithText("返回 Agent 列表").performClick()
+            ui.onNodeWithText("打开青柠 Agent").performClick()
+            awaitText("执行回执：Node 正常。")
+            assertEquals(createdSession, store.bot(createdAgent.id)!!.cliSessionId)
+            assertEquals(1, fixture.created.get())
+            assertEquals(1, fixture.posts.size)
+            Unit
         } finally {
             ui.runOnUiThread { CliHub.stop() }
             fixture.close()
@@ -563,6 +623,43 @@ class CliChatNavigationTest {
         }
     }
 
+    @Test fun mainAgentDispatchesToPersistentAgentAndReceivesItsReplyAndFiles(): Unit = withBixFixtureKeyStore {
+        val store = (ui.activity.application as OgApp).store
+        val f = Fixture(withModels = true, withMainAgentDispatch = true)
+        val worker = PersistentAgentFactory.create("pear", "巡检蜂", "长期目标：核对环境", "codex", "local", "")
+            .copy(cliSessionId = other)
+        val main = Bot(AGENT_ID, "主智能体", "", "", "", "", engine = "codex", cliSessionId = first)
+        val result = AtomicReference<String?>()
+        val failure = AtomicReference<Throwable?>()
+        ui.runOnUiThread {
+            f.attach()
+            assertTrue(store.saveBot(worker))
+            store.scope.launch {
+                runCatching {
+                    Agent.runHiveTool(store, main, "bot_send", JSONObject()
+                        .put("bot", worker.id).put("message", "请检查 Node 版本").put("wait", true).toString(), AGENT_ID)
+                }.onSuccess { result.set(it) }.onFailure { failure.set(it) }
+            }
+        }
+        try {
+            waitNative { result.get() != null || failure.get() != null }
+            assertNull(failure.get())
+            val posted = f.posts.single()
+            assertEquals(worker.id, posted.getString("botId"))
+            assertEquals("主智能体", posted.getString("from"))
+            assertEquals("请检查 Node 版本", posted.getString("text"))
+            assertEquals(listOf(posted.getString("clientMsgId")), f.mainAgentTurns.toList())
+            val returned = requireNotNull(result.get())
+            assertTrue(returned.contains("「巡检蜂」完成了"))
+            assertTrue(returned.contains("Node 24.24.0，检查通过。"))
+            assertTrue(returned.contains("file /bots/pear/report.txt"))
+            Unit
+        } finally {
+            ui.runOnUiThread { CliHub.stop() }
+            f.close()
+        }
+    }
+
     private fun textExists(text: String): Boolean = ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun awaitText(text: String) {
         ui.waitUntil(12_000) {
@@ -577,7 +674,9 @@ class CliChatNavigationTest {
         private val withRelay: Boolean = false,
         private val withProfile: Boolean = false,
         private val manualFollowup: Boolean = false,
-        private val withHandoff: Boolean = false
+        private val withHandoff: Boolean = false,
+        private val withExecutionFeedback: Boolean = false,
+        private val withMainAgentDispatch: Boolean = false
     ) {
         val offline = AtomicBoolean()
         val missing = AtomicBoolean()
@@ -593,6 +692,9 @@ class CliChatNavigationTest {
         val handoffs = CopyOnWriteArrayList<JSONObject>()
         val handoffTurns = CopyOnWriteArrayList<String>()
         val directChildPosts = CopyOnWriteArrayList<JSONObject>()
+        val mainAgentTurns = CopyOnWriteArrayList<String>()
+        val createdSessions = CopyOnWriteArrayList<String>()
+        val createdOwners = CopyOnWriteArrayList<Pair<String, String>>()
         val handoffChildFinished = AtomicBoolean()
         private val childLease = AtomicReference<Pair<String, String>?>()
         private val proposalTime = System.currentTimeMillis()
@@ -688,6 +790,14 @@ class CliChatNavigationTest {
                 directChildPosts.add(JSONObject(x.body))
                 return reply(409, JSONObject().put("error", "委派必须走受控入口"))
             }
+            if (withMainAgentDispatch && p == "/v1/sessions/$other/turn" && x.method == "GET") {
+                val clientMsgId = q.substringAfter("clientMsgId=", "").substringBefore('&')
+                mainAgentTurns.add(clientMsgId)
+                return reply(200, JSONObject().put("done", true).put("turn", JSONObject()
+                    .put("clientMsgId", clientMsgId).put("status", "completed")
+                    .put("text", "Node 24.24.0，检查通过。")
+                    .put("files", JSONArray().put(JSONObject().put("kind", "file").put("path", "/bots/pear/report.txt")))))
+            }
             if (withProfile && p == "/v1/hive/$profileCall/check" && x.method == "POST") {
                 val body = JSONObject(x.body)
                 profileChecks.add(body)
@@ -705,7 +815,7 @@ class CliChatNavigationTest {
                 return reply(200, JSONObject().put("ok", true).put("accepted", true)
                     .put("clientMsgId", relay.getString("clientMsgId")))
             }
-            if (p == "/v1/sessions/$first/send" && x.method == "POST" && withModels) {
+            if (p.startsWith("/v1/sessions/") && p.endsWith("/send") && x.method == "POST" && withModels) {
                 posts.add(JSONObject(x.body))
                 return reply(200, JSONObject().put("accepted", true))
             }
@@ -714,7 +824,9 @@ class CliChatNavigationTest {
                 created.incrementAndGet()
                 val id = request.getString("sessionId")
                 val bot = request.getString("botId")
-                if (withProfile) childLease.set(id to bot) else assertEquals("green", bot)
+                createdSessions.add(id)
+                createdOwners.add(id to bot)
+                if (withProfile) childLease.set(id to bot) else if (!withExecutionFeedback) assertEquals("green", bot)
                 return reply(200, meta(id, bot))
             }
             val id = p.split('/').getOrNull(3).orEmpty()
@@ -723,8 +835,13 @@ class CliChatNavigationTest {
             if (q.contains("after=1&") || ((withProfile || withHandoff) && q.contains("wait=25&"))) Thread.sleep(100)
             if (offline.get()) return reply(503, JSONObject().put("error", "模拟网络中断"))
             val child = childLease.get()?.takeIf { it.first == id }?.second
-            val bot = child ?: if (id == other) "pear" else "green"
-            val text = when (id) { first -> "青柠历史"; other -> "雪梨历史"; else -> "青柠重新绑定" }
+            val bot = createdOwners.firstOrNull { it.first == id }?.second ?: child ?: if (id == other) "pear" else "green"
+            val text = when {
+                id == first -> "青柠历史"
+                id == other -> "雪梨历史"
+                withExecutionFeedback && id in createdSessions -> "青柠历史"
+                else -> "青柠重新绑定"
+            }
             val after = q.substringAfter("after=", "0").substringBefore('&').toIntOrNull() ?: 0
             val events = JSONArray()
             var next = 0
@@ -734,6 +851,12 @@ class CliChatNavigationTest {
             }
             if (child == null) add(JSONObject().put("type", "user").put("clientMsgId", id).put("text", text))
             val session = meta(id, bot)
+            if (withExecutionFeedback && id in createdSessions) posts.forEachIndexed { index, posted ->
+                val msgId = posted.optString("clientMsgId")
+                add(JSONObject().put("type", "user").put("clientMsgId", msgId).put("text", posted.optString("text")))
+                add(JSONObject().put("type", "message").put("itemId", "created-reply-$index").put("text", "执行回执：Node 正常。"))
+                add(JSONObject().put("type", "turn_end").put("clientMsgId", msgId).put("status", "completed"))
+            }
             val original = if ((withProfile || withHandoff) && id == first) posts.firstOrNull() else null
             if (original != null) {
                 add(JSONObject().put("type", "user").put("clientMsgId", original.getString("clientMsgId"))

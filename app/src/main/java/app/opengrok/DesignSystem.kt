@@ -429,18 +429,21 @@ fun HiveButton(
 }
 
 @Composable
-fun HiveChipPill(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun HiveChipPill(text: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier.heightIn(min = 36.dp)
             .clip(RoundedCornerShape(HiveSpace.radiusPill))
-            .background(if (selected) HiveColors.accentSoft else HiveColors.surface)
-            .border(1.dp, if (selected) HiveColors.accent.copy(alpha = 0.55f) else HiveColors.hairline, RoundedCornerShape(HiveSpace.radiusPill))
+            .background(if (!enabled) HiveColors.surfaceHigh else if (selected) HiveColors.accentSoft else HiveColors.surface)
+            .border(1.dp, if (selected && enabled) HiveColors.accent.copy(alpha = 0.55f) else HiveColors.hairline, RoundedCornerShape(HiveSpace.radiusPill))
             .glassPress(swell = 0.05f, motion = { GlassStyle.motionEnabled })
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = HiveType.caption.copy(color = if (selected) HiveColors.ink else HiveColors.ink2, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1)
+        Text(text, style = HiveType.caption.copy(
+            color = if (!enabled) HiveColors.ink3 else if (selected) HiveColors.ink else HiveColors.ink2,
+            fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Normal
+        ), maxLines = 1)
     }
 }
 

@@ -274,6 +274,7 @@ internal fun BixDrawer(
 ) {
     var archived by rememberSaveable { mutableStateOf(false) }
     var delegationDesk by rememberSaveable { mutableStateOf(false) }
+    var createAgent by rememberSaveable { mutableStateOf(false) }
     var release by remember { mutableStateOf<Bot?>(null) }
     var error by remember { mutableStateOf("") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -328,10 +329,8 @@ internal fun BixDrawer(
                                 selected == null || selected.bixRoot, { open(null) })
                             Spacer(Modifier.height(18.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("子 Bot  ·  " + children.size, style = HiveType.caption, modifier = Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    if (store.bixDelegation.openProfileDraft(selected?.id ?: root?.id.orEmpty()) != null) close()
-                                }) {
+                                Text("Agent  ·  " + children.size, style = HiveType.caption, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { createAgent = true }) {
                                     Icon(Ic.Add, null, tint = HiveColors.accentInk, modifier = Modifier.size(18.dp))
                                     Text("新建", color = HiveColors.accentInk)
                                 }
@@ -354,7 +353,7 @@ internal fun BixDrawer(
                                     leading = { Icon(Ic.History, null, tint = HiveColors.ink2) },
                                     onClick = { delegationDesk = true })
                             }
-                            if (children.isEmpty()) Text("还没有子 Bot。填好名字和系统提示词，就可以单独跟它聊天。", style = HiveType.caption,
+                            if (children.isEmpty()) Text("还没有专属 Agent。创建后会直接进入它自己的连续对话。", style = HiveType.caption,
                                 modifier = Modifier.padding(vertical = 12.dp))
                         }
                         items(children, key = { it.id }) { b ->
@@ -413,6 +412,12 @@ internal fun BixDrawer(
         BixReleaseDialog(store, b, { release = null }) {
             release = null
             if (selected?.id == b.id) open(null) else close()
+        }
+    }
+    if (createAgent && !archived && release == null && !delegationDesk) {
+        CreateAgentDialog(store, onDismiss = { createAgent = false }) { id ->
+            createAgent = false
+            open(id)
         }
     }
 }

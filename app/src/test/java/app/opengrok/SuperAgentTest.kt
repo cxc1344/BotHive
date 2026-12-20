@@ -1,6 +1,7 @@
 package app.opengrok
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,6 +69,71 @@ class SuperAgentTest {
             assertTrue(resumePrompt.contains("断点续跑"))
             assertTrue(resumePrompt.contains("已定位报错行号"))
             assertTrue(resumePrompt.contains("sp_12345678"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ticketUpdatesRequireOwnerAndDispatchRejectsDuplicatesOrUnavailableWorkers() {
+        val dir = Files.createTempDirectory("ticket_dispatch_test").toFile()
+        try {
+            SuperAgent.initFile(File(dir, "tickets.json"))
+            val caller = Bot(id = "caller", name = "Caller", prompt = "", baseUrl = "", apiKey = "", model = "")
+            val validWorker = Bot(id = "worker", name = "Worker", prompt = "", baseUrl = "", apiKey = "", model = "")
+            val disabledWorker = validWorker.copy(allowDispatch = false)
+            assertNotNull(SuperAgent.ticketOwnerIssue(caller.id, "missing", null, changing = false))
+            assertNotNull(SuperAgent.ticketOwnerIssue(caller.id, "worker", validWorker.copy(id = "stale"), changing = false))
+            assertNotNull(SuperAgent.ticketOwnerIssue(caller.id, "worker", validWorker, changing = true))
+            assertNotNull(SuperAgent.ticketOwnerIssue(caller.id, "worker", disabledWorker, changing = false))
+            assertNull(SuperAgent.ticketOwnerIssue(caller.id, "worker", validWorker, changing = false))
+            assertNull(SuperAgent.ticketOwnerIssue("worker", "worker", disabledWorker, changing = false))
+            val owned = SuperAgent.createTicket("交付测试", "补测试并报告", "worker_a")
+
+            assertNull(SuperAgent.updateTicketAsOwner(owned.id, "worker_b", checkpoint = "越权写入"))
+            assertTrue(SuperAgent.tickets.first { it.id == owned.id }.checkpoints.isEmpty())
+            val ownerUpdate = SuperAgent.updateTicketAsOwner(owned.id, "worker_a", checkpoint = "先读现状")
+            assertNotNull(ownerUpdate)
+            assertEquals(listOf("先读现状"), ownerUpdate!!.checkpoints)
+
+            var sends = 0
+            assertTrue(SuperAgent.dispatchWith(owned.id) { ticket, prompt ->
+                sends++
+                assertEquals(TicketStatus.RUNNING, ticket.status)
+                assertTrue(prompt.contains("补测试并报告"))
+                true
+            })
+            assertEquals(TicketStatus.RUNNING, SuperAgent.tickets.first { it.id == owned.id }.status)
+            assertFalse("a RUNNING ticket cannot be dispatched twice", SuperAgent.dispatchWith(owned.id) { _, _ ->
+                sends++
+                true
+            })
+            assertEquals(1, sends)
+
+            val missingWorker = SuperAgent.createTicket("无效 Worker", "不应留下假运行状态", "missing_worker")
+            assertFalse(SuperAgent.dispatchWith(missingWorker.id) { _, _ -> false })
+            val rejected = SuperAgent.tickets.first { it.id == missingWorker.id }
+            assertEquals(TicketStatus.FAILED, rejected.status)
+            assertTrue(rejected.lastError.contains("Worker 不存在或正在切换"))
+            assertTrue(SuperAgent.dispatchWith(missingWorker.id) { _, _ -> true }) // FAILED remains resumable.
+
+            val changingWorker = SuperAgent.createTicket("切换中的 Worker", "重试安全", "changing_worker")
+            assertFalse(SuperAgent.dispatchWith(changingWorker.id) { _, _ -> throw IllegalStateException("助手正在切换状态") })
+            val failed = SuperAgent.tickets.first { it.id == changingWorker.id }
+            assertEquals(TicketStatus.FAILED, failed.status)
+            assertTrue(failed.lastError.contains("助手正在切换状态"))
+            val cancelled = SuperAgent.createTicket("手动停止", "保留后续续跑", "worker_a")
+            assertTrue(SuperAgent.dispatchWith(cancelled.id) { _, _ -> true })
+            SuperAgent.markDispatchCancelled(cancelled.id, "worker_a", "用户按下停止")
+            val paused = SuperAgent.tickets.first { it.id == cancelled.id }
+            assertEquals(TicketStatus.PAUSED, paused.status)
+            assertTrue(paused.lastError.contains("工单保留，可继续"))
+            val asyncFailure = SuperAgent.createTicket("运行失败", "仍可重新派发", "worker_a")
+            assertTrue(SuperAgent.dispatchWith(asyncFailure.id) { _, _ -> true })
+            SuperAgent.markDispatchFailed(asyncFailure.id, "worker_a", "连接中断")
+            val retryable = SuperAgent.tickets.first { it.id == asyncFailure.id }
+            assertEquals(TicketStatus.FAILED, retryable.status)
+            assertTrue(retryable.lastError.contains("工单保留，可检查后重试"))
         } finally {
             dir.deleteRecursively()
         }

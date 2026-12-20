@@ -320,11 +320,12 @@ const turnEnd = (e) => e.type === 'turn_end';
     await api('POST',route11+'/settings',{instructions:'updated profile'});
     await api('POST',route11+'/send',{clientMsgId:'drop',text:'queued'});
     await api('POST',route11+'/interrupt',{dropQueue:true});
-    const interrupted=await waitFor(s11.id,turnEnd,on11.seq);
+    const interrupted=await waitFor(s11.id,e=>e.type==='turn_end'&&e.clientMsgId==='retry',on11.seq);
     assert.equal((await getTurn(s11.id,'drop')).status,'interrupted');
+    assert(interrupted.all.some(e=>e.type==='turn_end'&&e.clientMsgId==='drop'&&e.status==='interrupted'));
     ok('invalid message can be retried and cancelled queue reports interruption');
     await api('POST',route11+'/send',{clientMsgId:'fresh',text:'hi'});
-    await waitFor(s11.id,turnEnd,interrupted.seq);
+    await waitFor(s11.id,e=>e.type==='turn_end'&&e.clientMsgId==='fresh',interrupted.seq);
     assert.notEqual((await api('GET',route11+'/events?after=0')).meta.resumeId,on11meta);
     ok('changed settings restart the adapter on next turn');
     // Kill-switch: a configured but unreachable proxy keeps engines offline.

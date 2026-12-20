@@ -203,6 +203,15 @@ object SuperAgent {
         return t
     }
 
+    /** Rejects stale, missing, or non-dispatchable ticket owners before a durable ticket is created. */
+    internal fun ticketOwnerIssue(callerBotId: String, ownerBotId: String, target: Bot?, changing: Boolean): String? = when {
+        ownerBotId.isBlank() -> "责任 Worker id 不能为空"
+        target == null || target.id != ownerBotId -> "找不到责任 Worker「$ownerBotId」，未创建工单"
+        changing -> "责任 Worker 正在切换状态，请稍后重试"
+        ownerBotId != callerBotId && ownerBotId != AGENT_ID && !target.allowDispatch -> "责任 Worker「${target.name}」未开启接收派活"
+        else -> null
+    }
+
     fun updateTicket(
         ticketId: String,
         status: TicketStatus? = null,
@@ -235,6 +244,20 @@ object SuperAgent {
         return updated
     }
 
+    /** Worker-facing update path: a Bot may only update tickets assigned to that Bot. */
+    fun updateTicketAsOwner(
+        ticketId: String,
+        callerBotId: String,
+        status: TicketStatus? = null,
+        checkpoint: String = "",
+        spillId: String = "",
+        error: String? = null
+    ): Ticket? {
+        val current = tickets.firstOrNull { it.id == ticketId } ?: return null
+        if (current.ownerBotId != callerBotId) return null
+        return updateTicket(ticketId, status, checkpoint, spillId, error)
+    }
+
     fun heartbeatByChat(chatId: String, spillId: String? = null) {
         onStateThread {
             val now = System.currentTimeMillis()
@@ -262,10 +285,57 @@ object SuperAgent {
      * Dispatches or resumes a Ticket into its Worker Bot's chat thread, injecting prior checkpoints
      * and Spill IDs so the Worker seamlessly picks up from where it left off.
      */
-    fun dispatchOrResume(store: Store, ticketId: String): Boolean {
+    fun dispatchOrResume(store: Store, ticketId: String): Boolean = dispatchWith(ticketId) { ticket, prompt ->
+        val onFailure: (String) -> Unit = { reason -> markDispatchFailed(ticket.id, ticket.ownerBotId, reason) }
+        val onCancelled: (String) -> Unit = { reason -> markDispatchCancelled(ticket.id, ticket.ownerBotId, reason) }
+        if (ticket.ownerBotId == AGENT_ID) store.sendAgent(prompt, emptyList(), onFailure = onFailure, onCancelled = onCancelled)
+        else store.send("bot:${ticket.ownerBotId}", prompt, emptyList(), onFailure = onFailure, onCancelled = onCancelled)
+    }
+
+    /** A coroutine launch is not a completed dispatch; keep the ticket recoverable if its turn later fails. */
+    internal fun markDispatchFailed(ticketId: String, ownerBotId: String, reason: String) {
+        onStateThread {
+            val idx = tickets.indexOfFirst { it.id == ticketId }
+            if (idx < 0) return@onStateThread
+            val current = tickets[idx]
+            if (current.ownerBotId != ownerBotId || current.status != TicketStatus.RUNNING) return@onStateThread
+            val detail = Vault.redact(reason).take(180).ifBlank { "Worker 执行未能确认" }
+            val failed = current.copy(
+                status = TicketStatus.FAILED,
+                updatedMs = System.currentTimeMillis(),
+                lastError = "Worker 执行失败或未能确认：$detail；工单保留，可检查后重试"
+            )
+            tickets[idx] = failed
+            logWatchdog(ticketId, "WARN", "工单「${current.title}」执行失败：$detail")
+            save()
+        }
+    }
+
+    /** Cancellation is not a failed attempt; preserve the ticket as safely resumable. */
+    internal fun markDispatchCancelled(ticketId: String, ownerBotId: String, reason: String) {
+        onStateThread {
+            val idx = tickets.indexOfFirst { it.id == ticketId }
+            if (idx < 0) return@onStateThread
+            val current = tickets[idx]
+            if (current.ownerBotId != ownerBotId || current.status != TicketStatus.RUNNING) return@onStateThread
+            val detail = Vault.redact(reason).take(180).ifBlank { "任务已停止" }
+            tickets[idx] = current.copy(
+                status = TicketStatus.PAUSED,
+                updatedMs = System.currentTimeMillis(),
+                lastError = "执行已停止：$detail；工单保留，可继续"
+            )
+            logWatchdog(ticketId, "INFO", "工单「${current.title}」已停止，可继续")
+            save()
+        }
+    }
+
+    /** Pure dispatch gate so status races and rejected workers can be tested without Android. */
+    @Synchronized
+    internal fun dispatchWith(ticketId: String, enqueue: (Ticket, String) -> Boolean): Boolean {
         val idx = tickets.indexOfFirst { it.id == ticketId }
         if (idx < 0) return false
         val t = tickets[idx]
+        if (t.status !in setOf(TicketStatus.QUEUED, TicketStatus.PAUSED, TicketStatus.FAILED)) return false
         val now = System.currentTimeMillis()
         val isResume = t.checkpoints.isNotEmpty() || t.status == TicketStatus.PAUSED || t.status == TicketStatus.FAILED
         val updated = t.copy(
@@ -279,12 +349,24 @@ object SuperAgent {
         save()
 
         val prompt = buildResumePrompt(updated, isResume)
-        logWatchdog(t.id, if (isResume) "RECOVER" else "INFO", if (isResume) "断点续跑工单「${t.title}」" else "启动执行工单「${t.title}」")
-        if (t.ownerBotId == AGENT_ID) {
-            store.sendAgent(prompt, emptyList())
-        } else {
-            store.send("bot:${t.ownerBotId}", prompt, emptyList())
+        val accepted = runCatching { enqueue(updated, prompt) }
+        if (accepted.getOrNull() != true) {
+            val reason = accepted.exceptionOrNull()?.message?.take(180)
+                ?.takeIf { it.isNotBlank() } ?: "Worker 不存在或正在切换，派发未接受"
+            val currentIdx = tickets.indexOfFirst { it.id == ticketId }
+            if (currentIdx >= 0 && tickets[currentIdx].status == TicketStatus.RUNNING) {
+                tickets[currentIdx] = tickets[currentIdx].copy(
+                    status = TicketStatus.FAILED,
+                    updatedMs = System.currentTimeMillis(),
+                    lastError = "$reason；工单保留，可重试"
+                )
+                logWatchdog(ticketId, "WARN", "工单「${t.title}」派发未被 Worker 接受：$reason")
+                save()
+            }
+            return false
         }
+        logWatchdog(t.id, if (isResume) "RECOVER" else "INFO", if (isResume) "断点续跑工单「${t.title}」" else "启动执行工单「${t.title}」")
+        save()
         return true
     }
 

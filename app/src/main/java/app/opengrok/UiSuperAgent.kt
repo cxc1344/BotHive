@@ -801,7 +801,11 @@ private fun TicketCard(
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (ticket.status != TicketStatus.DONE) {
-                SmallChip(if (ticket.status == TicketStatus.PAUSED || ticket.status == TicketStatus.FAILED) "断点续跑" else "立即执行") {
+                val running = ticket.status == TicketStatus.RUNNING
+                SmallChip(
+                    if (running) "执行中" else if (ticket.status == TicketStatus.PAUSED || ticket.status == TicketStatus.FAILED) "断点续跑" else "立即执行",
+                    enabled = !running
+                ) {
                     onResume()
                 }
                 SmallChip("标记验收") {

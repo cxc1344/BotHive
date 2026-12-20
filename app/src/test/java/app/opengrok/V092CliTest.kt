@@ -404,6 +404,38 @@ class V092CliTest {
         assertEquals("key", api.apiKey)
     }
 
+    @Test fun drawerAgentFactoryPersistsInstructionsAndAllowsDispatch() {
+        val bot = PersistentAgentFactory.create("agent-1", "  项目助手  ", "  长期目标：维护项目\n边界：先跑测试  ", "codex", "local", "ignored")
+        assertEquals("项目助手", bot.name)
+        assertEquals("长期目标：维护项目\n边界：先跑测试", bot.prompt)
+        assertEquals("codex", bot.engine)
+        assertTrue(bot.isCli)
+        assertTrue(bot.allowDispatch)
+        assertEquals("", bot.cliSessionId) // Created as a durable Bot, then one session is bound on first chat.
+        assertEquals("local", bot.computer)
+        assertEquals("", bot.cloudMachineId)
+    }
+
+    @Test fun persistentAgentOwnsOneReopenableSessionAndReceiptsShowItsWork() {
+        val bot = PersistentAgentFactory.create("agent-1", "项目助手", "长期目标：维护项目", "codex", "local", "")
+        val sessionId = "s_012345abcdef"
+        val owner = CliChatOwner(bot.id, bot.engine)
+        val meta = JSONObject().put("id", sessionId).put("botId", bot.id).put("engine", bot.engine).put("state", "idle")
+
+        assertEquals("", bot.cliSessionId) // The durable Bot is created first; its one session binds on first entry.
+        assertTrue(owner.owns(meta, sessionId))
+        assertFalse(owner.owns(JSONObject(meta.toString()).put("botId", "another-agent"), sessionId))
+        assertFalse(owner.owns(JSONObject(meta.toString()).put("state", "closed"), sessionId))
+        assertEquals(sessionId, bot.copy(cliSessionId = sessionId).cliSessionId) // Re-entry keeps the saved binding.
+
+        val receipt = BotTools.resultText("项目助手", BotSendResult(
+            sessionId, "m_fixture", "completed", "测试通过，已修复重连路径。", listOf("modified cli-bridge.js")
+        ))
+        assertTrue(receipt.contains("完成了"))
+        assertTrue(receipt.contains("测试通过，已修复重连路径。"))
+        assertTrue(receipt.contains("modified cli-bridge.js"))
+    }
+
     @Test fun botResolveAndTexts() {
         val bots = listOf(
             Bot("b1", "研究员", "", "", "", "", engine = "antigravity"),
