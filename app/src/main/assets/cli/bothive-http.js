@@ -72,8 +72,12 @@ function httpsUrl(value, base) {
 async function HTTPS(value, init) {
   let url = httpsUrl(value);
   let headers = new Headers(init.headers);
+  const method = init.method || 'GET';
   for (let hops = 0; hops < 6; hops++) {
-    const r = await fetch(url, { redirect: 'manual', headers, signal: init.signal });
+    const r = await fetch(url, {
+      method, redirect: 'manual', headers, signal: init.signal,
+      ...(init.body != null && method !== 'GET' && method !== 'HEAD' ? { body: init.body } : {}),
+    });
     const location = r.headers.get('location');
     if (![301, 302, 303, 307, 308].includes(r.status) || !location) return r;
     await r.body?.cancel();
@@ -87,14 +91,26 @@ async function HTTPS(value, init) {
   throw new Error('重定向次数过多');
 }
 
+async function installWorkerDns() {
+  try {
+    const { pathToFileURL } = require('node:url');
+    const dns = await import(pathToFileURL(require('node:path').join(__dirname, 'bothive-dns.mjs')).href);
+    dns.installLookup({ resolvConf: '/etc/resolv.conf', hostsFile: '/etc/hosts' });
+  } catch (_) { /* Native lookup stays in place if the guest resolver file is missing. */ }
+}
+
 async function worker() {
   const ac = new AbortController();
   const config = transport(workerData.url, workerData.noProxy, true);
   // Only documented Node support. If an old migrated Node can't route, stay offline.
   if (typeof http.setGlobalProxyFromEnv !== 'function') throw new Error('unsupported runtime');
+  await installWorkerDns();
   const restore = http.setGlobalProxyFromEnv(config);
   try {
-    const r = await HTTPS(workerData.target, { headers: workerData.headers, signal: ac.signal, exactUrl: workerData.exactUrl });
+    const r = await HTTPS(workerData.target, {
+      method: workerData.method, body: workerData.body, headers: workerData.headers,
+      signal: ac.signal, exactUrl: workerData.exactUrl,
+    });
     const reader = r.body?.getReader();
     parentPort.postMessage({ event: 'head', status: r.status, url: r.url, headers: [...r.headers], body: !!reader });
     if (!reader) return;
@@ -140,7 +156,11 @@ async function fetchRouted(value, init, route) {
   if (init.signal?.aborted) throw init.signal.reason;
   return new Promise((resolve, reject) => {
     const w = new Worker(__filename, {
-      workerData: { target: String(value), headers: init.headers, url: p.text, noProxy: route.noProxy, exactUrl: init.exactUrl === true },
+      workerData: {
+        target: String(value), headers: init.headers, url: p.text, noProxy: route.noProxy,
+        exactUrl: init.exactUrl === true, method: init.method || 'GET',
+        body: typeof init.body === 'string' ? init.body : undefined,
+      },
       env: {}, // only the scoped transport above, never an inherited credential or startup proxy
     });
     let phase = 'headers';

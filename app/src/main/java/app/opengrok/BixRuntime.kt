@@ -110,6 +110,10 @@ internal class BixRuntime(
                 } finally { next.delete() }
             }
         }
+        val pem = File(File(etc, "ssl"), "cert.pem")
+        if (!Files.exists(pem.toPath(), NOFOLLOW_LINKS)) {
+            Files.createSymbolicLink(pem.toPath(), java.nio.file.Paths.get("certs/ca-certificates.crt"))
+        }
         var node = File(opt, "node")
         if (Files.exists(node.toPath(), NOFOLLOW_LINKS)) node = File(opt, "bothive-node")
         if (Files.exists(node.toPath(), NOFOLLOW_LINKS))
