@@ -2,6 +2,8 @@
 
 从 hotfix.16（`7fa8ce93`）升级，versionCode 109。`/v1/health` 的桥版本是 `0.9.2-hotfix.17-direct`，用来和另一条已占用 `0.9.2-hotfix.17` 的桥区分。正式签名配置不变。
 
+Android 不允许 `versionCode 109 → 108` 降级覆盖安装。真机回滚至 `7fa8ce93` 需卸载重装（会丢本地数据），或基于 `7fa8ce93` 发 `versionCode = 110` 的回滚包。
+
 ## 在手机上恢复
 
 ChatGPT 直连登录后，发送消息不再启动 Codex `app-server`，也不再走 ChatGPT 工作区发现。若仍失败，打开 CLI 舱查看网络，或请求本机桥的诊断（不含令牌）。Pi 登录仍走 Codex；工作区失败时错误里会带 `method`、DNS 分族结果、TLS 状态和 guest 内 `codex` 二进制类型。请勿分享令牌或回调地址。

@@ -63,6 +63,14 @@ async function readErrorPayload(response) {
   } catch { return null; }
 }
 
+function nextSseSep(buf) {
+  const lf = buf.indexOf('\n\n');
+  const crlf = buf.indexOf('\r\n\r\n');
+  if (lf < 0 && crlf < 0) return null;
+  if (crlf < 0 || (lf >= 0 && lf < crlf)) return { idx: lf, len: 2 };
+  return { idx: crlf, len: 4 };
+}
+
 export async function* iterateSse(body) {
   if (!body) return;
   const decoder = new TextDecoder();
@@ -81,16 +89,22 @@ export async function* iterateSse(body) {
     try { parsed = JSON.parse(raw); } catch { throw new Error('OpenAI 返回了无法解析的事件流'); }
     yield { type: parsed?.type || event || '', event: parsed };
   };
-  for await (const chunk of body) {
-    buf += decoder.decode(chunk, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf('\n\n')) >= 0) {
-      const block = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
+  const flush = function* (final) {
+    let sep;
+    while ((sep = nextSseSep(buf))) {
+      const block = buf.slice(0, sep.idx);
+      buf = buf.slice(sep.idx + sep.len);
       yield* emit(block);
     }
+    // A trailing CR may be the first half of the next CRLF separator.
+    if (!final && buf.endsWith('\r')) return;
+  };
+  for await (const chunk of body) {
+    buf += decoder.decode(chunk, { stream: true });
+    yield* flush(false);
   }
   buf += decoder.decode();
+  yield* flush(true);
   if (buf.trim()) yield* emit(buf);
 }
 
@@ -123,10 +137,17 @@ export function createDirectClient({
     // Chat POST: never replay a started stream. Refresh once only when the
     // HTTP admission is an explicit token rejection and no bytes were consumed.
     if (!response.ok && retryAuth && tokenRejected(response.status, await peekJson(response))) {
-      const next = await refreshAccessToken(signal);
-      if (typeof next === 'string' && next && next !== token) {
-        token = next;
-        response = await send(token);
+      try {
+        const next = await refreshAccessToken(signal);
+        if (typeof next === 'string' && next && next !== token) {
+          try { response.dispose?.(); } catch (_) {}
+          response = null;
+          token = next;
+          response = await send(token);
+        }
+      } catch (error) {
+        try { response?.dispose?.(); } catch (_) {}
+        throw error;
       }
     }
     return response;

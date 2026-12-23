@@ -919,7 +919,10 @@ async function verifyPiWorkspace(record,rpc) {
       return result;
     } catch (e) {
       if (!routingFailure(e)) throw e;
-      if (attempt === 1) throw Object.assign(new Error(WORKSPACE_HINT + ' ' + await piFailureDiag()),{routingFailed:true});
+      if (attempt === 1) {
+        const diag = await guestDiag();
+        throw Object.assign(new Error(WORKSPACE_HINT + ' ' + piFailureDiag(diag)), { routingFailed: true, diag });
+      }
       await new Promise(resolve=>setTimeout(resolve,600));
     }
   }
@@ -989,8 +992,9 @@ async function engineStatus(engine, force) {
       if (v.provider === 'pi' && (e.routingFailed || routingFailure(e))) {
         v.routingFailed = true;
         v.loggedIn = v.authVerified = false;
-        v.statusError = redact(WORKSPACE_HINT + ' ' + await piFailureDiag()).slice(0, 500);
-        v.diag = await guestDiag();
+        const diag = e.diag || await guestDiag();
+        v.statusError = redact(WORKSPACE_HINT + ' ' + piFailureDiag(diag)).slice(0, 500);
+        v.diag = diag;
         codexControl.close('工作区连接失败');
       } else v.statusError = redact(String(e.message || e)).slice(0, 300);
     }
@@ -2278,7 +2282,6 @@ async function installGuestDns() {
   try {
     const dns = await loadDnsApi();
     dns.installLookup({ resolvConf: '/etc/resolv.conf', hostsFile: '/etc/hosts' });
-    try { dns.dns?.setDefaultResultOrder?.('ipv4first'); } catch (_) {}
     require('dns').setDefaultResultOrder('ipv4first');
   } catch (e) {
     log('dns', 'native lookup retained');
@@ -2301,13 +2304,13 @@ function readResolvSummary() {
   } catch (_) { return { nameservers: 0, loopback: false, options: '', hasNoAaaa: false }; }
 }
 function elfHint(file) {
+  let fd = null;
   try {
     const real = fs.realpathSync(file);
-    const fd = fs.openSync(real, 'r');
+    fd = fs.openSync(real, 'r');
     const hdr = Buffer.alloc(64);
     fs.readSync(fd, hdr, 0, 64, 0);
     if (hdr[0] !== 0x7f || hdr[1] !== 0x45 || hdr[2] !== 0x4c || hdr[3] !== 0x46) {
-      fs.closeSync(fd);
       return { path: file, real, elf: false };
     }
     const is64 = hdr[4] === 2;
@@ -2328,15 +2331,20 @@ function elfHint(file) {
       interp = buf.toString('utf8').replace(/\0.*$/, '');
       break;
     }
-    fs.closeSync(fd);
     const link = (() => { try { return fs.readlinkSync(file); } catch (_) { return ''; } })();
+    const libc = /musl/i.test(interp) ? 'musl'
+      : /linux-gnu|ld-linux/i.test(interp) ? 'glibc'
+      : interp ? 'dynamic'
+      : 'static';
     return {
       path: file, real, link, elf: true,
       interpreter: interp || 'static',
-      libc: /musl/i.test(interp) || (!interp && /musl/i.test(real)) ? 'musl' : (interp ? 'dynamic' : 'static'),
+      libc,
     };
   } catch (e) {
     return { path: file || '', error: 'unreadable' };
+  } finally {
+    if (fd != null) try { fs.closeSync(fd); } catch (_) {}
   }
 }
 async function guestDiag() {
@@ -2377,24 +2385,30 @@ async function guestDiag() {
     codex: bin ? elfHint(bin) : { path: '' },
   };
 }
-async function piFailureDiag() {
+function dnsFamily(probe) {
+  if (!probe) return 'fail';
+  return probe.ok ? 'ok' : (probe.code || 'fail');
+}
+function piFailureDiag(snapshot) {
   try {
-    const d = await guestDiag();
-    const v4 = d.dns?.chatgpt?.ipv4?.ok ? 'ok' : (d.dns?.chatgpt?.ipv4?.code || 'fail');
-    const v6 = d.dns?.chatgpt?.ipv6?.ok ? 'ok' : (d.dns?.chatgpt?.ipv6?.code || 'fail');
-    return '诊断 method=' + (d.method || '') +
-      ' dns4=' + v4 + ' dns6=' + v6 +
-      ' tls=' + (d.tls.ok ? ('http' + d.tls.status) : (d.tls.code || 'fail')) +
-      ' resolv=' + d.resolv.nameservers +
-      ' codex=' + (d.codex.real || d.codex.path || '') +
-      ' libc=' + (d.codex.libc || d.codex.elf === false ? (d.codex.libc || 'not-elf') : '');
+    const d = snapshot || {};
+    return '诊断 method=' + (d.method || external?.method || '') +
+      ' dns4=' + dnsFamily(d.dns?.chatgpt?.ipv4) + ' dns6=' + dnsFamily(d.dns?.chatgpt?.ipv6) +
+      ' api4=' + dnsFamily(d.dns?.api?.ipv4) + ' api6=' + dnsFamily(d.dns?.api?.ipv6) +
+      ' tls=' + (d.tls?.ok ? ('http' + d.tls.status) : (d.tls?.code || 'fail')) +
+      ' resolv=' + (d.resolv?.nameservers ?? 0) +
+      ' loopback=' + (d.resolv?.loopback ? '1' : '0') +
+      ' options=' + (d.resolv?.options || '') +
+      ' ca=' + (d.ca?.bundle ? 'bundle' : 'missing') + '/' + (d.ca?.certPem ? 'pem' : 'no-pem') +
+      ' codex=' + (d.codex?.real || d.codex?.path || '') +
+      ' libc=' + (d.codex?.libc || (d.codex?.elf === false ? 'not-elf' : ''));
   } catch (_) {
     return '诊断 method=' + (external?.method || '');
   }
 }
 async function siwcTransport(url, init, botId) {
   const target = new URL(url);
-  if (target.protocol === 'http:' && (target.hostname === '127.0.0.1' || target.hostname === 'localhost')) {
+  if (target.protocol === 'http:' && (target.hostname === '127.0.0.1' || target.hostname === 'localhost' || target.hostname === '::1')) {
     const r = await fetch(url, init);
     return {
       status: r.status, ok: r.ok, url: r.url, headers: r.headers, body: r.body,
@@ -2425,6 +2439,19 @@ async function siwcClient(botId) {
   });
 }
 
+function functionCallKey(item) {
+  if (item?.call_id) return 'call:' + item.call_id;
+  if (item?.id) return 'id:' + item.id;
+  return 'fallback:' + String(item?.name || '') + ':' + String(item?.arguments || '');
+}
+function rememberFunctionCall(calls, seen, item) {
+  if (!item || item.type && item.type !== 'function_call') return;
+  const key = functionCallKey(item);
+  if (!key || seen.has(key)) return;
+  seen.add(key);
+  calls.push(item);
+}
+
 class StdioMcp {
   constructor(spec, env) {
     this.spec = spec;
@@ -2434,18 +2461,30 @@ class StdioMcp {
     this.pending = new Map();
     this.buf = '';
     this.tools = [];
+    this.stderr = '';
+  }
+  writable() {
+    return !!(this.proc && this.proc.stdin && !this.proc.stdin.destroyed && this.proc.stdin.writable);
+  }
+  failAll(error) {
+    for (const [, p] of this.pending) p.reject(error);
+    this.pending.clear();
   }
   async start() {
     this.proc = spawn(this.spec.command, this.spec.args, { env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc.stdout.on('data', (d) => this.onData(String(d)));
-    this.proc.on('exit', () => {
-      for (const [, p] of this.pending) p.reject(new Error(this.spec.name + ' 已退出'));
-      this.pending.clear();
-    });
-    await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'bothive', version: BRIDGE_VERSION } }, 15000);
-    this.notify('notifications/initialized', {});
-    const listed = await this.request('tools/list', {}, 15000);
-    this.tools = listed.tools || [];
+    this.proc.stderr.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-2000); });
+    this.proc.on('error', (e) => this.failAll(e));
+    this.proc.on('exit', () => this.failAll(new Error(this.spec.name + ' 已退出')));
+    try {
+      await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'bothive', version: BRIDGE_VERSION } }, 15000);
+      this.notify('notifications/initialized', {});
+      const listed = await this.request('tools/list', {}, 15000);
+      this.tools = listed.tools || [];
+    } catch (e) {
+      this.stop();
+      throw e;
+    }
   }
   onData(chunk) {
     this.buf += chunk;
@@ -2459,26 +2498,50 @@ class StdioMcp {
       if (msg.id != null && this.pending.has(msg.id)) {
         const p = this.pending.get(msg.id);
         this.pending.delete(msg.id);
+        p.cleanup?.();
         if (msg.error) p.reject(new Error(msg.error.message || 'MCP 调用失败'));
         else p.resolve(msg.result || {});
       }
     }
   }
   notify(method, params) {
-    if (this.proc?.stdin.writable) this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+    if (this.writable()) this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   }
-  request(method, params, timeoutMs) {
+  request(method, params, timeoutMs, signal) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => { this.pending.delete(id); reject(new Error(this.spec.name + ' 超时')); }, timeoutMs || 30000);
+      if (signal?.aborted) { reject(Object.assign(new Error('已取消'), { name: 'AbortError' })); return; }
+      if (!this.writable()) { reject(new Error(this.spec.name + ' 不可写')); return; }
+      const t = setTimeout(() => {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.cleanup?.();
+        reject(new Error(this.spec.name + ' 超时'));
+      }, timeoutMs || 30000);
+      const onAbort = () => {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.cleanup?.();
+        reject(Object.assign(new Error('已取消'), { name: 'AbortError' }));
+      };
+      const cleanup = () => {
+        clearTimeout(t);
+        signal?.removeEventListener('abort', onAbort);
+      };
       this.pending.set(id, {
-        resolve: (v) => { clearTimeout(t); resolve(v); },
-        reject: (e) => { clearTimeout(t); reject(e); },
+        resolve: (v) => { cleanup(); resolve(v); },
+        reject: (e) => { cleanup(); reject(e); },
+        cleanup,
       });
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     });
   }
   stop() {
+    this.failAll(new Error(this.spec.name + ' 已停止'));
+    try { this.proc?.stdin?.destroy(); } catch (_) {}
+    try { this.proc?.stdout?.destroy(); } catch (_) {}
+    try { this.proc?.stderr?.destroy(); } catch (_) {}
     try { this.proc?.kill('SIGTERM'); } catch (_) {}
     this.proc = null;
   }
@@ -2507,11 +2570,18 @@ class DirectResponsesAdapter {
     this.models = await this.client.listModels(AbortSignal.timeout(20000));
     const env = agentEnv('codex', null, s.meta.botId);
     delete env.BOTHIVE_PLAN_TOKEN;
-    for (const spec of mcpServersOf(s)) {
-      const mcp = new StdioMcp(spec, env);
-      await mcp.start();
-      this.mcp.push(mcp);
-      for (const tool of mcp.tools) this.tools.push({ mcp, tool });
+    try {
+      for (const spec of mcpServersOf(s)) {
+        const mcp = new StdioMcp(spec, env);
+        this.mcp.push(mcp);
+        await mcp.start();
+        for (const tool of mcp.tools) this.tools.push({ mcp, tool });
+      }
+    } catch (e) {
+      for (const mcp of this.mcp) mcp.stop();
+      this.mcp = [];
+      this.tools = [];
+      throw e;
     }
     this.history = conversationFromLog(s);
     if (!s.meta.resumeId) s.setMeta({ resumeId: 'direct-' + s.meta.id });
@@ -2558,6 +2628,7 @@ class DirectResponsesAdapter {
     }));
     let answer = '';
     try {
+      let hitToolLimit = false;
       for (let round = 0; round < 8; round++) {
         signal.throwIfAborted();
         const payload = {
@@ -2568,6 +2639,7 @@ class DirectResponsesAdapter {
         const response = await this.client.createResponse(payload, signal);
         const api = await loadDirectApi();
         const calls = [];
+        const seenCalls = new Set();
         let completed = false;
         try {
           for await (const frame of api.iterateSse(response.body)) {
@@ -2581,20 +2653,20 @@ class DirectResponsesAdapter {
             } else if ((type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning_text.delta') && ev.delta) {
               s.emit('reasoning', { itemId, delta: ev.delta }, { transient: true });
             } else if (type === 'response.output_item.done' && ev.item?.type === 'function_call') {
-              calls.push(ev.item);
+              rememberFunctionCall(calls, seenCalls, ev.item);
             } else if (type === 'response.failed' || type === 'error') {
               throw new Error('ChatGPT 直连返回失败');
             } else if (type === 'response.completed') {
               completed = true;
               const usage = ev.response?.usage;
               if (usage) s.setMeta({ usage });
-              if (!answer && Array.isArray(ev.response?.output)) {
+              if (Array.isArray(ev.response?.output)) {
                 for (const item of ev.response.output) {
-                  if (item?.type === 'message') {
+                  if (!answer && item?.type === 'message') {
                     const textOut = (item.content || []).map((c) => c.text || '').join('');
                     if (textOut) answer = textOut;
                   }
-                  if (item?.type === 'function_call') calls.push(item);
+                  if (item?.type === 'function_call') rememberFunctionCall(calls, seenCalls, item);
                 }
               }
             }
@@ -2602,12 +2674,14 @@ class DirectResponsesAdapter {
         } finally { try { response.dispose?.(); } catch (_) {} }
         if (!completed && !signal.aborted) throw new Error('ChatGPT 直连流未完成');
         if (!calls.length) break;
+        if (round === 7) { hitToolLimit = true; break; }
         for (const call of calls) {
           input.push({ type: 'function_call', call_id: call.call_id || call.id, name: call.name, arguments: call.arguments || '{}' });
           const output = await this.invokeTool(call, signal);
           input.push({ type: 'function_call_output', call_id: call.call_id || call.id, output });
         }
       }
+      if (hitToolLimit) throw new Error('ChatGPT 直连达到工具调用轮次上限，未继续执行');
       if (answer.trim()) {
         s.settle(itemId, 'message', { text: answer });
         s.turnText.push(answer);
@@ -2628,7 +2702,7 @@ class DirectResponsesAdapter {
     if (!found) return '未知工具';
     let args = {};
     try { args = JSON.parse(call.arguments || '{}'); } catch (_) { return '工具参数无效'; }
-    const result = await found.mcp.request('tools/call', { name: call.name, arguments: args }, 120000);
+    const result = await found.mcp.request('tools/call', { name: call.name, arguments: args }, 120000, signal);
     const text = (result.content || []).map((c) => c.text || '').join('\n');
     this.s.emit('tool', { itemId: call.call_id || call.id, name: call.name, title: call.name, status: result.isError ? 'failed' : 'done', detail: String(text).slice(0, 4000) });
     return text || (result.isError ? '工具失败' : 'ok');
@@ -4523,4 +4597,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { idleExpired, activityFor, codexPolicy, claudePermissionMode, acpModeFor, contextFromCodex, diffTrees, autoDecision, MODES, resolveProxy };
+module.exports = { idleExpired, activityFor, codexPolicy, claudePermissionMode, acpModeFor, contextFromCodex, diffTrees, autoDecision, MODES, resolveProxy, StdioMcp, functionCallKey, rememberFunctionCall };

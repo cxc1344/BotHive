@@ -30,6 +30,17 @@ internal class BixRuntime(
 
         fun from(ctx: Context, abi: String) = BixRuntime(abi, ctx.cacheDir) { ctx.assets.open("bix-runtime/$it") }
 
+        /** Add the guest cert.pem symlink when the CA bundle is already present. Leave any existing cert.pem untouched. */
+        fun ensureCertPem(root: File) {
+            if (Files.isSymbolicLink(root.toPath()) || !root.isDirectory) return
+            val ca = File(root, "etc/ssl/certs/ca-certificates.crt")
+            if (!ca.isFile) return
+            val pem = File(root, "etc/ssl/cert.pem")
+            if (!Files.exists(pem.toPath(), NOFOLLOW_LINKS)) {
+                runCatching { Files.createSymbolicLink(pem.toPath(), java.nio.file.Paths.get("certs/ca-certificates.crt")) }
+            }
+        }
+
         /** Validate the real interpreter location (x86_64 uses /lib64, not /lib). */
         fun checkBase(root: File, loader: String) {
             val loaderPath = if (loader == "ld-linux-x86-64.so.2") "lib64/$loader" else "lib/$loader"
@@ -110,10 +121,7 @@ internal class BixRuntime(
                 } finally { next.delete() }
             }
         }
-        val pem = File(File(etc, "ssl"), "cert.pem")
-        if (!Files.exists(pem.toPath(), NOFOLLOW_LINKS)) {
-            Files.createSymbolicLink(pem.toPath(), java.nio.file.Paths.get("certs/ca-certificates.crt"))
-        }
+        ensureCertPem(root)
         var node = File(opt, "node")
         if (Files.exists(node.toPath(), NOFOLLOW_LINKS)) node = File(opt, "bothive-node")
         if (Files.exists(node.toPath(), NOFOLLOW_LINKS))

@@ -58,6 +58,16 @@ function transport(url, bypass, forNode = false) {
   return { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy, https_proxy: proxy, http_proxy: proxy, all_proxy: proxy, NO_PROXY: np, no_proxy: np };
 }
 
+function workerCaEnv() {
+  const env = {};
+  for (const key of ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE']) {
+    const value = process.env[key];
+    if (typeof value === 'string' && value.startsWith('/') && !value.includes('\0') && value.length < 512)
+      env[key] = value;
+  }
+  return env;
+}
+
 function safeProxyName(url) {
   try { return parseProxy(url)?.address || ''; }
   catch (_) { return '无效代理地址'; }
@@ -161,7 +171,7 @@ async function fetchRouted(value, init, route) {
         exactUrl: init.exactUrl === true, method: init.method || 'GET',
         body: typeof init.body === 'string' ? init.body : undefined,
       },
-      env: {}, // only the scoped transport above, never an inherited credential or startup proxy
+      env: workerCaEnv(), // CA file paths only; never tokens or inherited proxy
     });
     let phase = 'headers';
     let controller;

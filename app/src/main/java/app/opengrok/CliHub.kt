@@ -147,6 +147,7 @@ internal object CliHub {
             note(out.lines().take(4).joinToString(" | "))
         }
         val nodeRel = ensureNode(ctx, rootfs)
+        BixRuntime.ensureCertPem(rootfs)
         setPhase("starting", "启动 CLI 桥")
         val bridgeDir = File(rootfs, "root/.bothive-cli").apply { mkdirs() }
         for (f in listOf("cli-bridge.js", "bothive-oauth.mjs", "pi-callback-server.mjs", "pi-device-code.mjs", "pi-oauth-page.mjs", "pi-openai-codex.mjs", "pi-pkce.mjs", "pi-provider-env.mjs", "bothive-siwc.mjs", "bothive-http.js", "bothive-dns.mjs", "bothive-direct-responses.mjs", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
