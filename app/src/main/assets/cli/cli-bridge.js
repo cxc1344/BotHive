@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.16';
+const BRIDGE_VERSION = '0.9.2-hotfix.17-direct';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -170,6 +170,7 @@ function agentEnv(engine, extra, botId, pendingRoute = null) {
     Object.assign(env, transport(pendingRoute.url, pendingRoute.noProxy, true));
     if (pendingRoute.url) env.NODE_USE_ENV_PROXY = '1';
   } else Object.assign(env, proxyEnvFor(engine, botId));
+  applyGuestCa(env);
   return env;
 }
 function runCapture(cmd, args, opts = {}) {
@@ -870,23 +871,25 @@ async function accessRecord(force=false) {
   }).finally(()=>{ renewing=null; });
   return renewing;
 }
+function guestCaFile() {
+  for (const file of ['/etc/ssl/certs/ca-certificates.crt', '/etc/ssl/cert.pem']) if (exists(file)) return file;
+  return '';
+}
+function applyGuestCa(env) {
+  const ca = guestCaFile();
+  if (ca && !env.SSL_CERT_FILE && !env.SSL_CERT_DIR && !env.CODEX_CA_CERTIFICATE) env.SSL_CERT_FILE = ca;
+  if (ca && !env.NODE_EXTRA_CA_CERTS) env.NODE_EXTRA_CA_CERTS = ca;
+  return env;
+}
 function configureProvider(record,args,env) {
   // Rust's root discovery in a minimal guest can differ from Node's bundled roots.
-  const ca = '/etc/ssl/certs/ca-certificates.crt';
-  if (!env.SSL_CERT_FILE && !env.SSL_CERT_DIR && !env.CODEX_CA_CERTIFICATE && exists(ca))
-    env.SSL_CERT_FILE = ca;
+  applyGuestCa(env);
   if (!record) return;
   // Keep native auth.json separate from externally supplied credentials.
   args.push('-c','cli_auth_credentials_store="ephemeral"');
   const g = record.grant;
   secretValues.add(g.accessToken || g.access);
-  if (record.method !== 'siwc') return;
-  env.BOTHIVE_PLAN_TOKEN = g.accessToken;
-  const prefix = 'model_providers.bothive_plan.';
-  args.push('-c','model_provider="bothive_plan"', '-c','shell_environment_policy.exclude=["BOTHIVE_PLAN_TOKEN"]');
-  for (const [k,v] of Object.entries({name:'ChatGPT plan',base_url:'https://api.openai.com/v1',
-    wire_api:'responses',env_key:'BOTHIVE_PLAN_TOKEN',requires_openai_auth:false,supports_websockets:false}))
-    args.push('-c',prefix+k+'='+JSON.stringify(v));
+  // SIWC no longer starts Codex. Never place the plan token in a child environment.
 }
 function piTokens(record) {
   return {accessToken:record.grant.access,chatgptAccountId:record.grant.accountId};
@@ -916,7 +919,10 @@ async function verifyPiWorkspace(record,rpc) {
       return result;
     } catch (e) {
       if (!routingFailure(e)) throw e;
-      if (attempt === 1) throw Object.assign(new Error(WORKSPACE_HINT),{routingFailed:true});
+      if (attempt === 1) {
+        const diag = await guestDiag();
+        throw Object.assign(new Error(WORKSPACE_HINT + ' ' + piFailureDiag(diag)), { routingFailed: true, diag });
+      }
       await new Promise(resolve=>setTimeout(resolve,600));
     }
   }
@@ -955,6 +961,8 @@ async function engineStatus(engine, force) {
           const result = await verifyPiWorkspace(record,rpc);
           if (codexControl.rpc !== rpc || external?.method !== 'pi') throw new Error('授权已变化');
           email = result.account.email || null;
+        } else if (record.method === 'siwc') {
+          secretValues.add(record.grant.accessToken);
         }
         v.loggedIn = v.authVerified = true;
         v.account = { type:record.method, email, authMethod:record.method };
@@ -984,7 +992,9 @@ async function engineStatus(engine, force) {
       if (v.provider === 'pi' && (e.routingFailed || routingFailure(e))) {
         v.routingFailed = true;
         v.loggedIn = v.authVerified = false;
-        v.statusError = WORKSPACE_HINT;
+        const diag = e.diag || await guestDiag();
+        v.statusError = redact(WORKSPACE_HINT + ' ' + piFailureDiag(diag)).slice(0, 500);
+        v.diag = diag;
         codexControl.close('工作区连接失败');
       } else v.statusError = redact(String(e.message || e)).slice(0, 300);
     }
@@ -1401,6 +1411,11 @@ async function fetchModels(engine) {
   const def = engineDef(engine);
   if (!def || !def.bin()) throw new Error((def ? def.label : engine) + ' 未安装');
   if (engine === 'codex') {
+    if (external?.method === 'siwc') {
+      const client = await siwcClient();
+      const data = await client.listModels(AbortSignal.timeout(20000));
+      return { format: 'codex-model-list', raw: { data } };
+    }
     const data = [];
     let cursor = null;
     for (let i = 0; i < 10; i++) {
@@ -1641,7 +1656,7 @@ function makeAdapter(s) {
   const def = engineDef(s.meta.engine);
   if (!def) throw new Error('未知 Agent：' + s.meta.engine);
   if (!def.bin()) throw new Error(def.label + ' 未安装');
-  if (def.kind === 'codex') return new CodexAdapter(s, def);
+  if (def.kind === 'codex') return external?.method === 'siwc' ? new DirectResponsesAdapter(s, def) : new CodexAdapter(s, def);
   if (def.kind === 'claude') return claudeSdkEntry() ? new ClaudeSdkAdapter(s, def) : new ClaudeCliAdapter(s, def);
   return new AcpAdapter(s, def);
 }
@@ -2251,6 +2266,467 @@ async function retireBeforeRestart(wait, label) {
   try { await Promise.race([wait, new Promise((_, reject) => {
     timeout = setTimeout(() => reject(new Error(label + ' 未完成退出，未启动第二个进程')), 8_000);
   })]); } finally { clearTimeout(timeout); }
+}
+
+let dnsApi = null;
+let directApi = null;
+async function loadDnsApi() {
+  if (!dnsApi) dnsApi = await import(pathToFileURL(path.join(__dirname, 'bothive-dns.mjs')).href);
+  return dnsApi;
+}
+async function loadDirectApi() {
+  if (!directApi) directApi = await import(pathToFileURL(path.join(__dirname, 'bothive-direct-responses.mjs')).href);
+  return directApi;
+}
+async function installGuestDns() {
+  try {
+    const dns = await loadDnsApi();
+    dns.installLookup({ resolvConf: '/etc/resolv.conf', hostsFile: '/etc/hosts' });
+    require('dns').setDefaultResultOrder('ipv4first');
+  } catch (e) {
+    log('dns', 'native lookup retained');
+  }
+}
+function readResolvSummary() {
+  try {
+    const text = fs.readFileSync('/etc/resolv.conf', 'utf8');
+    const servers = [];
+    for (const line of text.split(/\r?\n/)) {
+      const m = /^\s*nameserver\s+(\S+)/.exec(line.replace(/[#;].*$/, ''));
+      if (m) servers.push(m[1]);
+    }
+    return {
+      nameservers: servers.length,
+      loopback: servers.some((s) => s === '127.0.0.1' || s === '::1'),
+      options: (text.match(/^\s*options\s+(.+)$/m) || [])[1] || '',
+      hasNoAaaa: /\bno-aaaa\b/.test(text),
+    };
+  } catch (_) { return { nameservers: 0, loopback: false, options: '', hasNoAaaa: false }; }
+}
+function elfHint(file) {
+  let fd = null;
+  try {
+    const real = fs.realpathSync(file);
+    fd = fs.openSync(real, 'r');
+    const hdr = Buffer.alloc(64);
+    fs.readSync(fd, hdr, 0, 64, 0);
+    if (hdr[0] !== 0x7f || hdr[1] !== 0x45 || hdr[2] !== 0x4c || hdr[3] !== 0x46) {
+      return { path: file, real, elf: false };
+    }
+    const is64 = hdr[4] === 2;
+    const le = hdr[5] === 1;
+    const phoff = is64 ? Number(le ? hdr.readBigUInt64LE(32) : hdr.readBigUInt64BE(32)) : (le ? hdr.readUInt32LE(28) : hdr.readUInt32BE(28));
+    const phentsize = le ? hdr.readUInt16LE(is64 ? 54 : 42) : hdr.readUInt16BE(is64 ? 54 : 42);
+    const phnum = le ? hdr.readUInt16LE(is64 ? 56 : 44) : hdr.readUInt16BE(is64 ? 56 : 44);
+    let interp = '';
+    for (let i = 0; i < phnum && i < 32; i++) {
+      const ph = Buffer.alloc(phentsize);
+      fs.readSync(fd, ph, 0, phentsize, phoff + i * phentsize);
+      const type = le ? ph.readUInt32LE(0) : ph.readUInt32BE(0);
+      if (type !== 3) continue;
+      const off = is64 ? Number(le ? ph.readBigUInt64LE(8) : ph.readBigUInt64BE(8)) : (le ? ph.readUInt32LE(4) : ph.readUInt32BE(4));
+      const sz = is64 ? Number(le ? ph.readBigUInt64LE(32) : ph.readBigUInt64BE(32)) : (le ? ph.readUInt32LE(16) : ph.readUInt32BE(16));
+      const buf = Buffer.alloc(Math.min(sz, 256));
+      fs.readSync(fd, buf, 0, buf.length, off);
+      interp = buf.toString('utf8').replace(/\0.*$/, '');
+      break;
+    }
+    const link = (() => { try { return fs.readlinkSync(file); } catch (_) { return ''; } })();
+    const libc = /musl/i.test(interp) ? 'musl'
+      : /linux-gnu|ld-linux/i.test(interp) ? 'glibc'
+      : interp ? 'dynamic'
+      : 'static';
+    return {
+      path: file, real, link, elf: true,
+      interpreter: interp || 'static',
+      libc,
+    };
+  } catch (e) {
+    return { path: file || '', error: 'unreadable' };
+  } finally {
+    if (fd != null) try { fs.closeSync(fd); } catch (_) {}
+  }
+}
+async function guestDiag() {
+  const method = external?.method || '';
+  const bin = engineDef('codex')?.bin() || '';
+  const resolv = readResolvSummary();
+  const dns = { api: null, chatgpt: null };
+  try {
+    const api = await loadDnsApi();
+    const lookup = api.createLookup({ resolvConf: '/etc/resolv.conf', hostsFile: '/etc/hosts', watch: false });
+    const probed = await Promise.race([
+      Promise.all([api.probeHost('api.openai.com', lookup), api.probeHost('chatgpt.com', lookup)]),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    lookup.close();
+    if (probed) { dns.api = probed[0]; dns.chatgpt = probed[1]; }
+    else dns.error = 'timeout';
+  } catch (e) {
+    dns.error = e.code || 'dns_unavailable';
+  }
+  let tls = { ok: false, code: '' };
+  try {
+    const r = await fetchRouted('https://api.openai.com/v1/models', {
+      signal: AbortSignal.timeout(2500), exactUrl: true,
+      headers: { Accept: 'application/json', 'User-Agent': 'BotHive-CLI-Bridge/' + BRIDGE_VERSION },
+    }, effectiveRoute('codex'));
+    tls = { ok: r.status > 0, status: r.status };
+    r.dispose();
+  } catch (e) {
+    tls = { ok: false, code: networkCode(e) || e.code || 'tls_failed' };
+  }
+  return {
+    method,
+    resolv,
+    dns,
+    tls,
+    ca: { bundle: exists('/etc/ssl/certs/ca-certificates.crt'), certPem: exists('/etc/ssl/cert.pem') },
+    codex: bin ? elfHint(bin) : { path: '' },
+  };
+}
+function dnsFamily(probe) {
+  if (!probe) return 'fail';
+  return probe.ok ? 'ok' : (probe.code || 'fail');
+}
+function piFailureDiag(snapshot) {
+  try {
+    const d = snapshot || {};
+    return '诊断 method=' + (d.method || external?.method || '') +
+      ' dns4=' + dnsFamily(d.dns?.chatgpt?.ipv4) + ' dns6=' + dnsFamily(d.dns?.chatgpt?.ipv6) +
+      ' api4=' + dnsFamily(d.dns?.api?.ipv4) + ' api6=' + dnsFamily(d.dns?.api?.ipv6) +
+      ' tls=' + (d.tls?.ok ? ('http' + d.tls.status) : (d.tls?.code || 'fail')) +
+      ' resolv=' + (d.resolv?.nameservers ?? 0) +
+      ' loopback=' + (d.resolv?.loopback ? '1' : '0') +
+      ' options=' + (d.resolv?.options || '') +
+      ' ca=' + (d.ca?.bundle ? 'bundle' : 'missing') + '/' + (d.ca?.certPem ? 'pem' : 'no-pem') +
+      ' codex=' + (d.codex?.real || d.codex?.path || '') +
+      ' libc=' + (d.codex?.libc || (d.codex?.elf === false ? 'not-elf' : ''));
+  } catch (_) {
+    return '诊断 method=' + (external?.method || '');
+  }
+}
+async function siwcTransport(url, init, botId) {
+  const target = new URL(url);
+  if (target.protocol === 'http:' && (target.hostname === '127.0.0.1' || target.hostname === 'localhost' || target.hostname === '::1')) {
+    const r = await fetch(url, init);
+    return {
+      status: r.status, ok: r.ok, url: r.url, headers: r.headers, body: r.body,
+      dispose() { try { const pending = r.body?.cancel?.(); if (pending && typeof pending.catch === 'function') pending.catch(() => {}); } catch (_) {} },
+      async json() { return r.json(); },
+    };
+  }
+  return fetchRouted(url, init, effectiveRoute('codex', botId));
+}
+async function siwcClient(botId) {
+  const api = await loadDirectApi();
+  return api.createDirectClient({
+    baseUrl: api.directBaseUrl(),
+    userAgent: 'BotHive-CLI-Bridge/' + BRIDGE_VERSION,
+    getAccessToken: async () => {
+      const record = await accessRecord();
+      if (record?.method !== 'siwc') throw new Error('请先使用 ChatGPT 直连登录');
+      secretValues.add(record.grant.accessToken);
+      return record.grant.accessToken;
+    },
+    refreshAccessToken: async () => {
+      const record = await accessRecord(true);
+      if (record?.method !== 'siwc') throw new Error('请先使用 ChatGPT 直连登录');
+      secretValues.add(record.grant.accessToken);
+      return record.grant.accessToken;
+    },
+    transport: (url, init) => siwcTransport(url, init, botId),
+  });
+}
+
+function functionCallKey(item) {
+  if (item?.call_id) return 'call:' + item.call_id;
+  if (item?.id) return 'id:' + item.id;
+  return 'fallback:' + String(item?.name || '') + ':' + String(item?.arguments || '');
+}
+function rememberFunctionCall(calls, seen, item) {
+  if (!item || item.type && item.type !== 'function_call') return;
+  const key = functionCallKey(item);
+  if (!key || seen.has(key)) return;
+  seen.add(key);
+  calls.push(item);
+}
+
+class StdioMcp {
+  constructor(spec, env) {
+    this.spec = spec;
+    this.env = env;
+    this.proc = null;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.buf = '';
+    this.tools = [];
+    this.stderr = '';
+  }
+  writable() {
+    return !!(this.proc && this.proc.stdin && !this.proc.stdin.destroyed && this.proc.stdin.writable);
+  }
+  failAll(error) {
+    for (const [, p] of this.pending) p.reject(error);
+    this.pending.clear();
+  }
+  async start() {
+    this.proc = spawn(this.spec.command, this.spec.args, { env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc.stdout.on('data', (d) => this.onData(String(d)));
+    this.proc.stderr.on('data', (d) => { this.stderr = (this.stderr + String(d)).slice(-2000); });
+    this.proc.on('error', (e) => this.failAll(e));
+    this.proc.on('exit', () => this.failAll(new Error(this.spec.name + ' 已退出')));
+    try {
+      await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'bothive', version: BRIDGE_VERSION } }, 15000);
+      this.notify('notifications/initialized', {});
+      const listed = await this.request('tools/list', {}, 15000);
+      this.tools = listed.tools || [];
+    } catch (e) {
+      this.stop();
+      throw e;
+    }
+  }
+  onData(chunk) {
+    this.buf += chunk;
+    let i;
+    while ((i = this.buf.indexOf('\n')) >= 0) {
+      const line = this.buf.slice(0, i).trim();
+      this.buf = this.buf.slice(i + 1);
+      if (!line) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch (_) { continue; }
+      if (msg.id != null && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        p.cleanup?.();
+        if (msg.error) p.reject(new Error(msg.error.message || 'MCP 调用失败'));
+        else p.resolve(msg.result || {});
+      }
+    }
+  }
+  notify(method, params) {
+    if (this.writable()) this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+  }
+  request(method, params, timeoutMs, signal) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(Object.assign(new Error('已取消'), { name: 'AbortError' })); return; }
+      if (!this.writable()) { reject(new Error(this.spec.name + ' 不可写')); return; }
+      const t = setTimeout(() => {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.cleanup?.();
+        reject(new Error(this.spec.name + ' 超时'));
+      }, timeoutMs || 30000);
+      const onAbort = () => {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.cleanup?.();
+        reject(Object.assign(new Error('已取消'), { name: 'AbortError' }));
+      };
+      const cleanup = () => {
+        clearTimeout(t);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      this.pending.set(id, {
+        resolve: (v) => { cleanup(); resolve(v); },
+        reject: (e) => { cleanup(); reject(e); },
+        cleanup,
+      });
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    });
+  }
+  stop() {
+    this.failAll(new Error(this.spec.name + ' 已停止'));
+    try { this.proc?.stdin?.destroy(); } catch (_) {}
+    try { this.proc?.stdout?.destroy(); } catch (_) {}
+    try { this.proc?.stderr?.destroy(); } catch (_) {}
+    try { this.proc?.kill('SIGTERM'); } catch (_) {}
+    this.proc = null;
+  }
+}
+
+class DirectResponsesAdapter {
+  constructor(s, def) {
+    this.s = s;
+    this.def = def;
+    this.record = null;
+    this.client = null;
+    this.models = [];
+    this.mcp = [];
+    this.tools = [];
+    this.abort = null;
+    this.running = false;
+    this.history = [];
+  }
+  get alive() { return this.running; }
+  async start() {
+    const s = this.s;
+    this.record = await accessRecord();
+    if (this.record?.method !== 'siwc') throw new Error('请先使用 ChatGPT 直连登录');
+    secretValues.add(this.record.grant.accessToken);
+    this.client = await siwcClient(s.meta.botId);
+    this.models = await this.client.listModels(AbortSignal.timeout(20000));
+    const env = agentEnv('codex', null, s.meta.botId);
+    delete env.BOTHIVE_PLAN_TOKEN;
+    try {
+      for (const spec of mcpServersOf(s)) {
+        const mcp = new StdioMcp(spec, env);
+        this.mcp.push(mcp);
+        await mcp.start();
+        for (const tool of mcp.tools) this.tools.push({ mcp, tool });
+      }
+    } catch (e) {
+      for (const mcp of this.mcp) mcp.stop();
+      this.mcp = [];
+      this.tools = [];
+      throw e;
+    }
+    this.history = conversationFromLog(s);
+    if (!s.meta.resumeId) s.setMeta({ resumeId: 'direct-' + s.meta.id });
+    s.setMeta({ account: { type: 'siwc', email: this.record.grant.email || null, authMethod: 'siwc' } });
+    this.running = true;
+  }
+  async selectForTurn(requested) {
+    if (!this.models.length) this.models = await this.client.listModels(AbortSignal.timeout(20000));
+    const m = requested.model ? this.models.find((row) => row.id === requested.model || row.model === requested.model)
+      : this.models.find((row) => row.isDefault) || this.models[0];
+    if (!m) throw new Error('ChatGPT 直连未公布所选模型或默认模型，未发送');
+    const allowed = (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort || e.effort || e);
+    const effort = requested.effort || m.defaultReasoningEffort || '';
+    if (requested.effort && allowed.length && !allowed.includes(requested.effort))
+      throw new Error('ChatGPT 当前模型不支持所选思考强度，未发送');
+    return { model: m.model || m.id, effort, labelEffort: effort };
+  }
+  instructions() {
+    const s = this.s;
+    const parts = [];
+    if (s.meta.agentName) parts.push('你是 BotHive 里的 Agent「' + s.meta.agentName + '」。');
+    if (s.meta.instructions.trim()) parts.push(s.meta.instructions.trim());
+    if (hiveScopeOf(s) === BIX_PROFILE_SCOPE) parts.push('仅当此轮用户直接要求现在创建一个子 Bot，才可调用 bix_create_profile。它只提交等待人工确认的草稿。收到回执后结束本轮。');
+    if (scopeRoot(s)) parts.push('仅在本轮用户明确指定现有子 Bot 与任务目标时，才可用 bix_draft_handoff 提出任务说明。');
+    if (hiveScopeOf(s) === 'device') parts.push(HIVE_NOTE);
+    return parts.join('\n\n');
+  }
+  async prompt(text, choice) {
+    const s = this.s;
+    const model = choice ? choice.model : s.meta.model;
+    const effort = choice ? choice.effort : s.meta.effort;
+    const selected = await this.selectForTurn({ model, effort });
+    this.abort = new AbortController();
+    const signal = this.abort.signal;
+    const itemId = 'direct-' + rid('m');
+    s.emit('turn_start', { turnId: itemId });
+    const input = [];
+    const developer = this.instructions();
+    if (developer) input.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: developer }] });
+    for (const turn of this.history) input.push(turn);
+    input.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+    const tools = this.tools.map(({ tool }) => ({
+      type: 'function', name: tool.name, description: tool.description || '', parameters: tool.inputSchema || { type: 'object', properties: {} },
+    }));
+    let answer = '';
+    try {
+      let hitToolLimit = false;
+      for (let round = 0; round < 8; round++) {
+        signal.throwIfAborted();
+        const payload = {
+          model: selected.model, input, store: false, stream: true,
+          ...(selected.effort ? { reasoning: { effort: selected.effort } } : {}),
+          ...(tools.length ? { tools } : {}),
+        };
+        const response = await this.client.createResponse(payload, signal);
+        const api = await loadDirectApi();
+        const calls = [];
+        const seenCalls = new Set();
+        let completed = false;
+        try {
+          for await (const frame of api.iterateSse(response.body)) {
+            signal.throwIfAborted();
+            if (frame.type === 'done') break;
+            const ev = frame.event || {};
+            const type = frame.type;
+            if (type === 'response.output_text.delta' && ev.delta) {
+              answer += ev.delta;
+              s.emit('text', { itemId, delta: ev.delta }, { transient: true });
+            } else if ((type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning_text.delta') && ev.delta) {
+              s.emit('reasoning', { itemId, delta: ev.delta }, { transient: true });
+            } else if (type === 'response.output_item.done' && ev.item?.type === 'function_call') {
+              rememberFunctionCall(calls, seenCalls, ev.item);
+            } else if (type === 'response.failed' || type === 'error') {
+              throw new Error('ChatGPT 直连返回失败');
+            } else if (type === 'response.completed') {
+              completed = true;
+              const usage = ev.response?.usage;
+              if (usage) s.setMeta({ usage });
+              if (Array.isArray(ev.response?.output)) {
+                for (const item of ev.response.output) {
+                  if (!answer && item?.type === 'message') {
+                    const textOut = (item.content || []).map((c) => c.text || '').join('');
+                    if (textOut) answer = textOut;
+                  }
+                  if (item?.type === 'function_call') rememberFunctionCall(calls, seenCalls, item);
+                }
+              }
+            }
+          }
+        } finally { try { response.dispose?.(); } catch (_) {} }
+        if (!completed && !signal.aborted) throw new Error('ChatGPT 直连流未完成');
+        if (!calls.length) break;
+        if (round === 7) { hitToolLimit = true; break; }
+        for (const call of calls) {
+          input.push({ type: 'function_call', call_id: call.call_id || call.id, name: call.name, arguments: call.arguments || '{}' });
+          const output = await this.invokeTool(call, signal);
+          input.push({ type: 'function_call_output', call_id: call.call_id || call.id, output });
+        }
+      }
+      if (hitToolLimit) throw new Error('ChatGPT 直连达到工具调用轮次上限，未继续执行');
+      if (answer.trim()) {
+        s.settle(itemId, 'message', { text: answer });
+        s.turnText.push(answer);
+      }
+      this.history.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+      if (answer.trim()) this.history.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: answer }] });
+      return { status: 'completed', error: '' };
+    } catch (e) {
+      if (signal.aborted) return { status: 'interrupted', error: '已取消' };
+      return { status: 'failed', error: redact(String(e.message || e)) };
+    } finally {
+      this.abort = null;
+    }
+  }
+  async invokeTool(call, signal) {
+    signal.throwIfAborted();
+    const found = this.tools.find((row) => row.tool.name === call.name);
+    if (!found) return '未知工具';
+    let args = {};
+    try { args = JSON.parse(call.arguments || '{}'); } catch (_) { return '工具参数无效'; }
+    const result = await found.mcp.request('tools/call', { name: call.name, arguments: args }, 120000, signal);
+    const text = (result.content || []).map((c) => c.text || '').join('\n');
+    this.s.emit('tool', { itemId: call.call_id || call.id, name: call.name, title: call.name, status: result.isError ? 'failed' : 'done', detail: String(text).slice(0, 4000) });
+    return text || (result.isError ? '工具失败' : 'ok');
+  }
+  async interrupt() { this.abort?.abort(); }
+  async applySettings() {}
+  async stop() {
+    this.running = false;
+    this.abort?.abort();
+    cancelApprovals(this.s);
+    for (const mcp of this.mcp) mcp.stop();
+    this.mcp = [];
+    this.tools = [];
+  }
+}
+function conversationFromLog(s) {
+  const out = [];
+  for (const ev of s.log) {
+    if (ev.type === 'user' && ev.text) out.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: ev.text }] });
+    if (ev.type === 'message' && ev.text && !ev.plan) out.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: ev.text }] });
+  }
+  // The current user event is already in the log; the live prompt text is appended by prompt().
+  if (out.length && out[out.length - 1].role === 'user') out.pop();
+  return out.slice(-24);
 }
 
 class CodexAdapter {
@@ -3096,7 +3572,8 @@ function sessionOr404(res, id) {
 const routes = [];
 function route(method, pattern, fn) { routes.push({ method, re: new RegExp('^' + pattern.replace(/:([a-z]+)/g, '(?<$1>[^/]+)') + '$'), fn }); }
 
-route('GET', '/v1/health', async () => ({ ok: true, port: LISTEN_PORT, version: BRIDGE_VERSION, node: process.version, arch: ARCH, home: HOME, live: liveCount(), maxLive: MAX_LIVE, sessions: sessions.size }));
+route('GET', '/v1/health', async () => ({ ok: true, port: LISTEN_PORT, version: BRIDGE_VERSION, node: process.version, arch: ARCH, home: HOME, live: liveCount(), maxLive: MAX_LIVE, sessions: sessions.size, loginMethod: external?.method || '' }));
+route('GET', '/v1/diag', async () => guestDiag());
 // Local bootstrap checks only for files. Do not launch a provider (or its auto-updater) here.
 route('GET', '/v1/bix/inventory', async () => ({
   node: process.version, platform: process.platform, arch: ARCH,
@@ -4110,12 +4587,14 @@ if (require.main === module) {
       if (JSON.stringify(original) !== JSON.stringify(cleaned)) writeJson(GRANTS_FILE, cleaned);
     } catch (_) {}
   }
-  server.listen(PORT, '127.0.0.1', () => {
-    const port = server.address().port;
-    LISTEN_PORT = port;
-    log('bridge up', port);
-    console.log('BRIDGE_READY ' + port);
+  installGuestDns().finally(() => {
+    server.listen(PORT, '127.0.0.1', () => {
+      const port = server.address().port;
+      LISTEN_PORT = port;
+      log('bridge up', port);
+      console.log('BRIDGE_READY ' + port);
+    });
   });
 }
 
-module.exports = { idleExpired, activityFor, codexPolicy, claudePermissionMode, acpModeFor, contextFromCodex, diffTrees, autoDecision, MODES, resolveProxy };
+module.exports = { idleExpired, activityFor, codexPolicy, claudePermissionMode, acpModeFor, contextFromCodex, diffTrees, autoDecision, MODES, resolveProxy, StdioMcp, functionCallKey, rememberFunctionCall };

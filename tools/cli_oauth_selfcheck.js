@@ -86,16 +86,44 @@ globalThis.fetch=async (url,{body})=>{
 }
 `);
 async function main(){
- let child;
+ let child, mock;
  try {
-  child=spawn(process.execPath,[BRIDGE],{env:{HOME,PATH:process.env.PATH,BRIDGE_TOKEN:TOKEN,BOTHIVE_NET_PENDING:'1'},stdio:['ignore','pipe','inherit']});
+  const seen={posts:0,models:0};
+  mock=require('node:http').createServer((req,res)=>{
+    if(req.url==='/v1/models'){
+      seen.models++;
+      res.writeHead(200,{'Content-Type':'application/json'});
+      res.end(JSON.stringify({models:[
+        {slug:'fixture-dialog',display_name:'Dialog',visibility:'list',default_reasoning_level:'medium',supported_reasoning_levels:[{effort:'medium'},{effort:'high'}]},
+        {slug:'fixture-task',display_name:'Task',visibility:'list',default_reasoning_level:'low',supported_reasoning_levels:[{effort:'low'},{effort:'high'}]},
+        {slug:'wire-dialog',display_name:'Wire',visibility:'list',default_reasoning_level:'medium',supported_reasoning_levels:[{effort:'medium'},{effort:'high'}]},
+        {slug:'wire-task',display_name:'Wire Task',visibility:'list',default_reasoning_level:'low',supported_reasoning_levels:[{effort:'low'},{effort:'high'}]},
+      ]}));
+      return;
+    }
+    if(req.url==='/v1/responses' && req.method==='POST'){
+      seen.posts++;
+      if(!String(req.headers.authorization||'').startsWith('Bearer mock-')){res.writeHead(401);res.end('{"error":{"code":"invalid_token"}}');return;}
+      let body='';req.on('data',c=>body+=c);req.on('end',()=>{
+        const payload=JSON.parse(body||'{}');
+        res.writeHead(200,{'Content-Type':'text/event-stream'});
+        res.write('event: response.output_text.delta\ndata: '+JSON.stringify({type:'response.output_text.delta',delta:'actual '+(payload.model||'')+' '+(payload.reasoning?.effort||'')})+'\n\n');
+        res.write('event: response.completed\ndata: '+JSON.stringify({type:'response.completed',response:{status:'completed',output:[]}})+'\n\n');
+        res.end();
+      });
+      return;
+    }
+    res.writeHead(404);res.end();
+  });
+  await new Promise(r=>mock.listen(0,'127.0.0.1',r));
+  child=spawn(process.execPath,[BRIDGE],{env:{HOME,PATH:process.env.PATH,BRIDGE_TOKEN:TOKEN,BOTHIVE_NET_PENDING:'1',BOTHIVE_DIRECT_BASE_URL:'http://127.0.0.1:'+mock.address().port+'/v1'},stdio:['ignore','pipe','inherit']});
   const port=await new Promise((resolve,reject)=>{
    let buf='';const t=setTimeout(()=>reject(new Error('bridge timeout')),6000);
    child.once('exit',code=>{clearTimeout(t);reject(new Error('bridge exited '+code));});
    child.stdout.on('data',b=>{buf+=b;const m=/BRIDGE_READY (\d+)/.exec(buf);if(m){clearTimeout(t);resolve(+m[1]);}});
   });
   const api=async (p,body,code=200)=>{
-   const r=await fetch('http://127.0.0.1:'+port+p,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(6000)});
+   const r=await fetch('http://127.0.0.1:'+port+p,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(15000)});
    const j=await r.json();assert.equal(r.status,code,p+' '+JSON.stringify(j));return j;
   };
   await api('/v1/net',{global:{url:''}});
@@ -166,9 +194,16 @@ async function main(){
     let result;
     for(let i=0;i<80;i++){result=await api('/v1/sessions/'+parent.id+'/turn?clientMsgId='+cid);if(result.done)break;await delay(40)}
     assert(result.done,JSON.stringify(result));
-    const prompts=read(codexHome,'codex-wire.jsonl').filter(r=>r.prompt);
-    assert.equal(prompts.length,method==='pi'?2:1,JSON.stringify(result));
-    assert(prompts.at(-1).authenticated);
+    const prompts=fs.existsSync(path.join(codexHome,'codex-wire.jsonl'))?read(codexHome,'codex-wire.jsonl').filter(r=>r.prompt):[];
+    if(method==='pi'){
+      // SIWC no longer writes a Codex prompt, so the shared wire log only has this Pi turn.
+      assert.equal(prompts.length,1,JSON.stringify(result));
+      assert(prompts.at(-1).authenticated);
+    }else{
+      assert.equal(prompts.length,0,JSON.stringify(result));
+      assert.match(String(result.turn?.text||''),/actual /);
+      assert.equal((await api('/v1/health')).version,'0.9.2-hotfix.17-direct');
+    }
     if(method==='pi'){
       const direct=await begin('siwc');
       fs.writeFileSync(path.join(HOME,'authorize'),direct.url);
@@ -184,6 +219,6 @@ async function main(){
     assert(!fs.existsSync(path.join(HOME,'.bothive-cli/chatgpt-private.json')));
     console.log(method,'login, account, authenticated turn, logout OK');
   }
- } finally {child?.kill();fs.rmSync(HOME,{recursive:true,force:true})}
+ } finally {child?.kill();mock?.close();fs.rmSync(HOME,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

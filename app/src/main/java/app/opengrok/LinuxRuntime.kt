@@ -438,26 +438,72 @@ internal object LinuxRuntime {
     }
 
     // A long-lived guest can outlive the Wi-Fi or VPN used at installation.
+    // musl Codex ignores glibc `options no-aaaa`; never write that flag.
+    @Volatile private var dnsWatch: android.net.ConnectivityManager.NetworkCallback? = null
+    @Volatile private var dnsWatchRoot: File? = null
+    @Volatile private var dnsWatchCtx: Context? = null
+
+    private fun usableDns(addresses: List<java.net.InetAddress>): List<String> =
+        addresses.filterNot { it.isAnyLocalAddress || it.isLinkLocalAddress || it.isMulticastAddress }
+            .mapNotNull { it.hostAddress }.filter { it.matches(Regex("[0-9a-fA-F:.]+")) }
+            .distinct()
+            .sortedBy { if (':' in it) 1 else 0 }
+            .take(3)
+
+    private fun writeGuestResolv(rootfs: File, servers: List<String>) {
+        val etc = File(rootfs, "etc")
+        if (!etc.isDirectory || etc.canonicalFile != etc.absoluteFile) return
+        val chosen = servers.ifEmpty { listOf("223.5.5.5", "1.1.1.1") }
+        val tmp = java.nio.file.Files.createTempFile(etc.toPath(), ".resolver-", ".tmp")
+        try {
+            tmp.toFile().writeText(chosen.joinToString("\n") { "nameserver $it" } + "\noptions timeout:2 attempts:2\n")
+            java.nio.file.Files.move(tmp, File(etc, "resolv.conf").toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            java.nio.file.Files.deleteIfExists(tmp)
+        }
+    }
+
     @Synchronized
     fun refreshCliDns(ctx: Context, rootfs: File) {
         runCatching {
             val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
             val network = cm.activeNetwork ?: return
-            val servers = cm.getLinkProperties(network)?.dnsServers.orEmpty()
-                .filterNot { it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isMulticastAddress }
-                .mapNotNull { it.hostAddress }.filter { it.matches(Regex("[0-9a-fA-F:.]+")) }
-                .distinct().take(3)
-            if (servers.isEmpty()) return
-            val etc = File(rootfs, "etc")
-            if (!etc.isDirectory || etc.canonicalFile != etc.absoluteFile) return
-            val tmp = java.nio.file.Files.createTempFile(etc.toPath(), ".resolver-", ".tmp")
-            try {
-                tmp.toFile().writeText(servers.joinToString("\n") { "nameserver $it" } + "\noptions timeout:2 attempts:2\n")
-                java.nio.file.Files.move(tmp, File(etc, "resolv.conf").toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                java.nio.file.Files.deleteIfExists(tmp)
+            val servers = usableDns(cm.getLinkProperties(network)?.dnsServers.orEmpty())
+            writeGuestResolv(rootfs, servers)
+        }
+    }
+
+    @Synchronized
+    fun watchCliDns(ctx: Context, rootfs: File) {
+        unwatchCliDns()
+        refreshCliDns(ctx, rootfs)
+        val app = ctx.applicationContext
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { refreshCliDns(app, rootfs) }
+            override fun onLinkPropertiesChanged(network: android.net.Network, linkProperties: android.net.LinkProperties) {
+                refreshCliDns(app, rootfs)
             }
+            override fun onLost(network: android.net.Network) { refreshCliDns(app, rootfs) }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
+            .onSuccess {
+                dnsWatch = callback
+                dnsWatchRoot = rootfs
+                dnsWatchCtx = app
+            }
+    }
+
+    @Synchronized
+    fun unwatchCliDns() {
+        val callback = dnsWatch ?: return
+        val ctx = dnsWatchCtx
+        dnsWatch = null
+        dnsWatchRoot = null
+        dnsWatchCtx = null
+        if (ctx != null) runCatching {
+            ctx.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
         }
     }
 
@@ -479,7 +525,7 @@ internal object LinuxRuntime {
             }
         }
         if (servers.isEmpty()) servers.addAll(listOf("223.5.5.5", "1.1.1.1"))
-        resolv.writeText(servers.joinToString("\n") { "nameserver $it" } + "\n")
+        resolv.writeText(servers.sortedBy { if (':' in it) 1 else 0 }.joinToString("\n") { "nameserver $it" } + "\noptions timeout:2 attempts:2\n")
     }
 
     // ---- running commands ----
