@@ -55,7 +55,7 @@ internal fun BixHandoffReviewCard(
                 Icon(Ic.Tree, null, tint = HiveColors.accentInk, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("委派待批准", style = HiveType.bodyStrong, color = HiveColors.accentInk,
+                Text("等你看一眼再交给对方", style = HiveType.bodyStrong, color = HiveColors.accentInk,
                     modifier = Modifier.semantics { heading() })
                 Text(draft.targetName.ifBlank { "子 Bot 尚未核实" }, style = HiveType.headline,
                     color = HiveColors.ink, modifier = Modifier.testTag("bix-handoff-target"))
@@ -73,21 +73,21 @@ internal fun BixHandoffReviewCard(
                 .padding(start = 12.dp, top = 12.dp, end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            BixHandoffReviewSection("你的原始目标", draft.requestedTask, "bix-handoff-goal")
+            BixHandoffReviewSection("这次要做的事", draft.requestedTask, "bix-handoff-goal")
             HorizontalDivider(color = HiveColors.hairline)
             BixHandoffReviewSection("Bix 写的任务简报", draft.brief, "bix-handoff-brief")
             Text("简报结束", style = HiveType.caption, color = HiveColors.ink2,
                 modifier = Modifier.testTag("bix-handoff-review-end"))
         }
         if (!reachedEnd) Text("滚动到简报末尾后可批准。", style = HiveType.caption, color = HiveColors.ink2)
-        Text("批准前不会发送。批准后仅向这个子 Bot 发送简报，结果会注明来源。",
+        Text("你点头之前不会发出去。同意后只把这份说明交给这位助手，回复会回到这里。",
             style = HiveType.caption, color = HiveColors.ink2)
         if (issue.isNotBlank()) Text(LeakGuard.mask(issue.take(500)), style = HiveType.caption,
             color = HiveColors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        HiveButton(if (busy) "正在核对委派" else "批准委派",
+        HiveButton(if (busy) "正在核对" else "同意交给他",
             modifier = Modifier.fillMaxWidth().testTag("bix-handoff-approve"),
             icon = Ic.Send, enabled = canApprove, onClick = onApprove)
-        HiveButton("不委派", modifier = Modifier.fillMaxWidth().testTag("bix-handoff-decline"),
+        HiveButton("先不交", modifier = Modifier.fillMaxWidth().testTag("bix-handoff-decline"),
             kind = HiveButtonKind.Secondary, enabled = !busy, onClick = onDismiss)
     }
 }

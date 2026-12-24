@@ -91,13 +91,15 @@ internal class CliBridgeRejected(val status: Int, message: String) : IOException
 
 internal data class CliChatEnvelope(val lease: CliChatLease, val id: String, val text: String,
     val selection: BixCliSelection? = null, val draftText: String = text, val profileIntent: Boolean = false,
-    val handoff: BixHandoffIntent.Request? = null) {
+    val handoff: BixHandoffIntent.Request? = null, val roster: JSONArray? = null) {
     fun json() = JSONObject().put("clientMsgId", id).put("text", text).put("bridgeInstance", lease.bridge).apply {
-        if (selection != null || profileIntent || handoff != null) put("botId", lease.owner.botId).put("engine", lease.owner.engine)
+        if (selection != null || profileIntent || handoff != null || roster != null)
+            put("botId", lease.owner.botId).put("engine", lease.owner.engine)
         selection?.let { put("selection", it.json()) }
         if (profileIntent) put("profileIntent", true)
         handoff?.let { put("handoffIntent", JSONObject().put("targetId",it.targetId)
             .put("targetName",it.targetName).put("requestedTask",it.requestedTask)) }
+        roster?.let { put("roster", it) }
     }
 }
 

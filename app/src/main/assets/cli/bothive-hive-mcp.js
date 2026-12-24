@@ -4,9 +4,8 @@
  * (and a 管理 Agent's) when that agent runs on Codex / Claude Code / Antigravity (v0.9.2).
  *
  * The Device Agent retains its original management tools. A Bix foreground Agent only gets
- * bix_create_profile: a name + instruction draft. The root also receives bix_draft_handoff, which
- * only prepares one reviewed task brief. Both reply immediately; no send, wait, or permissions.
- * The two scopes never mix, and a draft receipt is not a profile-creation receipt.
+ * draft tools. The root also receives handoff and group drafts. Both reply immediately;
+ * no send, wait, or permissions. A draft receipt is not a completed action.
  *
  * Usage: node bothive-hive-mcp.js <sessionId> <tokenFile> <bridgePort> <scope>
  * Node 18+ built-ins only. No secret is printed.
@@ -18,7 +17,6 @@ const http = require('http');
 const SESSION = process.argv[2] || '';
 const TOKEN_FILE = process.argv[3] || '';
 const PORT = parseInt(process.argv[4] || '0', 10);
-// Unknown/obsolete scope is inert, never upgraded to device management.
 const DEVICE_SCOPE = !process.argv[5] || process.argv[5] === 'device';
 const PROFILE_SCOPE = process.argv[5] === 'bix-profile';
 const ROOT_SCOPE = PROFILE_SCOPE && process.argv[6] === 'root';
@@ -39,52 +37,99 @@ const TOOLS = [
 
 const PROFILE_TOOL = {
   name: 'bix_create_profile',
-  description: '仅在用户本轮直接叫你现在创建一个子 Bot 时，提议一个新子 Bot 的名字和长期指令。立即收到草稿已记录的回执后结束本轮，由 BotHive App 审核。不派活、不联络其他 Bot、不授予权限，也不能把草稿回执说成已经创建。',
+  description: '用户这轮明确想新建一位助手时，先记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。不要把这件事说成已经完成，也不要顺手派活。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['name','instructions'],
     properties: {
-      name: { ...str('子 Bot 的名字'), minLength: 1, maxLength: 32 },
-      instructions: { ...str('长期角色与行为指令，不含凭据，不是一次性任务'), minLength: 1, maxLength: 3200 },
+      name: { ...str('这位助手的名字'), minLength: 1, maxLength: 32 },
+      instructions: { ...str('长期分工和做事方式，不要写密码或一次性任务'), minLength: 1, maxLength: 3200 },
     },
   },
 };
 const HANDOFF_TOOL = {
   name: 'bix_draft_handoff',
-  description: '仅在本轮用户明确指定一个现有子 Bot 和一次工作时，写一份可供审核的任务说明。不能改接收人，不能写凭据、直接派发、取子 Bot 结果或授予权限。草稿回执后结束本轮，等 App 让用户确认。',
+  description: '用户想把一件具体的事交给现有助手时，按当前名录选定对方，写一份简短说明。对方是谁用 targetId 或 targetName 指定。记下后等用户确认，不要自己去叫人，也不要等待结果。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['brief'],
-    properties: { brief: { ...str('根据当前明确目标写一份简短任务说明和验收标准'), minLength: 1, maxLength: 3000 } } },
+    properties: {
+      targetId: { ...str('名录里的助手 id'), minLength: 1, maxLength: 64 },
+      targetName: { ...str('名录里的助手名字'), minLength: 1, maxLength: 32 },
+      brief: { ...str('要交给对方的事情和怎样算做完'), minLength: 1, maxLength: 3000 },
+    } },
 };
-function visibleTools() { return DEVICE_SCOPE ? TOOLS : ROOT_SCOPE ? [PROFILE_TOOL,HANDOFF_TOOL] : PROFILE_SCOPE ? [PROFILE_TOOL] : []; }
+const GROUP_TOOL = {
+  name: 'bix_draft_group',
+  description: '用户想让几位现有助手一起做事时，提议群名、成员和第一轮分工。记下后等用户确认。不要自己建群，也不要连续追问成员。',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'members', 'brief'],
+    properties: {
+      name: { ...str('协作群的名字'), minLength: 1, maxLength: 32 },
+      members: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'object', additionalProperties: false,
+        properties: { id: str('成员 id'), name: str('成员名字') } } },
+      brief: { ...str('第一轮分工和怎样算做完'), minLength: 1, maxLength: 3000 },
+    } },
+};
+function fallbackTools() { return DEVICE_SCOPE ? TOOLS : ROOT_SCOPE ? [HANDOFF_TOOL, GROUP_TOOL] : PROFILE_SCOPE ? [] : []; }
 
 function token() {
   try { return fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch (_) { return ''; }
 }
 
+function visibleTools() {
+  if (DEVICE_SCOPE) return Promise.resolve(TOOLS);
+  return new Promise((resolve) => {
+    const tok = token();
+    if (!SESSION || !tok || !PORT) { resolve(fallbackTools()); return; }
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: '/v1/hive/tools?sessionId=' + encodeURIComponent(SESSION),
+      method: 'GET', timeout: 4000, headers: { 'X-Hive-Token': tok } }, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { data += d; });
+      res.on('end', () => {
+        try {
+          const j = JSON.parse(data);
+          if (res.statusCode === 200 && Array.isArray(j.tools)) { resolve(j.tools); return; }
+        } catch (_) {}
+        resolve(fallbackTools());
+      });
+    });
+    req.on('error', () => resolve(fallbackTools()));
+    req.on('timeout', () => { req.destroy(); resolve(fallbackTools()); });
+    req.end();
+  });
+}
+
+function humanError(status, detail) {
+  if (status === 401) return '这边的连接已经失效，请回到 App 重新打开对话。';
+  if (status === 403) return '这件事这轮还不能做。你可以先跟用户确认他到底想新建助手、把活交给谁，还是只是聊聊。';
+  if (status === 409) return '已经有一份待确认的提议，先等用户处理完这一份。';
+  if (detail) return '这次没能记下：' + detail;
+  return '这次没能记下，请稍后再试。';
+}
+
 /** One call to the bridge. http.request (not fetch): a bot_send may legitimately wait for an hour. */
 function bridgeCall(tool, args, signal) {
   return new Promise((resolve) => {
-    const draftId = tool === HANDOFF_TOOL.name ? /^d_[a-f0-9]{12}$/ : /^h_[a-f0-9]{12}$/;
+    const draftId = tool === HANDOFF_TOOL.name ? /^d_[a-f0-9]{12}$/ : tool === GROUP_TOOL.name ? /^g_[a-f0-9]{12}$/ : /^h_[a-f0-9]{12}$/;
     const tok = token();
-    if (!SESSION || !tok || !PORT) { resolve({ text: 'bothive-hive 没有配置好（缺少会话或令牌），请在 BotHive 里重启 CLI 桥', isError: true }); return; }
+    if (!SESSION || !tok || !PORT) { resolve({ text: '助手这边还没连上，请在 BotHive 里重新打开对话。', isError: true }); return; }
     const body = JSON.stringify({ sessionId: SESSION, tool, arguments: args || {} });
     const req = http.request({ host: '127.0.0.1', port: PORT, path: '/v1/hive/call', method: 'POST', timeout: 0, signal,
       headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'X-Hive-Token': tok } }, (res) => {
       let data = '';
       res.setEncoding('utf8');
       res.on('data', (d) => { data += d; });
-      res.on('error', () => resolve({ text: 'CLI 桥没有返回创建结果', isError: true }));
+      res.on('error', () => resolve({ text: '没有收到确认结果，请稍后再试。', isError: true }));
       res.on('end', () => {
         let j = null;
         try { j = JSON.parse(data); } catch (_) {}
-        if (res.statusCode !== 200) resolve({ text: `BotHive 拒绝了这次调用（HTTP ${res.statusCode}${j && j.error ? '：' + j.error : ''}）`, isError: true });
+        if (res.statusCode !== 200) resolve({ text: humanError(res.statusCode, j && j.error), isError: true });
         else if (PROFILE_SCOPE && !(j && (j.isError === true ||
             j.draftRecorded === true && j.needsApproval === true && draftId.test(j.draftId || ''))))
-          resolve({ text: 'BotHive 没有确认草稿已记录', isError: true });
+          resolve({ text: '还没确认这份提议已经记下，请稍后再试。', isError: true });
         else resolve({ text: String((j && j.text) || ''), isError: !!(j && j.isError),
           ...(PROFILE_SCOPE && j?.draftRecorded === true ? { receipt: { draftRecorded: true, needsApproval: true,
             draftId: j.draftId, ...(typeof j.name === 'string' ? { name: j.name } : {}), expiresAt: j.expiresAt } } : {}) });
       });
     });
-    req.on('error', (e) => resolve({ text: '连不上 BotHive 的 CLI 桥：' + (e.code || e.message), isError: true }));
+    req.on('error', () => resolve({ text: '暂时连不上本机助手服务，请稍后再试。', isError: true }));
     req.end(body);
   });
 }
@@ -101,10 +146,13 @@ async function handle(m) {
   if (m.method === 'initialize') {
     return reply(m.id, { protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'bothive-hive', version: '0.9.2' } });
   }
-  if (m.method === 'tools/list') return reply(m.id, { tools: visibleTools() });
+  if (m.method === 'tools/list') return reply(m.id, { tools: await visibleTools() });
   if (m.method === 'tools/call') {
     const name = m.params && m.params.name;
-    if (!visibleTools().some((t) => t.name === name)) return reply(m.id, { content: [{ type: 'text', text: '未知工具 ' + name }], isError: true });
+    const tools = await visibleTools();
+    if (!tools.some((t) => t.name === name) && !(ROOT_SCOPE && [PROFILE_TOOL.name, HANDOFF_TOOL.name, GROUP_TOOL.name].includes(name)) &&
+        !(PROFILE_SCOPE && name === PROFILE_TOOL.name))
+      return reply(m.id, { content: [{ type: 'text', text: '这件事现在做不了。' }], isError: true });
     const ac = PROFILE_SCOPE ? new AbortController() : null;
     if (ac) active.set(m.id, ac);
     try {
@@ -120,6 +168,7 @@ async function handle(m) {
 
 if (require.main === module) {
   let buf = '';
+  process.stdin.on('error', () => {});
   process.stdin.on('data', (d) => {
     buf += d;
     let i;

@@ -319,7 +319,7 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
                 if (b.replace) rows.clear()
                 for (i in 0 until b.events.length()) b.events.optJSONObject(i)?.let { event ->
                     CliTranscript.apply(rows, event)
-                    if (event.optString("type") in setOf("profile_draft", "handoff_draft", "turn_end")) profileTick++
+                    if (event.optString("type") in setOf("profile_draft", "handoff_draft", "group_draft", "turn_end")) profileTick++
                 }
                 sid = b.lease.id
                 meta = b.meta
@@ -340,6 +340,7 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
     val spoken = if (isBot) CliTranscript.spoken(rows, store.chat(chatKey)) else rows
     val approval = if (isBot) store.bixDelegation.inlineDraft(botId) else null
     val handoffDraft = if (bot.bixRoot) store.bixHandoff.drafts[botId] else null
+    val groupDraft = if (bot.bixRoot) store.bixGroup.drafts[botId] else null
     val bridgeState = meta?.optString("state").orEmpty()
     LaunchedEffect(owner, lease?.id, lease?.bridge, profileTick, bridgeState) {
         val current = lease
@@ -349,8 +350,12 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
         val current = lease
         if (bot.bixRoot && current != null) store.bixHandoff.syncNative(botId,current)
     }
-    LaunchedEffect(spoken.size, approval?.id, handoffDraft?.id) {
-        if (approval != null || handoffDraft != null) {
+    LaunchedEffect(bot.bixRoot, owner, lease?.id, lease?.bridge, profileTick, bridgeState) {
+        val current = lease
+        if (bot.bixRoot && current != null) store.bixGroup.syncNative(botId, current)
+    }
+    LaunchedEffect(spoken.size, approval?.id, handoffDraft?.id, groupDraft?.id) {
+        if (approval != null || handoffDraft != null || groupDraft != null) {
             val count = snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > spoken.size }
             listState.scrollToItem(count - 1)
         } else if (spoken.isNotEmpty()) listState.animateScrollToItem(spoken.lastIndex)
@@ -389,23 +394,6 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             val previousHuman = if (native != null && native.at >= (local?.time ?: 0L)) native.text else local?.text
             if (store.bixRelay.fromComposer(botId, text, previousHuman)) input = ""
             else sendIssue = "已有一条转交在确认，当前草稿已保留。"
-            return@send
-        }
-        if (bot.bixRoot) store.bixHandoff.request(bot,text)?.let { request ->
-            val issue = store.bixHandoff.unavailable(bot,request)
-            if (issue != null) { sendIssue = issue; return@send }
-            if (useDialogue) {
-                sendIssue = "独立 API 对话不能创建原生 CLI 委派。切回原生对话，或明确转交原话；草稿已保留。"
-                return@send
-            }
-            val current = lease?.takeIf { connected }
-            val pick = store.bixDialogue.cliSelection(bot,BixLane.DIALOGUE)
-            if (current == null || pick == null) {
-                sendIssue = "原生对话连接或所选对话模型尚不可验证；草稿已保留。"
-                return@send
-            }
-            if (CliAgents.submitChat(store,bot,current,text,false,pick,text,handoff=request)) input = ""
-            else sendIssue = "没有提交委派草稿；请等当前发送结束后重试。"
             return@send
         }
         val profile = isBot && BixProfileIntent.parse(text) != null
@@ -541,6 +529,7 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             }
             if (approval != null) item(key = "profile:" + approval.id) { BixInlineProfileApproval(store, approval) }
             if (handoffDraft != null) item(key = "handoff:" + handoffDraft.id) { reviewHandoff(store, handoffDraft) }
+            if (groupDraft != null) item(key = "group:" + groupDraft.id) { reviewGroup(store, groupDraft) }
             if (!isBot) item { ApprovalCards(store, chatKey) }
             if (running && spoken.none { it.kind == "approval" && it.resolved.isEmpty() } && spoken.lastOrNull()?.streaming != true)
                 item { BixTip(if (isBot) "正在等待回复" else lastStepOf(rows), BixAction.Coding) }

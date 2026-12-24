@@ -735,6 +735,7 @@ class Store(private val ctx: Context) {
     internal val bixDelegation = BixDelegation(this)
     internal val bixRelay = BixRelay(this)
     internal val bixHandoff = BixHandoff(this)
+    internal val bixGroup = BixGroup(this)
     private val file = File(ctx.filesDir, "state.json")
     val persistenceError = mutableStateOf<String?>(null)
     private val writeMutex = Mutex()
@@ -1360,6 +1361,7 @@ class Store(private val ctx: Context) {
     fun addGroup(g: Group): String? {
         if (g.memberIds.any { it in changingBots || anyBot(it) == null }) return "有助手已释放或正在切换状态"
         GroupRules.validate(g.memberIds)?.let { return it }
+        if (groups.any { it.id == g.id }) return "这个群已经存在"
         groups.add(g); save()
         return null
     }
@@ -1600,7 +1602,7 @@ class Store(private val ctx: Context) {
                     chatId.startsWith("bot:") -> listOfNotNull(bot(chatId.removePrefix("bot:")))
                     chatId.startsWith("group:") ->
                         groups.firstOrNull { it.id == chatId.removePrefix("group:") }
-                            ?.memberIds?.mapNotNull { bot(it) } ?: emptyList()
+                            ?.memberIds?.mapNotNull { id -> bot(id)?.takeIf { it.id !in changingBots } } ?: emptyList()
                     else -> emptyList()
                 }
                 // imageNames: resend reuses images already on disk, no re-processing needed.

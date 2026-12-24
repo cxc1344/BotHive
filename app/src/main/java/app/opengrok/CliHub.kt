@@ -147,20 +147,26 @@ internal object CliHub {
             note(out.lines().take(4).joinToString(" | "))
         }
         val nodeRel = ensureNode(ctx, rootfs)
+        BixRuntime.ensureCertPem(rootfs)
         setPhase("starting", "启动 CLI 桥")
         val bridgeDir = File(rootfs, "root/.bothive-cli").apply { mkdirs() }
-        for (f in listOf("cli-bridge.js", "bothive-oauth.mjs", "pi-callback-server.mjs", "pi-device-code.mjs", "pi-oauth-page.mjs", "pi-openai-codex.mjs", "pi-pkce.mjs", "pi-provider-env.mjs", "bothive-siwc.mjs", "bothive-http.js", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
+        for (f in listOf("cli-bridge.js", "bothive-oauth.mjs", "pi-callback-server.mjs", "pi-device-code.mjs", "pi-oauth-page.mjs", "pi-openai-codex.mjs", "pi-pkce.mjs", "pi-provider-env.mjs", "bothive-siwc.mjs", "bothive-http.js", "bothive-dns.mjs", "bothive-direct-responses.mjs", "bothive-computer-mcp.js", "bothive-hive-mcp.js")) {
             ctx.assets.open("cli/$f").use { input -> File(bridgeDir, f).outputStream().use { input.copyTo(it) } }
         }
         val tok = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val binds = listOf(botsDir(ctx).absolutePath to "/bots")
-        LinuxRuntime.refreshCliDns(ctx, rootfs)
+        LinuxRuntime.watchCliDns(ctx, rootfs)
+        val ca = File(rootfs, "etc/ssl/certs/ca-certificates.crt")
         val proc = LinuxRuntime.spawnLong(
             ctx, BOT_ID, rootfs, ws,
             CliNet.bridgeCommand(nodeRel),
             binds,
             mapOf("BRIDGE_PORT" to "0", "BRIDGE_TOKEN" to tok, "BRIDGE_MAX_AGENTS" to "4",
-                "BRIDGE_DEVICE_WORKSPACE" to CliAgents.DEVICE_WORKSPACE) + CliNet.launchEnv()
+                "BRIDGE_DEVICE_WORKSPACE" to CliAgents.DEVICE_WORKSPACE) + CliNet.launchEnv() +
+                if (ca.isFile) mapOf(
+                    "SSL_CERT_FILE" to "/etc/ssl/certs/ca-certificates.crt",
+                    "NODE_EXTRA_CA_CERTS" to "/etc/ssl/certs/ca-certificates.crt",
+                ) else emptyMap()
         )
         synchronized(processLock) { process = proc }
         val ready = java.util.concurrent.CompletableFuture<Int>()
@@ -289,9 +295,12 @@ internal object CliHub {
             if (resetPhase) setPhase("stopped", "")
             endpoint = null
             process.also { process = null }
-        } ?: return
-        runCatching { p.destroy() }
-        runCatching { if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() }
+        }
+        if (p != null) {
+            runCatching { p.destroy() }
+            runCatching { if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() }
+        }
+        LinuxRuntime.unwatchCliDns()
     }
 
     fun stop() = stopProcess(resetPhase = true)

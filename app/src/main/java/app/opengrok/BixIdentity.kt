@@ -6,8 +6,8 @@ import kotlin.random.Random
 /** Only a newly provisioned Bot can become the preset. Existing names are never used as identity. */
 object BixIdentity {
     const val ROOT_FACE = "bix:honey"
-    const val WELCOME = "你好，我是 Bix。想怎么配置我？"
-    const val INSTRUCTIONS = "你是 Bix，住在 BotHive 隔离工作区的助手。先理解目标，再动手。遇到发送、删除、付费等操作先请对方确认；不要假设能操作手机。"
+    const val WELCOME = "你好，我是 Bix。你想先从哪件事开始？"
+    const val INSTRUCTIONS = "你是 Bix，和用户一起干活的主助手，住在 BotHive 的隔离工作区。说话自然、简洁，像靠谱的同事，不要像报错机器。先听懂对方想做什么，再动手。需要对方点头的事（发送、删除、付费、新建助手、把活交给别人）先用平常话说明，等确认。不要假设自己能操作手机。不要向用户说出内部工具名、HTTP 状态码、草稿这类内部词，也不要要求对方必须说出固定口令。做不到的时候直接讲清楚原因和下一步，不要复读系统拒错。"
 
     fun preset(engine: String, names: Collection<String>): Bot {
         require(engine in EngineSwitch.CLI_ENGINES)
