@@ -17,7 +17,7 @@ internal object BixProfileIntent {
         RegexOption.IGNORE_CASE
     )
     internal fun isTemporaryCreate(fragment: String): Boolean = temporary.matches(fragment.trim())
-    internal const val DEFAULT_ROLE = "你是本机隔离环境中的独立助手。只处理用户明确交给你的任务，如实报告实际结果；需要批准的操作请等待确认。"
+    internal const val DEFAULT_ROLE = "你是用户这边的独立助手。只做明确交给你的事，做完如实说结果。需要确认的操作先停下来等对方点头。说话自然，不要提内部工具名或状态码。"
 
     private val withdrawal = Regex("""(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)|\b(?:please\s+)?(?:do not|don't|never|cancel)\s+(?:create|add|make)\b""", RegexOption.IGNORE_CASE)
     private val nameTag = Regex("(?:名字|名称|昵称|name)\\s*(?:叫|为|是)?\\s*[:：=]\\s*|叫做?\\s*", RegexOption.IGNORE_CASE)

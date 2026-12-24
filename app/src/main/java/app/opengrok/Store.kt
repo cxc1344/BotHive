@@ -735,6 +735,7 @@ class Store(private val ctx: Context) {
     internal val bixDelegation = BixDelegation(this)
     internal val bixRelay = BixRelay(this)
     internal val bixHandoff = BixHandoff(this)
+    internal val bixGroup = BixGroup(this)
     private val file = File(ctx.filesDir, "state.json")
     val persistenceError = mutableStateOf<String?>(null)
     private val writeMutex = Mutex()
@@ -1600,7 +1601,7 @@ class Store(private val ctx: Context) {
                     chatId.startsWith("bot:") -> listOfNotNull(bot(chatId.removePrefix("bot:")))
                     chatId.startsWith("group:") ->
                         groups.firstOrNull { it.id == chatId.removePrefix("group:") }
-                            ?.memberIds?.mapNotNull { bot(it) } ?: emptyList()
+                            ?.memberIds?.mapNotNull { id -> bot(id)?.takeIf { it.id !in changingBots } } ?: emptyList()
                     else -> emptyList()
                 }
                 // imageNames: resend reuses images already on disk, no re-processing needed.

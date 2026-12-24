@@ -105,7 +105,8 @@ object CliAgents {
             profileIntent && (bot.id == AGENT_ID || BixProfileIntent.parse(text) == null) ||
             handoff != null && (profileIntent || !bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
                 !store.appVisible || store.visibleBot.value != bot.id || store.bixHandoff.request(bot,text) != handoff)) return false
-        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff)
+        val roster = if (bot.bixRoot) BixRoster.json(store) else null
+        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff, roster)
         chatSubmissions[key] = CliChatSubmission(m)
         store.touchBot(bot.id)
         store.scope.launch {
@@ -200,8 +201,9 @@ object CliAgents {
      * rule to answer only when it has something to add. Returns "" when it passes.
      */
     suspend fun groupTurn(store: Store, groupName: String, bot: Bot, latest: String, fromName: String): String {
+        val role = BixRoster.roleOf(bot)
         val prompt = "【群聊「$groupName」】$fromName：$latest\n\n" +
-            "规则：你是群里的「${bot.name}」。只有在你确实有新的、有用的内容时才回复（结论、进展、需要别人做的事）；没有就只回复 [PASS]。"
+            "你是群里的「${bot.name}」，平时负责：$role。只回答和你职责相关的部分；没有新内容就只回复 [PASS]。不要替别人做决定，也不要继续拉人。"
         val r = send(store, bot.id, prompt, "群聊 · $groupName", wait = true, timeoutSec = 900)
         val t = r.text.trim()
         return when {

@@ -47,9 +47,10 @@ internal class BixHandoff(private val store: Store) {
 
     private fun targets() = store.bots.filter { BixRetention.eligible(it) && local(it) && identity.matches(it.id) }
     private fun target(id: String) = targets().singleOrNull { it.id == id }
+    private fun roster() = targets().map { BixHandoffIntent.Target(it.id, it.name, BixRoster.roleOf(it)) }
 
     fun request(owner: Bot, text: String): BixHandoffIntent.Request? = if (!owner.bixRoot) null else
-        BixHandoffIntent.parse(text, targets().map { BixHandoffIntent.Target(it.id, it.name) })
+        BixHandoffIntent.parse(text, roster())
 
     fun unavailable(owner: Bot, r: BixHandoffIntent.Request): String? {
         val child = target(r.targetId) ?: return "这位子 Bot 目前不在可用的本机列表。"
@@ -162,7 +163,7 @@ internal class BixHandoff(private val store: Store) {
         val id = json.optString("id")
         val child = target(json.optString("targetId"))?.takeIf { it.isCli && it.name == json.optString("targetName") } ?: return null
         val human = json.optString("humanId")
-        val requested = json.optString("requestedTask")
+        val requested = json.optString("requestedTask").ifBlank { json.optString("brief") }
         val brief = BixHandoffIntent.safeBrief(json.optString("brief")) ?: return null
         val created = json.optLong("createdAt")
         val expiry = json.optLong("expiresAt")

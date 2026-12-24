@@ -202,7 +202,7 @@ async function main(){
     }else{
       assert.equal(prompts.length,0,JSON.stringify(result));
       assert.match(String(result.turn?.text||''),/actual /);
-      assert.equal((await api('/v1/health')).version,'0.9.2-hotfix.17-direct');
+      assert.equal((await api('/v1/health')).version,'0.9.2-hotfix.18-bix');
     }
     if(method==='pi'){
       const direct=await begin('siwc');

@@ -25,6 +25,20 @@ async function collect(iter) {
 
 async function unitChecks() {
   const api = await import(pathToFileURL(path.join(ASSETS, 'bothive-direct-responses.mjs')).href);
+  process.env.BOTHIVE_DIRECT_BASE_URL = 'http://[::1]:9/v1';
+  assert.equal(api.directBaseUrl(), 'http://[::1]:9/v1');
+  process.env.BOTHIVE_DIRECT_BASE_URL = 'http://127.0.0.1:9/v1';
+  const { workerCaEnv } = require(path.join(ASSETS, 'bothive-http.js'));
+  const prevCa = process.env.SSL_CERT_FILE;
+  process.env.SSL_CERT_FILE = '/etc/ssl/cert.pem';
+  process.env.NODE_EXTRA_CA_CERTS = 'relative.pem';
+  assert.deepEqual(workerCaEnv(), { SSL_CERT_FILE: '/etc/ssl/cert.pem' });
+  if (prevCa === undefined) delete process.env.SSL_CERT_FILE; else process.env.SSL_CERT_FILE = prevCa;
+  delete process.env.NODE_EXTRA_CA_CERTS;
+  delete process.env.BOTHIVE_DIRECT_BASE_URL;
+  const { loopbackHost } = (() => ({ loopbackHost: (hostname) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(String(hostname || '')) || String(hostname || '').replace(/^\[|\]$/g, '') === '::1' }))();
+  assert.equal(loopbackHost('[::1]'), true);
+  assert.equal(loopbackHost('::1'), true);
   const payload = sseCrlf([
     { type: 'response.output_text.delta', delta: '甲' },
     { type: 'response.completed', response: { status: 'completed', output: [] } },
@@ -83,7 +97,11 @@ async function unitChecks() {
 async function mcpChecks() {
   const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'bothive-mcp-review-'));
   process.env.HOME = HOME;
-  const { StdioMcp } = require(path.join(ASSETS, 'cli-bridge.js'));
+  const { StdioMcp, elfHint, startMcpServers, loopbackHost } = require(path.join(ASSETS, 'cli-bridge.js'));
+  assert.equal(loopbackHost('[::1]'), true);
+  const hint = elfHint(process.execPath);
+  assert.equal(hint.elf, true);
+  assert.ok(hint.libc);
   const noisy = path.join(HOME, 'noisy-mcp.js');
   fs.writeFileSync(noisy, `
     process.stderr.write('x'.repeat(200000));
@@ -126,6 +144,19 @@ async function mcpChecks() {
     second.stop();
   }
   assert.equal(first.proc, null);
+
+  const crash = path.join(HOME, 'crash-mcp.js');
+  fs.writeFileSync(crash, `process.stdin.on('data',()=>{}); setTimeout(()=>process.exit(0), 30);`);
+  const dyingStdin = new StdioMcp({ name: 'crash', command: NODE, args: [crash] }, { PATH: process.env.PATH });
+  await dyingStdin.start().catch(() => {});
+  await delay(80);
+  dyingStdin.notify('notifications/initialized', {});
+  dyingStdin.stop();
+
+  await assert.rejects(() => startMcpServers([
+    { name: 'first', command: NODE, args: [noisy] },
+    { name: 'second', command: path.join(HOME, 'no-such-mcp'), args: [] },
+  ], { PATH: process.env.PATH }));
   fs.rmSync(HOME, { recursive: true, force: true });
 }
 
@@ -222,14 +253,17 @@ process.stdin.on('data', (d) => {
   await api('/v1/net', { global: { url: '' } });
   const cwd = path.join(HOME, 'work');
   fs.mkdirSync(cwd);
-  const session = await api('/v1/sessions', { sessionId: 's_123456781234', botId: 'review', engine: 'codex', cwd });
+  const session = await api('/v1/sessions', { sessionId: 's_123456781234', botId: 'review', engine: 'codex', cwd, bixRoot: true });
+  const epoch = (await api('/v1/sessions/' + session.id + '/events?after=0')).bridgeInstance;
+  const createText = '现在创建一个子 Bot';
 
   posts = 0;
   mode = 'dedupe';
-  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', clientMsgId: 'dedupe', text: '创建' });
+  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
+    clientMsgId: 'u_11111111-1111-4111-8111-111111111111', text: createText, profileIntent: true });
   let turn;
   for (let i = 0; i < 80; i++) {
-    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=dedupe');
+    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_11111111-1111-4111-8111-111111111111');
     if (turn.done) break;
     await delay(50);
   }
@@ -241,9 +275,10 @@ process.stdin.on('data', (d) => {
 
   posts = 0;
   mode = 'limit';
-  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', clientMsgId: 'limit', text: '继续' });
+  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
+    clientMsgId: 'u_22222222-2222-4222-8222-222222222222', text: createText, profileIntent: true });
   for (let i = 0; i < 120; i++) {
-    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=limit');
+    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_22222222-2222-4222-8222-222222222222');
     if (turn.done) break;
     await delay(50);
   }

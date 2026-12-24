@@ -560,9 +560,10 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     }
     val approval = chatBot?.let { store.bixDelegation.inlineDraft(it.id) }
     val handoffDraft = chatBot?.let { store.bixHandoff.drafts[it.id] }
+    val groupDraft = chatBot?.let { store.bixGroup.drafts[it.id] }
     val listState = rememberLazyListState()
-    LaunchedEffect(approval?.id, handoffDraft?.id) {
-        if (approval != null || handoffDraft != null) {
+    LaunchedEffect(approval?.id, handoffDraft?.id, groupDraft?.id) {
+        if (approval != null || handoffDraft != null || groupDraft != null) {
             val count = snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > msgs.size }
             listState.scrollToItem(count - 1)
         }
@@ -576,7 +577,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             .collect { (_, near) -> atBottom = near }
     }
     LaunchedEffect(msgs.size, if (chatBot == null) last?.tools?.size else 0, last?.text) {
-        if (approval == null && handoffDraft == null && msgs.isNotEmpty() && atBottom) listState.animateScrollToItem(msgs.lastIndex)
+        if (approval == null && handoffDraft == null && groupDraft == null && msgs.isNotEmpty() && atBottom) listState.animateScrollToItem(msgs.lastIndex)
     }
     // HarmonyOS Immersive Light STACK architecture: chat list scrolls cleanly underneath
     // the floating ULTRA_THIN top bar / mode capsule and THIN bottom composer so live text
@@ -725,8 +726,9 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             }
             if (approval != null) item(key = "profile:" + approval.id) { BixInlineProfileApproval(store, approval) }
             if (handoffDraft != null) item(key = "handoff:" + handoffDraft.id) { reviewHandoff(store, handoffDraft) }
+            if (groupDraft != null) item(key = "group:" + groupDraft.id) { reviewGroup(store, groupDraft) }
         }
-        if (msgs.isEmpty() && approval == null && handoffDraft == null) {
+        if (msgs.isEmpty() && approval == null && handoffDraft == null && groupDraft == null) {
             Column(
                 Modifier.fillMaxSize().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

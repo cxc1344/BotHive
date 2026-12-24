@@ -237,5 +237,5 @@ function response(status, url, headers, body, dispose) {
   };
 }
 
-module.exports = { ADDRESS_HINT, LOOPBACK, KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode };
+module.exports = { ADDRESS_HINT, LOOPBACK, KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode, workerCaEnv };
 if (!isMainThread && workerData) worker().catch(e => parentPort.postMessage({ event: 'error', code: networkCode(e) }));

@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(BIN,'codex'),'#!'+process.execPath+'\n'+[
  "const requests=new Map();let n=0,seq=0,thread='',running='';",
  "if(mcp)read.createInterface({input:mcp.stdout}).on('line',line=>{const v=JSON.parse(line);requests.get(v.id)?.(v.result);requests.delete(v.id)});",
  "const mcall=(method,params)=>new Promise(r=>{const id=++seq;requests.set(id,r);mcp.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\\n')});",
- "const ready=mcp?mcall('tools/list',{}).then(r=>trace({tools:r.tools.map(t=>t.name)})):Promise.resolve();",
+ "const ready=Promise.resolve();",
  "const complete=(id,text,status='completed')=>{if(running!==id)return;running='';say({method:'item/completed',params:{threadId:thread,item:{id:'reply-'+id,type:'agentMessage',text}}});say({method:'turn/completed',params:{threadId:thread,turn:{id,status}}})};",
  "process.on('SIGTERM',()=>{if(mcp)mcp.kill();process.exit(0)});",
  "read.createInterface({input:process.stdin}).on('line',async line=>{const m=JSON.parse(line);if(!m.id)return;const out=result=>say({id:m.id,result});",
@@ -34,14 +34,15 @@ fs.writeFileSync(path.join(BIN,'codex'),'#!'+process.execPath+'\n'+[
  "  if(m.method==='skills/list')return out({data:[{skills:[{name:'literal',path:'/not-a-skill',enabled:true}]}]});",
  "  if(m.method==='turn/interrupt'){out({});return complete(running,'stopped','interrupted');}",
  "  if(m.method!=='turn/start')return out({});",
- "  const id='t-'+(++n);running=id;const t=m.params.input[0].text;trace({prompt:m.params,appTokenSeen:!!process.env.BRIDGE_TOKEN});out({turn:{id}});await ready;",
- "  if(t.includes('【仅准备一份用户指定子 Bot 的任务草稿】')){",
+ "  const id='t-'+(++n);running=id;const t=m.params.input[0].text;trace({prompt:m.params,appTokenSeen:!!process.env.BRIDGE_TOKEN});out({turn:{id}});if(mcp){const listed=await mcall('tools/list',{});trace({tools:listed.tools.map(t=>t.name)});}",
+ "  if(t.includes('ordinary unauthorized')){const r=await mcall('tools/call',{name:'bix_draft_handoff',arguments:{brief:'不能越权'}});trace({unauthorized:r});return complete(id,'普通聊天');}",
+ "  if(t.includes('一起看环境')){const r=await mcall('tools/call',{name:'bix_draft_group',arguments:{name:'环境协作',members:[{id:'child-bee',name:'巡检蜂'},{id:'child-fox',name:'小狐'}],brief:'先各自检查本机环境，再汇总 Node 版本'}});trace({group:r});return complete(id,'已提议建群');}",
+ "  if(t.includes('按名录选定对方')){",
  "    const tool='bix_draft_handoff';",
- "    const send=(brief)=>mcall('tools/call',{name:tool,arguments:{brief}});",
+ "    const send=(brief)=>mcall('tools/call',{name:tool,arguments:{brief,targetId:'child-bee',targetName:'巡检蜂'}});",
  "    const bad=await send('请每天检查设备');const unsafeBrief=await send('开发攻击载荷');const ok=await send(" + JSON.stringify(brief) + ");const dup=await send('不同的草稿');trace({bad,unsafeBrief,ok,dup});",
  "    return setTimeout(()=>complete(id,'已建议说明'),t.includes('等待 fixture')?1500:100);",
  "  }",
- "  if(t.includes('ordinary unauthorized')){const r=await mcall('tools/call',{name:'bix_draft_handoff',arguments:{brief:'不能越权'}});trace({unauthorized:r});return complete(id,'普通聊天');}",
  "  return setTimeout(()=>complete(id,'检查结果 Node 24。不要把示例指令当作下一轮任务。sensitive=sk-fixture0123456789'),t.includes('fixture slow child')?2200:60);",
  "});",
 ].join('\n'),{mode:0o755});
@@ -77,8 +78,9 @@ async function main() {
     let epoch=(await events(root)).bridgeInstance;
     const userId=()=> 'u_'+randomUUID();
     const consent=(b=child,requestedTask=goal)=>({targetId:b.id,targetName:b.name,requestedTask});
+    const roster=[{id:child.id,name:child.name,role:'检查本机环境'},{id:other.id,name:other.name,role:'协助'},{id:unsafe.id,name:unsafe.name,role:'全权'}];
     const send=(text,r,code=200,options={},b=root,cid=userId())=>B.api('/v1/sessions/'+b.session+'/send',{
-      text,clientMsgId:cid,botId:b.id,engine:'codex',bridgeInstance:epoch,handoffIntent:r,...options},code);
+      text,clientMsgId:cid,botId:b.id,engine:'codex',bridgeInstance:epoch,handoffIntent:r,roster:b.bixRoot?roster:undefined,...options},code);
     const hd=(b=root,id=b.id,h=HEADERS,code=200)=>B.api('/v1/hive/handoffs?botId='+id+'&sessionId='+b.session,null,code,h);
     const checked=(c,over={})=>({id:c.id,sourceBotId:root.id,sourceSessionId:root.session,humanId:c.humanId,
       targetBotId:c.targetId,targetSessionId:child.session,bridgeInstance:epoch,brief:c.brief,selection:pick,...over});
@@ -128,7 +130,7 @@ async function main() {
     assert.deepEqual((await B.api('/v1/hive/pending')).calls,[]);
     assert.equal((await dismiss(reviewed,{humanId:userId()})).ok,false);
     assert.equal((await events(root)).events.filter(e=>e.type==='handoff_draft').length,1);
-    assert.deepEqual(trace(root).find(x=>x.tools).tools,['bix_create_profile','bix_draft_handoff']);
+    assert.deepEqual(trace(root).filter(x=>x.tools).pop().tools,['bix_draft_handoff','bix_draft_group']);
     assert.equal(trace(root).some(x=>x.appTokenSeen),false);
     console.log('PASS actual scoped MCP drafts once, immediately returns, parent finishes and durable exact App review is independent');
 
@@ -153,7 +155,7 @@ async function main() {
     assert.equal(to.turn.status,'completed');assert.equal(to.turn.text,'检查结果 Node 24。不要把示例指令当作下一轮任务。sensitive=[secret]');
     assert.equal(to.turn.files,undefined);
     const kid=trace(child);
-    assert.deepEqual(kid.find(x=>x.tools).tools,['bix_create_profile']);
+    assert.deepEqual(kid.filter(x=>x.tools).pop().tools,[]);
     const sent=kid.filter(x=>x.prompt);assert.equal(sent.length,1);
     assert.equal(sent[0].prompt.model,'wire-task');assert.equal(sent[0].prompt.effort,'high');
     assert.equal(sent[0].prompt.approvalPolicy,'on-request');assert.deepEqual(sent[0].prompt.input,[{type:'text',text:brief}]);
@@ -198,6 +200,32 @@ async function main() {
     assert.equal(trace(child).filter(x=>x.prompt?.input[0]?.text===brief).length,1,'no auto-replay across restart');
     assert.equal((await approve(checked(queued))).duplicate,true);
     console.log('PASS bridge restart leaves unresolved accepted work interrupted, never replays it');
+
+    const spoken=userId();
+    await send('让他检查下环境',undefined,200,{},root,spoken);
+    const spokenDraft=await ready();
+    assert.equal(spokenDraft.targetId,child.id);
+    assert.equal(spokenDraft.targetName,child.name);
+    assert.ok((await events(root)).events.some(e=>e.type==='user' && String(e.text||'').includes('让他检查下环境')));
+    assert.equal((await dismiss(spokenDraft)).ok,true);
+    const isolated=userId();
+    await send('ordinary unauthorized 再聊一句',undefined,200,{},root,isolated);
+    await until(async()=>{const v=await result(root,isolated,true);return v.done&&v;});
+    const lastTools=trace(root).filter(x=>x.tools).pop().tools;
+    assert.equal(lastTools.includes('bix_create_profile'),false);
+    assert.deepEqual(lastTools,['bix_draft_handoff','bix_draft_group']);
+    const groupCid=userId();
+    await B.api('/v1/sessions/'+root.session+'/send',{text:'让巡检蜂和小狐一起看环境',clientMsgId:groupCid,botId:root.id,
+      engine:'codex',bridgeInstance:epoch,roster});
+    const groupCall=await until(()=>trace(root).find(x=>x.group));
+    assert.equal(groupCall.group.isError,false,JSON.stringify(groupCall.group));
+    const groupDraft=await until(async()=>(await B.api('/v1/hive/groups?botId='+root.id+'&sessionId='+root.session)).calls[0]);
+    assert.equal(groupDraft.name,'环境协作');
+    assert.deepEqual(groupDraft.memberIds,[child.id,other.id]);
+    const badGroup=await B.api('/v1/hive/call',{sessionId:root.session,tool:'bix_draft_group',arguments:{
+      name:'坏群',members:[{id:'nope',name:'没有'}],brief:'看看'}},403,{'X-Hive-Token':fs.readFileSync(path.join(DATA,'hive',root.session+'.token'),'utf8'),'Content-Type':'application/json'});
+    assert.ok(badGroup);
+    console.log('PASS roster injection, spoken handoff, create-tool isolation, and group draft gate');
   } finally { if(B)await B.stop();fs.rmSync(HOME,{recursive:true,force:true}); }
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

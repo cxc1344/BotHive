@@ -1,7 +1,7 @@
 // GPT direct (SIWC) talks to OpenAI Responses from Node. Codex app-server is
 // not started, so ChatGPT workspace routing never runs on this path.
 const DEFAULT_BASE = 'https://api.openai.com/v1';
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export function directBaseUrl(env = process.env) {
   const raw = String(env.BOTHIVE_DIRECT_BASE_URL || DEFAULT_BASE).trim().replace(/\/+$/, '');
@@ -9,9 +9,10 @@ export function directBaseUrl(env = process.env) {
   try { url = new URL(raw); } catch { throw new Error('直连服务地址无效'); }
   if (url.username || url.password || url.search || url.hash) throw new Error('直连服务地址无效');
   if (url.protocol === 'https:' && url.hostname === 'api.openai.com' && url.pathname === '/v1') return url.href.replace(/\/+$/, '');
-  if (url.protocol === 'http:' && LOOPBACK.has(url.hostname) && (url.pathname === '/v1' || url.pathname === ''))
+  const host = String(url.hostname || '').replace(/^\[|\]$/g, '');
+  if (url.protocol === 'http:' && LOOPBACK.has(host) && (url.pathname === '/v1' || url.pathname === ''))
     return (url.origin + '/v1');
-  if (url.protocol === 'https:' && LOOPBACK.has(url.hostname)) return url.href.replace(/\/+$/, '');
+  if (url.protocol === 'https:' && LOOPBACK.has(host)) return url.href.replace(/\/+$/, '');
   throw new Error('直连服务只接受官方 HTTPS 或本机测试地址');
 }
 

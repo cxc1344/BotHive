@@ -144,7 +144,7 @@ async function main() {
     child.once('exit', (code) => { clearTimeout(t); reject(new Error('exit ' + code)); });
   });
   const health = await fetch('http://127.0.0.1:' + port + '/v1/health', { headers: { Authorization: 'Bearer direct-health-token-xx' } }).then((r) => r.json());
-  assert.equal(health.version, '0.9.2-hotfix.17-direct');
+  assert.equal(health.version, '0.9.2-hotfix.18-bix');
   const diag = await fetch('http://127.0.0.1:' + port + '/v1/diag', { headers: { Authorization: 'Bearer direct-health-token-xx' } }).then((r) => r.json());
   assert.equal(typeof diag.method, 'string');
   assert.ok(!JSON.stringify(diag).includes('fresh-token'));

@@ -1,58 +1,87 @@
 package app.opengrok
 
-/** The authored handoff is not the existing verbatim relay. The App resolves the name against
- * the owner's active local roster before putting an immutable task on a genuine human turn. */
+/** The authored handoff is not the existing verbatim relay. The App resolves the recipient against
+ * the owner's active local roster. Spoken names, pronouns and role hints are enough; a sentence-start
+ * verb plus an exact full name is no longer required. */
 internal object BixHandoffIntent {
-    data class Target(val id: String, val name: String)
+    data class Target(val id: String, val name: String, val role: String = "")
     data class Request(val targetId: String, val targetName: String, val requestedTask: String)
     const val MAX_TASK = 2400
     const val MAX_BRIEF = 3000
     const val ATTRIBUTION = "Bix 委派 · 用户确认"
     val nativeReceipt = Regex("handoff_[a-f0-9]{12}")
     val keyReceipt = Regex("key_handoff_[a-f0-9-]{36}")
-    private val head = Regex("""^(?:请你?\s*)?(?:先\s*)?(?:让|委派给|交给)\s*""")
-    private val wrapper = Regex("""^(?:替我|帮我|试试|试着|负责|去)\s*""")
-    private val action = Regex("""^(?:检查|整理|写|做|分析|看看|修改|生成|核对|创建|列出|总结|设计|测试|回答|查看|制作|读|帮)""")
-    private val negative = Regex("""^(?:先别|不要|别|不用|取消|不必|无需|禁止)""")
+    private val negative = Regex("""(?:先别|不要|别|不用|取消|不必|无需|禁止)""")
     private val recurring = Regex("""(?:每隔|每[天晚周月]|循环执行|定时委派|反复不停)""")
-    // This authored path is for a one-shot ordinary task, not a way to distribute offensive activity.
     private val offensive = Regex(
         """漏洞利用|利用漏洞|漏洞复现|开发漏洞载荷|攻击载荷|(?:尝试|执行|实施|开展|直接|帮我)\s*入侵|入侵(?:目标|服务器|系统|电脑|网站|网络|主机|账号|设备)|撞库|爆破密码|渗透攻击|绕过账号限制|\bexploit(?:s|ation| development)?\b|credential stuffing|brute[- ]force""",
         RegexOption.IGNORE_CASE
     )
-    private val quotations = listOf('「' to '」', '“' to '”', '"' to '"')
-    private val punctuation = setOf('：', ':', '，', ',')
+    private val quoted = Regex("""[「“"']([^」”"']+)[」”"']""")
+    private val pronouns = Regex("""(?:让|叫|请|找|交给|委派给)?\s*(?:他|她|它|那个|这位|这个)(?:个|位)?(?:人|助手|子\s*Bot)?""")
     private fun unsafe(s: String) = s.any { (it.isISOControl() && it !in listOf('\t', '\n')) ||
         Character.getType(it) == Character.FORMAT.toInt() }
-    private fun quotedStart(s: String) = quotations.any { it.first == s.firstOrNull() } || s.startsWith("'")
 
     fun parse(raw: String, eligible: List<Target>): Request? {
         val input = raw.trim()
-        if (input.length !in 1..(MAX_TASK + 120) || unsafe(input)) return null
-        val rest = input.drop(head.find(input)?.range?.last?.plus(1) ?: return null)
-        val candidates = eligible.mapNotNull { target ->
-            if (target.name.length !in 1..32 || unsafe(target.name)) return@mapNotNull null
-            val quote = quotations.firstOrNull { rest.startsWith(it.first.toString() + target.name + it.second) }
-            val key = quote?.let { it.first.toString() + target.name + it.second } ?: target.name
-            if (!rest.startsWith(key)) return@mapNotNull null
-            val tail = rest.drop(key.length)
-            val separated = quote != null || tail.firstOrNull()?.let { it.isWhitespace() || it in punctuation } == true
-            val goal = tail.trimStart { it.isWhitespace() || it in punctuation }
-            val polite = wrapper.find(goal)
-            if (polite == null && !separated && !action.containsMatchIn(goal)) return@mapNotNull null
-            val literal = goal.drop(polite?.range?.last?.plus(1) ?: 0).trim()
-            if (literal.length !in 1..MAX_TASK || quotedStart(literal) || negative.containsMatchIn(literal) ||
-                recurring.containsMatchIn(literal) || offensive.containsMatchIn(literal) || BixRelayIntent.containsCredential(literal)) return@mapNotNull null
-            Triple(target, key.length, literal)
+        if (input.length !in 1..(MAX_TASK + 120) || unsafe(input) || eligible.isEmpty()) return null
+        if (negative.containsMatchIn(input) || recurring.containsMatchIn(input) ||
+            offensive.containsMatchIn(input) || BixRelayIntent.containsCredential(input)) return null
+        val named = eligible.filter { target ->
+            target.name.length in 1..32 && !unsafe(target.name) &&
+                (input.contains(target.name) || quoted.findAll(input).any { it.groupValues[1] == target.name })
         }
-        val longest = candidates.maxOfOrNull { it.second } ?: return null
-        val (target, _, task) = candidates.filter { it.second == longest }.singleOrNull() ?: return null
+        val byRole = if (named.isEmpty()) eligible.filter { target ->
+            val role = target.role.trim()
+            role.length in 2..80 && input.contains(role.take(12).ifBlank { role })
+        } else emptyList()
+        val pronoun = named.isEmpty() && byRole.isEmpty() && eligible.size == 1 && pronouns.containsMatchIn(input)
+        val target = when {
+            named.size == 1 -> named.single()
+            named.size > 1 -> named.maxByOrNull { it.name.length }?.takeIf { longest ->
+                named.count { it.name.length == longest.name.length } == 1
+            }
+            byRole.size == 1 -> byRole.single()
+            pronoun -> eligible.single()
+            else -> null
+        } ?: return null
+        val task = taskFrom(input, target) ?: return null
         return Request(target.id, target.name, task)
+    }
+
+    fun resolve(targetId: String?, targetName: String?, eligible: List<Target>): Target? {
+        val id = targetId?.trim().orEmpty()
+        val name = targetName?.trim().orEmpty()
+        if (id.isNotEmpty()) eligible.singleOrNull { it.id == id }?.let { found ->
+            if (name.isEmpty() || found.name == name) return found
+        }
+        if (name.isNotEmpty()) return eligible.singleOrNull { it.name == name }
+        return null
     }
 
     fun safeBrief(value: String): String? = value.trim().takeIf {
         it.length in 1..MAX_BRIEF && !unsafe(it) && !recurring.containsMatchIn(it) && !offensive.containsMatchIn(it) &&
             !BixRelayIntent.containsCredential(it)
+    }
+
+    private fun taskFrom(input: String, target: Target): String? {
+        var text = input
+        if (target.name.isNotBlank()) {
+            text = text.replace("「${target.name}」", " ")
+                .replace("“${target.name}”", " ")
+                .replace("\"${target.name}\"", " ")
+                .replace(target.name, " ")
+        }
+        text = text.replace(pronouns, " ")
+            .replace(Regex("""^(?:请你?\s*)?(?:先\s*)?(?:让|叫|找|交给|委派给|麻烦)\s*"""), "")
+            .replace(Regex("""(?:帮我|帮忙|试试|试着|负责|去)\s*"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '，', ',', '：', ':', '。', '.', '！', '!', '？', '?', '「', '」', '“', '”', '"')
+        val task = text.ifBlank { input }.trim()
+        return task.takeIf {
+            it.length in 1..MAX_TASK && !negative.containsMatchIn(it) && !recurring.containsMatchIn(it) &&
+                !offensive.containsMatchIn(it) && !BixRelayIntent.containsCredential(it)
+        }
     }
 }
 

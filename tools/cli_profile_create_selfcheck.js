@@ -49,7 +49,7 @@ fs.writeFileSync(path.join(HOME, '.local', 'bin', 'codex'), '#!' + process.execP
     "  if(x.method==='model/list')return ack({data:[{id:'fixture-choice',model:'wire-choice',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'}]}]});",
     "  if(x.method==='thread/start'||x.method==='thread/resume'){thread=x.params.threadId||'fresh-session-thread';trace({thread});return ack({thread:{id:thread},model:'wire-choice'});}",
     "  if(x.method==='turn/interrupt'){ack({});return complete(current,'stopped','interrupted');}",
-    "  if(x.method==='turn/start'){const id='t'+(++turn);current=id;trace({prompt:x.params});ack({turn:{id}});await ready;",
+    "  if(x.method==='turn/start'){const id='t'+(++turn);current=id;trace({prompt:x.params});ack({turn:{id}});if(mcp){const listed=await rpc('tools/list',{}).promise;trace({scopeTools:listed.tools.map(t=>t.name)});}",
     "    if(!mcp)return complete(id,'no scoped MCP');",
     "    const invoke=rpc('tools/call',{name:'bix_create_profile',arguments:" + JSON.stringify(good) + "});",
     "    if(x.params.input[0].text.includes('取消测试')){setTimeout(()=>{mcp.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:invoke.id}})+'\\n');complete(id,'tool cancelled','interrupted');},450);return;}",
@@ -148,13 +148,13 @@ async function main() {
     assert.deepEqual((await profiles(ROOT_SESSION,CHILD)).calls,[]);
     assert.deepEqual((await api('/v1/hive/pending')).calls,[],'Device poll must not consume Bix drafts');
     const trace=readTrace();
-    assert.deepEqual(trace.find(x=>x.scopeTools).scopeTools,['bix_create_profile','bix_draft_handoff']);
+    assert.deepEqual(trace.filter(x=>x.scopeTools).pop().scopeTools,['bix_create_profile']);
     assert.equal(trace.find(x=>x.thread).thread,ROOT_THREAD);
     assert.ok(trace.find(x=>x.spawn).spawn.includes('mcp_servers.bothive-hive.tool_timeout_sec=35'));
     const sent=trace.find(x=>x.prompt).prompt;
     assert.equal(sent.model,'wire-choice');
     assert.equal(sent.effort,'high');
-    assert.ok(sent.input[0].text.includes('不等待或查询审核'));
+    assert.ok(sent.input[0].text.includes('记下不等于已经建好'));
     assert.equal(fs.statSync(path.join(DATA,'hive',ROOT_SESSION+'.token')).mode & 0o777,0o600);
     const rootTok=token(ROOT_SESSION);
     await profiles(ROOT_SESSION,ROOT,{'X-Hive-Token':rootTok},401);
