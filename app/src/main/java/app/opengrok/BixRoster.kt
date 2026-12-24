@@ -15,7 +15,7 @@ internal object BixRoster {
             bot.id !in changing && bot.cliMode !in setOf("auto", "bypass") && identity.matches(bot.id)
 
     fun snapshot(store: Store): List<Entry> = store.bots.mapNotNull { bot ->
-        if (!available(bot, store.changingBots)) return@mapNotNull null
+        if (!available(bot, store.changingBots.keys)) return@mapNotNull null
         val name = bot.name.trim()
         if (name.length !in 1..32 || unsafe.containsMatchIn(name) || BixRelayIntent.containsCredential(name)) return@mapNotNull null
         Entry(bot.id, name, roleOf(bot))

@@ -37,7 +37,7 @@ internal class BixGroup(private val store: Store) {
     private fun local(b: Bot) = b.computer == "local" && b.cloudMachineId.isBlank() &&
         b.id !in store.changingBots && (!b.isCli || b.cliMode !in setOf("auto", "bypass"))
 
-    private fun members() = store.bots.filter { BixRoster.available(it, store.changingBots) }
+    private fun members() = store.bots.filter { BixRoster.available(it, store.changingBots.keys) }
 
     suspend fun syncNative(ownerId: String, lease: CliChatLease) = withContext(Dispatchers.Main) {
         val owner = store.bix?.takeIf { it.id == ownerId && it.isCli && it.cliSessionId == lease.id && local(it) }
