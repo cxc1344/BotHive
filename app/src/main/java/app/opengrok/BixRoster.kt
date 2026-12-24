@@ -10,8 +10,12 @@ internal object BixRoster {
     private val identity = Regex("[A-Za-z0-9_-]{1,64}")
     private val unsafe = Regex("[\\p{Cc}\\p{Cf}]")
 
+    fun available(bot: Bot, changing: Set<String> = emptySet()): Boolean =
+        BixRetention.eligible(bot) && bot.isCli && bot.computer == "local" && bot.cloudMachineId.isBlank() &&
+            bot.id !in changing && bot.cliMode !in setOf("auto", "bypass") && identity.matches(bot.id)
+
     fun snapshot(store: Store): List<Entry> = store.bots.mapNotNull { bot ->
-        if (!BixRetention.eligible(bot) || bot.id in store.changingBots || !identity.matches(bot.id)) return@mapNotNull null
+        if (!available(bot, store.changingBots)) return@mapNotNull null
         val name = bot.name.trim()
         if (name.length !in 1..32 || unsafe.containsMatchIn(name) || BixRelayIntent.containsCredential(name)) return@mapNotNull null
         Entry(bot.id, name, roleOf(bot))

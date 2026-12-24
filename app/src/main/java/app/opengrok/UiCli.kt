@@ -319,7 +319,7 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
                 if (b.replace) rows.clear()
                 for (i in 0 until b.events.length()) b.events.optJSONObject(i)?.let { event ->
                     CliTranscript.apply(rows, event)
-                    if (event.optString("type") in setOf("profile_draft", "handoff_draft", "turn_end")) profileTick++
+                    if (event.optString("type") in setOf("profile_draft", "handoff_draft", "group_draft", "turn_end")) profileTick++
                 }
                 sid = b.lease.id
                 meta = b.meta

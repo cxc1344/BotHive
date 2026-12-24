@@ -222,9 +222,27 @@ async function main() {
     const groupDraft=await until(async()=>(await B.api('/v1/hive/groups?botId='+root.id+'&sessionId='+root.session)).calls[0]);
     assert.equal(groupDraft.name,'环境协作');
     assert.deepEqual(groupDraft.memberIds,[child.id,other.id]);
+    const confirm={id:groupDraft.id,botId:root.id,sessionId:root.session,humanId:groupDraft.humanId,name:groupDraft.name,
+      memberIds:groupDraft.memberIds,brief:groupDraft.brief,bridgeInstance:epoch};
+    await B.api('/v1/bix/group',{...confirm,bridgeInstance:'stale'},409);
+    const sessDir=path.join(DATA,'sessions');
+    fs.chmodSync(sessDir,0o555);
+    try { await B.api('/v1/bix/group',confirm,507); }
+    finally { fs.chmodSync(sessDir,0o755); }
+    assert.equal((await B.api('/v1/hive/groups?botId='+root.id+'&sessionId='+root.session)).calls[0].id,groupDraft.id);
+    const groupAccepted=await B.api('/v1/bix/group',confirm);
+    assert.equal(groupAccepted.accepted,true);
+    const again=await B.api('/v1/bix/group',confirm);
+    assert.equal(again.accepted,true);assert.equal(again.duplicate,true);
+    assert.deepEqual((await B.api('/v1/hive/groups?botId='+root.id+'&sessionId='+root.session)).calls,[]);
     const badGroup=await B.api('/v1/hive/call',{sessionId:root.session,tool:'bix_draft_group',arguments:{
       name:'坏群',members:[{id:'nope',name:'没有'}],brief:'看看'}},403,{'X-Hive-Token':fs.readFileSync(path.join(DATA,'hive',root.session+'.token'),'utf8'),'Content-Type':'application/json'});
     assert.ok(badGroup);
+    const rosterSrc=fs.readFileSync(path.join(__dirname,'../app/src/main/java/app/opengrok/BixRoster.kt'),'utf8');
+    for (const needle of ['bot.isCli','computer == "local"','cloudMachineId.isBlank()','auto','bypass'])
+      assert.ok(rosterSrc.includes(needle),needle);
+    const agents=fs.readFileSync(path.join(HOME,root.id,'AGENTS.md'),'utf8');
+    assert.equal((agents.match(/你是 BotHive 里的 Agent/g)||[]).length,1);
     console.log('PASS roster injection, spoken handoff, create-tool isolation, and group draft gate');
   } finally { if(B)await B.stop();fs.rmSync(HOME,{recursive:true,force:true}); }
 }

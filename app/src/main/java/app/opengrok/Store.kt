@@ -1361,6 +1361,7 @@ class Store(private val ctx: Context) {
     fun addGroup(g: Group): String? {
         if (g.memberIds.any { it in changingBots || anyBot(it) == null }) return "有助手已释放或正在切换状态"
         GroupRules.validate(g.memberIds)?.let { return it }
+        if (groups.any { it.id == g.id }) return "这个群已经存在"
         groups.add(g); save()
         return null
     }

@@ -1536,6 +1536,7 @@ class Session {
     this.profileCommitUntil = 0;
     this.handoffDraft = null;
     this.groupDraft = null;
+    this.groupReceipts = [];
     this.roster = [];
     this.turnText = [];
     this.turnFiles = null;
@@ -1565,7 +1566,7 @@ class Session {
   persist(required = false) {
     if (this.meta.ephemeral && this.meta.state === 'closed') return;
     const keep = this.log.filter((e) => !e.transient).slice(-DISK_KEEP);
-    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}), ...(this.groupDraft ? { groupDraft: this.groupDraft } : {}), ...(this.roster?.length ? { roster: this.roster } : {}) }); }
+    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, groupReceipts: this.groupReceipts, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}), ...(this.groupDraft ? { groupDraft: this.groupDraft } : {}), ...(this.roster?.length ? { roster: this.roster } : {}) }); }
     catch (e) { log('persist', String(e)); if (required) throw new Error('无法保存会话，请检查设备存储'); }
   }
   publicMeta() {
@@ -1598,6 +1599,7 @@ function loadSessions() {
     s.profileDraft = loadProfileDraft(s, d.profileDraft);
     s.handoffDraft = loadHandoffDraft(s, d.handoffDraft);
     s.groupDraft = loadGroupDraft(s, d.groupDraft);
+    s.groupReceipts = Array.isArray(d.groupReceipts) ? d.groupReceipts.filter((r) => r && GROUP_DRAFT_ID.test(r.id || '') && /^[a-f0-9]{64}$/.test(r.fingerprint || '')).slice(-40) : [];
     s.roster = cleanRoster(d.roster) || [];
     const abandoned = Array.isArray(s.meta.queue) ? s.meta.queue.filter(q => q && (q.selection || q.profileIntent || q.handoffIntent || q.relayReceipt)) : [];
     s.meta.queue = [];
@@ -1841,8 +1843,7 @@ function writeInstructions(s) {
   if (s.meta.instructions.trim()) parts.push('## 指令\n' + s.meta.instructions.trim());
   if (isCloud(s)) parts.push(CLOUD_NOTE(s));
   if (hiveScopeOf(s) === 'device') parts.push(HIVE_NOTE);
-  const spoken = sessionInstructions(s);
-  if (spoken && hiveScopeOf(s) === BIX_PROFILE_SCOPE) parts.push(spoken);
+  if (hiveScopeOf(s) === BIX_PROFILE_SCOPE) parts.push('用平常的中文和用户说话。不要说出内部工具名、状态码或内部流程词，也不要要求对方必须说出固定句子。做不到就直接讲原因和下一步。');
   const block = parts.length ? `<!-- bothive:start (BotHive 自动维护，请勿手改此段) -->\n${parts.join('\n\n')}\n<!-- bothive:end -->` : '';
   for (const f of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
     const file = path.join(s.meta.cwd, f);
@@ -4210,13 +4211,30 @@ route('POST', '/v1/hive/groups/:id/dismiss', async (_q,b,p) => {
   return { ok:!!(c && c.id===p.id && c.botId===b.botId && c.humanId===b.humanId && invalidateGroupDraft(s)) };
 });
 route('POST', '/v1/bix/group', async (_q, b) => {
-  const s = sessions.get(String(b?.sessionId || ''));
+  if (!b || typeof b !== 'object' || Array.isArray(b) || !GROUP_DRAFT_ID.test(b.id || '') ||
+      typeof b.botId !== 'string' || typeof b.sessionId !== 'string' || !HUMAN_PROFILE_ID.test(String(b.humanId || '')) ||
+      typeof b.name !== 'string' || typeof b.brief !== 'string' || !Array.isArray(b.memberIds))
+    throw relayError(400, '建群只接受 App 已确认的草稿');
+  if (b.bridgeInstance !== BRIDGE_INSTANCE) throw relayError(409, 'CLI 桥已重新连接，未建群');
+  const s = sessions.get(String(b.sessionId || ''));
+  const fingerprint = profileSourceHash(JSON.stringify([b.id, b.botId, b.sessionId, b.humanId, b.name, b.memberIds, b.brief]));
+  const prior = s?.groupReceipts?.find((r) => r.id === b.id);
+  if (prior) {
+    if (prior.fingerprint !== fingerprint) throw relayError(409, '这次建群确认已经绑定原来的内容');
+    return { ok: true, accepted: true, duplicate: true };
+  }
   const c = s && readyGroupDraft(s);
   if (!c || c.id !== b.id || c.botId !== b.botId || c.humanId !== b.humanId || c.name !== b.name || c.brief !== b.brief)
     throw relayError(409, '这次建群确认已经过期或内容变了');
-  if (!Array.isArray(b.memberIds) || b.memberIds.join(',') !== c.memberIds.join(','))
+  if (b.memberIds.join(',') !== c.memberIds.join(','))
     throw relayError(409, '成员名单已经变了');
-  invalidateGroupDraft(s);
+  const receipts = (s.groupReceipts || []).concat({ id: c.id, fingerprint }).slice(-40);
+  const priorReceipts = s.groupReceipts;
+  s.groupReceipts = receipts;
+  if (!invalidateGroupDraft(s)) {
+    s.groupReceipts = priorReceipts;
+    throw relayError(507, '无法保存这次建群确认，未建群');
+  }
   return { ok: true, accepted: true };
 });
 route('POST', '/v1/hive/handoffs/:id/dismiss', async (_q,b,p) => {
@@ -4714,7 +4732,7 @@ async function hiveEntry(req, res) {
     if (turn.called) { send(res, 409, { error: '这一轮只能提一个协作群' }); return; }
     try { r = draftGroup(s, turn, args || {}); }
     catch (e) { send(res, e.status || 400, { error: redact(e.message) }); return; }
-    if (!r) { send(res, 400, { error: '请给出群名、至少两位现有助手，以及一份不含密码的分工说明' }); return; }
+    if (!r) { send(res, currentGroupDraft(s) || currentHandoffDraft(s) ? 409 : 400, { error: currentGroupDraft(s) || currentHandoffDraft(s) ? '已经有一份待确认的提议，先等用户处理完这一份。' : '请给出群名、至少两位现有助手，以及一份不含密码的分工说明' }); return; }
   } else if (scope === 'device' && HIVE_TOOLS.includes(tool)) {
     const args = b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? b.arguments : {};
     r = await hiveCall(s, tool, args);

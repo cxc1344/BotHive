@@ -7,7 +7,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 internal data class BixGroupDraft(
     val id: String, val ownerId: String, val name: String, val memberIds: List<String>,
@@ -30,7 +29,7 @@ internal class BixGroup(private val store: Store) {
     private val nativeHuman = Regex("u_[a-f0-9-]{36}")
     private val identity = Regex("[A-Za-z0-9_-]{1,64}")
     private val ttl = 30 * 60_000L
-    companion object { const val MAX_AUTO_ROUNDS = 1 }
+    private val delivered = mutableSetOf<String>()
 
     private fun foreground(id: String) = store.appVisible && store.visibleBot.value == id &&
         store.bix?.id == id && id !in store.changingBots
@@ -38,7 +37,7 @@ internal class BixGroup(private val store: Store) {
     private fun local(b: Bot) = b.computer == "local" && b.cloudMachineId.isBlank() &&
         b.id !in store.changingBots && (!b.isCli || b.cliMode !in setOf("auto", "bypass"))
 
-    private fun members() = store.bots.filter { BixRetention.eligible(it) && local(it) && identity.matches(it.id) }
+    private fun members() = store.bots.filter { BixRoster.available(it, store.changingBots) }
 
     suspend fun syncNative(ownerId: String, lease: CliChatLease) = withContext(Dispatchers.Main) {
         val owner = store.bix?.takeIf { it.id == ownerId && it.isCli && it.cliSessionId == lease.id && local(it) }
@@ -138,24 +137,33 @@ internal class BixGroup(private val store: Store) {
             val r = CliHub.apost(ctx, "/v1/bix/group", JSONObject()
                 .put("id", d.id).put("botId", d.ownerId).put("sessionId", p.native.session)
                 .put("humanId", p.native.human).put("name", d.name)
-                .put("memberIds", JSONArray(d.memberIds)).put("brief", d.brief), 12)
+                .put("memberIds", JSONArray(d.memberIds)).put("brief", d.brief)
+                .put("bridgeInstance", origin.optString("bridgeInstance")), 12)
             r.optBoolean("ok") && r.optBoolean("accepted")
         } catch (e: CancellationException) { throw e }
         catch (e: CliBridgeRejected) {
-            if (e.status in setOf(400, 401, 403, 404, 409, 413, 422)) {
+            if (e.status in setOf(400, 401, 403, 404, 409, 413, 422, 507)) {
                 fail(p, "核对没有通过，没有建群。"); return
             }
             false
         } catch (_: Exception) { false }
         if (!acknowledged) return fail(p, "暂时不能确认这次建群，没有重试。")
-        val group = Group(UUID.randomUUID().toString().take(8), d.name, d.memberIds)
-        val err = store.addGroup(group)
-        if (err != null) return fail(p, err)
+        val groupId = groupIdFor(d.id)
+        val existing = store.groups.firstOrNull { it.id == groupId }
+        if (existing == null) {
+            val err = store.addGroup(Group(groupId, d.name, d.memberIds))
+            if (err != null) return fail(p, err)
+        } else if (existing.memberIds != d.memberIds || existing.name != d.name) {
+            return fail(p, "这个协作群已经存在，但成员或名字对不上，没有再建一次。")
+        }
         clear(d.ownerId)
         note(d.ownerId, "group_created_" + d.id, "协作群「${d.name}」已经建好。成员会先各自看自己那一块，没有新内容就保持安静。你可以在侧栏打开这个群。")
-        store.send("group:" + group.id, d.brief)
+        if (delivered.add(d.id) && store.chat("group:$groupId").none { it.role == "user" && it.from == null && it.text == d.brief })
+            store.send("group:$groupId", d.brief)
         store.save()
     }
+
+    internal fun groupIdFor(draftId: String) = draftId.removePrefix("g_")
 
     private fun fail(p: Pending, issue: String) { issues[p.draft.ownerId] = issue }
 
