@@ -55,6 +55,7 @@ async function main() {
     const f = path.join(HOME, root.id, 'roster-trace.jsonl');
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
   };
+  let restarted = null;
   try {
     await api('/v1/net', { global: { url: '' } });
     await api('/v1/sessions', { sessionId: root.session, botId: root.id, bixRoot: true, engine: 'codex', cwd: path.join(HOME, root.id), agentName: 'Bix',
@@ -87,9 +88,52 @@ async function main() {
     const skill = '/literal keep going';
     await send(skill, [{ id: child.id, name: child.name, role: '检查本机环境' }]);
     await until(async () => (await api('/v1/sessions/' + root.session + '/turn?clientMsgId=' + (await api('/v1/sessions/' + root.session + '/events')).events.filter((e) => e.type === 'user').pop().clientMsgId)).done);
-    console.log('PASS created child stays on the roster, same-name create is refused, and Codex sees the list');
+
+    await send('名单里现在有谁', [{ id: child.id, name: child.name, role: '检查本机环境' }]);
+    await until(() => trace().some((x) => x.prompt && x.prompt.includes('名单里现在有谁') && x.prompt.includes('环境检查助手')));
+
+    await send('改名之后呢', [{ id: child.id, name: '环境巡检', role: '检查本机环境' }]);
+    await until(() => trace().some((x) => x.prompt && x.prompt.includes('改名之后呢') && x.prompt.includes('环境巡检')));
+    assert.doesNotMatch(trace().filter((x) => x.prompt && x.prompt.includes('改名之后呢')).pop().prompt, /环境检查助手/);
+
+    await send('还有谁在', []);
+    await until(() => trace().some((x) => x.prompt && x.prompt.includes('还有谁在')));
+    assert.match(trace().filter((x) => x.prompt && x.prompt.includes('还有谁在')).pop().prompt, /这一轮名单是空的/);
+    assert.doesNotMatch(trace().filter((x) => x.prompt && x.prompt.includes('还有谁在')).pop().prompt, /环境巡检/);
+
+    await api('/v1/sessions/' + root.session + '/send', {
+      text: '缺名单', clientMsgId: userId(), botId: root.id, engine: 'codex', bridgeInstance: epoch,
+    }, 400);
+
+    if (bridge.exitCode === null) { const exited = once(bridge, 'exit'); bridge.kill(); await exited; }
+    const stale = JSON.parse(fs.readFileSync(path.join(DATA, 'sessions', root.session + '.json'), 'utf8'));
+    stale.roster = [{ id: child.id, name: '过期助手', role: '旧名单' }];
+    fs.writeFileSync(path.join(DATA, 'sessions', root.session + '.json'), JSON.stringify(stale));
+    restarted = spawn(process.execPath, [path.join(CLI, 'cli-bridge.js')], {
+      env: { HOME, PATH: process.env.PATH, BRIDGE_TOKEN: APP, BOTHIVE_NET_PENDING: '1' }, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const port2 = await new Promise((resolve, reject) => {
+      let output = ''; const timeout = setTimeout(() => reject(new Error('bridge not ready')), 5500);
+      restarted.stdout.on('data', (d) => { output += d; const m = /BRIDGE_READY (\d+)/.exec(output); if (m) { clearTimeout(timeout); resolve(+m[1]); } });
+      restarted.once('exit', (code) => { clearTimeout(timeout); reject(new Error('bridge stopped ' + code)); });
+    });
+    const api2 = async (route, body, code = 200) => {
+      const req = await fetch('http://127.0.0.1:' + port2 + route, { method: body ? 'POST' : 'GET', headers: HEADERS, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8500) });
+      const v = await req.json(); assert.equal(req.status, code, route + ': ' + JSON.stringify(v)); return v;
+    };
+    await api2('/v1/net', { global: { url: '' } });
+    const epoch2 = (await api2('/v1/sessions/' + root.session + '/events')).bridgeInstance;
+    await api2('/v1/sessions/' + root.session + '/send', {
+      text: '升级后的旧会话', clientMsgId: userId(), botId: root.id, engine: 'codex', bridgeInstance: epoch2,
+      roster: [{ id: child.id, name: '环境检查助手', role: '检查本机环境' }],
+    });
+    await until(() => trace().some((x) => x.prompt && x.prompt.includes('升级后的旧会话') && x.prompt.includes('环境检查助手')));
+    assert.doesNotMatch(trace().filter((x) => x.prompt && x.prompt.includes('升级后的旧会话')).pop().prompt, /过期助手/);
+    if (restarted.exitCode === null) { const exited = once(restarted, 'exit'); restarted.kill(); await exited; }
+    console.log('PASS created child stays on the roster, add/rename/delete refresh each turn, and old sessions do not reuse cache');
   } finally {
     if (bridge.exitCode === null) { const exited = once(bridge, 'exit'); bridge.kill(); await exited; }
+    if (restarted && restarted.exitCode === null) { const exited = once(restarted, 'exit'); restarted.kill(); await exited; }
     fs.rmSync(HOME, { recursive: true, force: true });
   }
 }

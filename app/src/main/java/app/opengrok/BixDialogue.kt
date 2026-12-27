@@ -250,7 +250,10 @@ internal class BixDialogue(private val store: Store) {
     /** Called only by a human's chat-composer send. No model output can re-enter this entrypoint. */
     fun submitProfileRequest(botId: String, raw: String): Boolean {
         val text = raw.trim()
-        val explicit = BixProfileIntent.parse(text) ?: return false
+        if (BixProfileIntent.withdrawn(text)) return false
+        val owner = store.bot(botId)
+        val explicit = BixProfileIntent.parse(text)
+            ?: if (owner?.bixRoot == true) BixProfileIntent.Request("", "") else return false
         if (BixRelayIntent.combined(text)?.text?.let(BixRelayIntent::containsCredential) == true) {
             say(botId, "这段转交原话疑似包含凭据，没有提交。请去掉凭据后重试。")
             return true

@@ -397,7 +397,10 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             return@send
         }
         val namedChild = if (bot.bixRoot) BixRoster.named(store, text) else null
-        val profile = isBot && namedChild == null && BixProfileIntent.parse(text) != null
+        // CLI root turns go to the model. Creation is judged there and confirmed by the review card.
+        val profile = isBot && !bot.isCli && namedChild == null &&
+            (BixProfileIntent.parse(text) != null || bot.bixRoot && BixProfileIntent.allowsDraft(text) &&
+                Regex("""助手|帮手|子\s*Bot|子代理|子智能体|我想要一个|我需要个|帮我建""", RegexOption.IGNORE_CASE).containsMatchIn(text))
         if (profile && BixRelayIntent.combined(text)?.text?.let(BixRelayIntent::containsCredential) == true) {
             sendIssue = "转交原话疑似包含凭据，没有提交。"
             return@send

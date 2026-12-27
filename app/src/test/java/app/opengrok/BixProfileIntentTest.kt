@@ -26,4 +26,12 @@ class BixProfileIntentTest {
             "别建检查环境的助手", "来个网页")
             .forEach { assertNull(it, BixProfileIntent.parse(it)) }
     }
+
+    @Test fun rootDraftsAreBlockedOnlyByWithdrawal() {
+        listOf("我想要一个检查环境的助手", "能不能帮我建个子 Bot", "我需要个专门查日志的", "你好")
+            .forEach { assertTrue(it, BixProfileIntent.allowsDraft(it)) }
+        listOf("别建", "不要建", "取消创建", "先别创建", "不创建，先说说", "请不要创建子 Bot")
+            .forEach { assertFalse(it, BixProfileIntent.allowsDraft(it)) }
+        assertTrue(BixProfileIntent.allowsDraft("创建一个子 Bot 名称：灯塔；系统提示词：请不要创建文件。"))
+    }
 }

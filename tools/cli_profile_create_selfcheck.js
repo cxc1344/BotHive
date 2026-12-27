@@ -192,11 +192,8 @@ async function main() {
     console.log('PASS exact user-origin draft survives bridge restart and can be approved once with all provider processes asleep');
 
     const noGrant=[
-      ['不创建，先说说',{}],['请创建一个子 Bot 但先别创建',{}],['“创建一个子 Bot”只是示例',{}],
-      ['创建一个子 Bot 的教程',{}],['创建一个子 Bot？',{}],['解释一下怎么创建子代理',{}],
-      ['Please create a child bot, but do not create it yet',{}],[DIRECT,{profileIntent:false}],
-      ['你临时建一个网站然后让他试试检查环境',{}],['请创建一个网站然后让他试试检查环境',{}],
-      ['“你临时建一个然后让他试试检查环境”',{}],['你建一个',{}],
+      ['不创建，先说说',{}],['请创建一个子 Bot 但先别创建',{}],
+      ['Please create a child bot, but do not create it yet',{}],['别建',{}],['不要建个子 Bot',{}],
     ];
     for (const [text,over] of noGrant) {
       const id=userId(); await send(text,id,over);
@@ -204,12 +201,19 @@ async function main() {
       assert.equal(JSON.parse(r.text).isError,true,text);
       assert.deepEqual((await profiles()).calls,[],text);
     }
+    for (const text of ['我想要一个检查环境的助手','能不能帮我建个子 Bot','我需要个专门查日志的']) {
+      const id=userId(); await send(text,id,{profileIntent:false});
+      const r=await until(ROOT_SESSION,id);
+      assert.equal(JSON.parse(r.text).isError,false,text+' '+r.text);
+      const draft=await onlyProfile();
+      assert.equal((await reply(draft,{isError:true,text:'测试不保存'})).ok,true);
+    }
     await send(DIRECT,userId(),{from:'其他助手',selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,userId(),{botId:CHILD,selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,'m_agent_request',{selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,userId(),{profileIntent:'true',selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,userId(),{bridgeInstance:'bridge_stale',selection:undefined},ROOT_SESSION,409);
-    console.log('PASS quoted, negative, website, bare implicit, unflagged, other-agent, wrong owner, and stale-bridge input cannot create');
+    console.log('PASS negative, other-agent, wrong owner, and stale-bridge input cannot create; colloquial root turns can draft');
 
     const originals=[
       ['你临时建一个然后让他试试检查环境','创建一个子 Bot',true],
@@ -300,7 +304,7 @@ async function main() {
     assert.equal((await until(ROOT_SESSION,plainId)).text,'no scoped MCP');
     const flaggedId=userId();
     await send(DIRECT,flaggedId);
-    assert.match((await until(ROOT_SESSION,flaggedId)).error,/缺少创建子 Bot 的工具/);
+    assert.equal((await until(ROOT_SESSION,flaggedId)).text,'no scoped MCP');
     fs.copyFileSync(path.join(ASSETS,'bothive-hive-mcp.js'),helper);
     const restoredId=userId();
     await send(DIRECT,restoredId);

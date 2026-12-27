@@ -197,6 +197,7 @@ process.stdin.on('data', (d) => {
 
   let mode = 'dedupe';
   let posts = 0;
+  let lastPayload = null;
   const mock = http.createServer((req, res) => {
     if (req.url === '/v1/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -205,8 +206,10 @@ process.stdin.on('data', (d) => {
     }
     if (req.url === '/v1/responses' && req.method === 'POST') {
       posts++;
-      req.on('data', () => {});
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
       req.on('end', () => {
+        lastPayload = JSON.parse(body);
         const call = { type: 'function_call', call_id: 'call-profile', name: 'bix_create_profile', arguments: '{"name":"青岫","instructions":"整理摘要"}' };
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         if (mode === 'dedupe' && posts === 1) {
@@ -287,6 +290,35 @@ process.stdin.on('data', (d) => {
   assert.equal(posts, 8);
   const afterLimit = fs.readFileSync(callLog, 'utf8').trim().split('\n').filter(Boolean);
   assert.equal(afterLimit.length, 8, 'limit turn executes 7 tool calls after the first turn already executed 1');
+
+  mode = 'chat';
+  const developer = () => JSON.stringify(lastPayload && lastPayload.input || []);
+  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
+    clientMsgId: 'u_33333333-3333-4333-8333-333333333333', text: '直连先看名单', roster: [{ id: 'bix_envcheck01', name: '环境检查助手', role: '检查本机环境' }] });
+  for (let i = 0; i < 80; i++) {
+    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_33333333-3333-4333-8333-333333333333');
+    if (turn.done) break;
+    await delay(50);
+  }
+  assert.match(developer(), /环境检查助手/);
+  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
+    clientMsgId: 'u_44444444-4444-4444-8444-444444444444', text: '直连改名了吗', roster: [{ id: 'bix_envcheck01', name: '环境巡检', role: '检查本机环境' }] });
+  for (let i = 0; i < 80; i++) {
+    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_44444444-4444-4444-8444-444444444444');
+    if (turn.done) break;
+    await delay(50);
+  }
+  assert.match(developer(), /环境巡检/);
+  assert.doesNotMatch(developer(), /环境检查助手/);
+  await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
+    clientMsgId: 'u_55555555-5555-4555-8555-555555555555', text: '直连删掉了吗', roster: [] });
+  for (let i = 0; i < 80; i++) {
+    turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_55555555-5555-4555-8555-555555555555');
+    if (turn.done) break;
+    await delay(50);
+  }
+  assert.match(developer(), /这一轮名单是空的/);
+  assert.doesNotMatch(developer(), /环境巡检/);
   child.kill();
   mock.close();
   fs.rmSync(HOME, { recursive: true, force: true });

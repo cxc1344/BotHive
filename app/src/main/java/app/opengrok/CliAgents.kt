@@ -107,11 +107,12 @@ object CliAgents {
             it.id == key.botId && it.engine == key.engine && it.cliSessionId == lease.id && it.id !in store.changingBots
         } == true
         if (!owned() || key in chatSubmissions || text.isBlank() ||
-            profileIntent && (bot.id == AGENT_ID || BixProfileIntent.parse(text) == null) ||
+            profileIntent && (bot.id == AGENT_ID || (!bot.bixRoot && BixProfileIntent.parse(text) == null) ||
+                (bot.bixRoot && BixProfileIntent.withdrawn(text))) ||
             handoff != null && (!bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
                 !store.appVisible || store.visibleBot.value != bot.id || store.bixHandoff.request(bot,text) != handoff)) return false
         val existing = if (bot.bixRoot) BixRoster.named(store, text) else null
-        val create = profileIntent && existing == null
+        val create = if (bot.bixRoot) BixProfileIntent.allowsDraft(text) else profileIntent && existing == null
         val spokenHandoff = handoff ?: if (bot.bixRoot && existing != null) store.bixHandoff.request(bot, text) else null
         val roster = if (bot.bixRoot) BixRoster.json(store) else null
         val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, create, spokenHandoff, roster)

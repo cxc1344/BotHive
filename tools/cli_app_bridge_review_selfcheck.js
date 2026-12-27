@@ -32,6 +32,8 @@ fs.writeFileSync(path.join(BIN, 'codex'), '#!' + process.execPath + '\n' + [
   "  const id='t-'+(++n);running=id;const t=m.params.input.map(x=>x.text||'').join('\\n');trace({prompt:t});out({turn:{id}});",
   "  if(t.includes('创建一个环境检查助手')){const r=await mcall('tools/call',{name:'bix_create_profile',arguments:{name:'环境检查助手',instructions:'检查本机环境'}});trace({create:r});return complete(id,'记下了');}",
   "  if(t.includes('need-approval')){say({id:9001,method:'item/commandExecution/requestApproval',params:{command:'rm -rf /tmp/outside',cwd:process.cwd(),availableDecisions:['accept','decline']}});return complete(id,'等审批');}",
+  "  if(t.includes('need-outside')){say({id:9003,method:'item/commandExecution/requestApproval',params:{command:'tee /tmp/outside.txt',cwd:process.cwd(),availableDecisions:['accept','decline']}});return complete(id,'等路径审批');}",
+  "  if(t.includes('need-secret')){say({id:9004,method:'item/commandExecution/requestApproval',params:{command:'cat .env',cwd:process.cwd(),availableDecisions:['accept','decline']}});return complete(id,'等凭据审批');}",
   "  if(t.includes('need-permission')){say({id:9002,method:'item/permissions/requestApproval',params:{permissions:{fileSystem:{write:['/tmp/outside']}}}});return complete(id,'等权限');}",
   "  if(t.includes('resume-report')){const r=mcp?await mcall('tools/call',{name:'bix_draft_handoff',arguments:{targetName:'环境检查助手',brief:'再派一次'}}):{isError:true};trace({resume:r});return complete(id,'只汇报');}",
   "  if(t.includes('\\n环境检查助手\\n')||t.trim().endsWith('环境检查助手')){const r=await mcall('tools/call',{name:'bix_draft_handoff',arguments:{targetName:'环境检查助手',brief:'检查本机环境'}});trace({hand:r});return complete(id,'交给已有助手');}",
@@ -123,9 +125,20 @@ async function main() {
     assert.equal(approval.category, 'execute');
     await api('/v1/sessions/' + root.session + '/approve', { requestId: approval.requestId, optionId: 'decline' });
 
-    await send('need-permission');
-    const permission = await until(async () => (await api('/v1/sessions/' + root.session + '/events?after=0')).events.filter((e) => e.type === 'approval').length >= 2 &&
+    await send('need-outside');
+    const outside = await until(async () => (await api('/v1/sessions/' + root.session + '/events?after=0')).events.filter((e) => e.type === 'approval').length >= 2 &&
       (await api('/v1/sessions/' + root.session + '/events?after=0')).events.filter((e) => e.type === 'approval').pop());
+    assert.equal(outside.category, 'execute');
+    await api('/v1/sessions/' + root.session + '/approve', { requestId: outside.requestId, optionId: 'decline' });
+
+    await send('need-secret');
+    const secret = await until(async () => (await api('/v1/sessions/' + root.session + '/events?after=0')).events.filter((e) => e.type === 'approval').length >= 3 &&
+      (await api('/v1/sessions/' + root.session + '/events?after=0')).events.filter((e) => e.type === 'approval').pop());
+    assert.equal(secret.category, 'execute');
+    await api('/v1/sessions/' + root.session + '/approve', { requestId: secret.requestId, optionId: 'decline' });
+
+    await send('need-permission');
+    const permission = await until(async () => (await api('/v1/sessions/' + root.session + '/events?after=0')).events.filter((e) => e.type === 'approval' && e.title === '额外权限').pop());
     assert.equal(permission.title, '额外权限');
     console.log('PASS App envelope naming, create phrase, fresh roster, resume gate, and approval path');
   } finally {

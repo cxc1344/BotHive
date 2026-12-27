@@ -546,7 +546,9 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             if (issue != null) { editNotice = issue; return false }
             return store.bixHandoff.prepareKey(chatBot,text,request)
         }
-        if (chatBot != null && attachments.isEmpty() && BixProfileIntent.parse(text) != null)
+        if (chatBot != null && attachments.isEmpty() && (BixProfileIntent.parse(text) != null ||
+                chatBot.bixRoot && BixProfileIntent.allowsDraft(text) &&
+                Regex("""助手|帮手|子\s*Bot|子代理|子智能体|我想要一个|我需要个|帮我建""", RegexOption.IGNORE_CASE).containsMatchIn(text)))
             return store.bixDialogue.submitProfileRequest(chatBot.id, text)
         if (isManager && projectMode && attachments.isEmpty()) {
             store.startProject(id, text)

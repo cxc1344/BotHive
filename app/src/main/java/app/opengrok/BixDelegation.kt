@@ -178,7 +178,8 @@ internal class BixDelegation(private val store: Store) {
         source: String, native: NativeProfile?): Provision {
         val owner = store.bot(ownerId)?.takeIf { it.id != AGENT_ID && it.id !in store.changingBots }
         val intent = BixProfileIntent.parse(source)
-        if (owner == null || intent == null) return Provision(issue = "没有有效的创建授权，没有创建子 Bot。")
+        val allowed = owner != null && if (owner.bixRoot) BixProfileIntent.allowsDraft(source) else intent != null
+        if (!allowed) return Provision(issue = "没有有效的创建授权，没有创建子 Bot。")
         if (containsProfileCredential(name) || containsProfileCredential(instructions))
             return Provision(issue = "资料里疑似含密钥或令牌，未保存。请去掉凭据后重试。")
         profileReceipts.firstOrNull { it.ownerId == ownerId && it.requestId == requestId }?.let { receipt ->
@@ -197,9 +198,9 @@ internal class BixDelegation(private val store: Store) {
         val task = BixRelayIntent.combined(original)?.text.orEmpty()
         if (BixRelayIntent.containsCredential(task)) return Provision(issue = "转交原话疑似包含凭据，没有提交。")
         val expiry = native?.expiresAt ?: (now + ttl)
-        val wanted = intent.name.ifBlank { name }.trim()
+        val wanted = intent?.name.orEmpty().ifBlank { name }.trim()
         val safeName = wanted.takeIf { validName(it) && !taken(it) } ?: suggestProfileName()
-        val prompt = intent.systemPrompt.ifBlank { instructions }.trim().takeIf(::validPrompt) ?: BixProfileIntent.DEFAULT_ROLE
+        val prompt = intent?.systemPrompt.orEmpty().ifBlank { instructions }.trim().takeIf(::validPrompt) ?: BixProfileIntent.DEFAULT_ROLE
         if (containsProfileCredential(safeName) || containsProfileCredential(prompt))
             return Provision(issue = "资料里疑似含密钥或令牌，未保存。")
         recording[id] = true
@@ -433,7 +434,8 @@ internal class BixDelegation(private val store: Store) {
                     id != native.callId || request != "n_" + native.humanId || expiry != native.expiresAt ||
                     original != native.relayOriginal) continue
             } else if (!id.startsWith("profile_") || originalApiHuman(ownerId, request)?.text != original ||
-                BixProfileIntent.parse(original) == null) continue
+                (owner.bixRoot && BixProfileIntent.withdrawn(original)) ||
+                (!owner.bixRoot && BixProfileIntent.parse(original) == null)) continue
             val words = BixRelayIntent.combined(original)?.text.orEmpty()
             if (BixRelayIntent.containsCredential(words)) continue
             proposals[id] = PendingProfile(ownerId, request, native, original, owner.engine, expiry)

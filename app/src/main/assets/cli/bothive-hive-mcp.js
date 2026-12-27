@@ -37,7 +37,7 @@ const TOOLS = [
 
 const PROFILE_TOOL = {
   name: 'bix_create_profile',
-  description: '用户这轮明确想新建一位助手时，先记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。不要把这件事说成已经完成，也不要顺手派活。',
+  description: '用户这轮想新建一位助手时，先记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。普通闲聊不要调用。不要把这件事说成已经完成，也不要顺手派活。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['name','instructions'],
     properties: {
       name: { ...str('这位助手的名字'), minLength: 1, maxLength: 32 },

@@ -1814,7 +1814,7 @@ function sessionInstructions(s) {
   if (s.meta.instructions.trim()) parts.push(s.meta.instructions.trim());
   if (hiveScopeOf(s) === BIX_PROFILE_SCOPE) parts.push('用平常的中文和用户说话。不要说出内部工具名、状态码或内部流程词，也不要要求对方必须说出固定句子。做不到就直接讲原因和下一步。');
   if (scopeRoot(s) && s.rosterFresh) parts.push(rosterNote(s));
-  if (scopeRoot(s)) parts.push('用户想新建助手、把事情交给某位已有助手，或让几位助手一起做时，按名录处理，等用户确认。同一轮可以同时记下新建和派活，但同名助手已存在时只派给已有的那位。');
+  if (scopeRoot(s)) parts.push('用户想新建助手、把事情交给某位已有助手，或让几位助手一起做时，按名录处理，等用户确认。同一轮可以同时记下新建和派活，但同名助手已存在时只派给已有的那位。普通闲聊不要提议新建助手，只有用户表示想要一位新助手时才记下。');
   if (hiveScopeOf(s) === 'device') parts.push(HIVE_NOTE);
   return parts.join('\n\n');
 }
@@ -2030,6 +2030,14 @@ function explicitProfileIntent(text, implicitRoot = false) {
   const value = text.trim();
   return directProfileIntent(value) || implicitRoot && IMPLICIT_PROFILE_HEAD.test(value) || !!combinedProfileCreate(value, implicitRoot);
 }
+const DRAFT_WITHDRAWAL = /(?:先别|不要|无需|不用|别|不需要|取消|先不)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)(?!\s*(?:文件|网站|目录|任务|页面|项目))|不创建|先不建|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu;
+function allowsProfileDraft(text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 8_256 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) return false;
+  return !DRAFT_WITHDRAWAL.test(text);
+}
+function profileGrant(text, root) {
+  return root ? allowsProfileDraft(text) : explicitProfileIntent(text, false);
+}
 const HUMAN_PROFILE_ID = /^(?:u|resume)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function profileIntentOf(s, b) {
   if (b.profileIntent === undefined || b.profileIntent === false) return false;
@@ -2037,8 +2045,9 @@ function profileIntentOf(s, b) {
       b.botId !== s.meta.botId || b.engine !== s.meta.engine ||
       b.bridgeInstance !== BRIDGE_INSTANCE || !HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')))
     throw Object.assign(new Error('创建子 Bot 只接受当前助手聊天中的本人请求'), { status: 403 });
+  if (s.meta.bixRoot === true) return allowsProfileDraft(b.text);
   if (rosterHasName(s, b.text) && !/新建|创建|新增|建立/.test(String(b.text || ''))) return false;
-  return explicitProfileIntent(b.text, s.meta.bixRoot === true);
+  return explicitProfileIntent(b.text, false);
 }
 function workingTurn(s) {
   return s.pumping || s.meta.state === 'running' || s.meta.state === 'starting' || s.meta.queue.length || s.pendingApprovals?.size;
@@ -2115,6 +2124,11 @@ async function pump(s) {
         if (!Array.isArray(item.roster)) throw new Error('这一轮没有重新读取当前助手名单');
         s.roster = item.roster;
         s.rosterFresh = true;
+      } else if (s.meta.bixRoot && Array.isArray(item.roster)) {
+        s.roster = item.roster;
+        s.rosterFresh = true;
+      } else if (s.meta.bixRoot) {
+        s.rosterFresh = false;
       }
       s.profileTurnInterrupted = false;
       s.emit('user', { clientMsgId: item.clientMsgId, text: item.text, from: item.from || '',
@@ -2127,7 +2141,7 @@ async function pump(s) {
         await ensureLive(s);
         if (item.handoffIntent && !s.profileTurnInterrupted && s.hiveRegisteredScope !== BIX_PROFILE_SCOPE)
           throw new Error('缺少准备任务草稿的工具，请在 App 里重启 CLI 桥后重新发起。普通对话仍可用。');
-        if (item.profileIntent && !s.profileTurnInterrupted && s.hiveRegisteredScope !== BIX_PROFILE_SCOPE)
+        if (item.profileIntent && s.meta.bixRoot !== true && !s.profileTurnInterrupted && s.hiveRegisteredScope !== BIX_PROFILE_SCOPE)
           throw new Error('缺少创建子 Bot 的工具，请在 App 里重启 CLI 桥后重新发起。普通对话仍可用。');
         const workerChoice = s.meta.explicitWorkerSettings || null;
         if (item.selection || s.meta.manualTurnSelection || workerChoice) {
@@ -2185,10 +2199,11 @@ async function pump(s) {
         s.resumeTurn = /^resume_/.test(item.clientMsgId);
         const resumeTurn = s.resumeTurn === true;
         const humanTurn = HUMAN_PROFILE_ID.test(item.clientMsgId);
-        if (item.profileIntent && !resumeTurn && humanTurn && !s.profileTurnInterrupted && !item.from && hiveScopeOf(s) === BIX_PROFILE_SCOPE) {
+        if (item.profileIntent && !resumeTurn && humanTurn && !s.profileTurnInterrupted && !item.from && hiveScopeOf(s) === BIX_PROFILE_SCOPE &&
+            profileGrant(item.text, s.meta.bixRoot === true)) {
           s.profileTurn = { item, called: false };
           s.persist(); // Keep the app receipt so an uncertain retry cannot reopen a profile draft.
-          promptText += '\n\n用户这轮如果确实想新建一位助手，就记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。同名助手已经在名单里时，不要新建，直接交给已有的那位。';
+          promptText += '\n\n用户这轮如果确实想新建一位助手，就记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。同名助手已经在名单里时，不要新建，直接交给已有的那位。普通闲聊不要提议新建助手。';
         }
         if (humanTurn && !s.profileTurnInterrupted && !item.from && scopeRoot(s)) {
           s.handoffTurn = { item, called: false };
@@ -3904,9 +3919,8 @@ route('POST', '/v1/sessions/:id/send', async (_q, b, p, res) => {
     if (!roster) throw relayError(400, '助手名单格式不对');
   }
   let profileIntent = profileIntentOf(s, b), handoffIntent = handoffIntentOf(s, b);
-  if (b.profileIntent === undefined && !profileIntent && !b.from && s.meta.bixRoot &&
-      HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')) &&
-      explicitProfileIntent(b.text, true) && !rosterHasName({ roster: roster || s.roster }, b.text))
+  if (!profileIntent && !b.from && s.meta.bixRoot &&
+      HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')) && allowsProfileDraft(b.text))
     profileIntent = true;
   const receipt = await sendMessage(s, b.clientMsgId, b.text, String(b.from || '').slice(0, 40), selection, profileIntent, null, handoffIntent, roster);
   if (/^delegate_[a-f0-9-]{36}$/.test(String(b.clientMsgId || ''))) s.persist();
@@ -4673,7 +4687,7 @@ function profileOrigin(s, c) {
   const item = s.log.findLast(e => e.type === 'user' && e.clientMsgId === c.humanId &&
     e.profileConsent === true && !e.from && typeof e.text === 'string');
   return item && profileSourceHash(item.text) === c.sourceHash &&
-    explicitProfileIntent(item.text, s.meta.bixRoot === true) ? item : null;
+    profileGrant(item.text, s.meta.bixRoot === true) ? item : null;
 }
 function loadProfileDraft(s, c) {
   if (!c || c.schema !== 1 || !PROFILE_DRAFT_ID.test(c.id || '') || c.botId !== s.meta.botId ||
@@ -4832,7 +4846,11 @@ async function hiveEntry(req, res) {
   let r;
   if (scope === BIX_PROFILE_SCOPE && tool === BIX_PROFILE_TOOL) {
     if (s.activeItem?.from) { send(res, 403, { error: '这件事只能在你本人说话时处理' }); return; }
-    if (!s.profileTurn && s.activeItem && explicitProfileIntent(s.activeItem.text, true) && !rosterHasName(s, s.activeItem.text))
+    if (s.resumeTurn || /^resume_/.test(String(s.activeItem?.clientMsgId || ''))) {
+      send(res, 400, { error: '这轮先不用新建助手。如果用户是想找已有的人帮忙，按当前名单把事情交给对方。' }); return;
+    }
+    if (!s.profileTurn && s.activeItem && profileGrant(s.activeItem.text, s.meta.bixRoot === true) &&
+        (s.meta.bixRoot === true || !rosterHasName(s, s.activeItem.text)))
       s.profileTurn = { item: s.activeItem, called: false };
     const active = s.profileTurn;
     const args = profileArgs(b.arguments, s);
@@ -4840,7 +4858,7 @@ async function hiveEntry(req, res) {
     const existing = rosterHasName(s, args.name);
     if (existing) { send(res, 400, { error: '名单里已经有「' + existing.name + '」，直接把事情交给他，不要再新建同名助手。' }); return; }
     if (!active || active.item !== s.activeItem || active.item.from ||
-        !s.live || s.meta.state !== 'running' || !explicitProfileIntent(active.item.text, s.meta.bixRoot === true)) {
+        !s.live || s.meta.state !== 'running' || !profileGrant(active.item.text, s.meta.bixRoot === true)) {
       send(res, 400, { error: '这轮先不用新建助手。如果用户是想找已有的人帮忙，按当前名单把事情交给对方。' }); return;
     }
     if (active.called) { send(res, 409, { error: '每次明确请求只能提供一个创建草稿' }); return; }
