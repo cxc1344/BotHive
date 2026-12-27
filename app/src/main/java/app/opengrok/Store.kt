@@ -750,7 +750,8 @@ class Store(private val ctx: Context) {
         var migrated = false
         for (i in bots.indices) {
             val before = bots[i]
-            val after = BixIdentity.assign(before, occupiedFaces(), System.currentTimeMillis())
+            val assigned = BixIdentity.assign(before, occupiedFaces(), System.currentTimeMillis())
+            val after = if (assigned.bixRoot) assigned.copy(prompt = BixIdentity.migratePrompt(assigned.prompt)) else assigned
             if (before != after) { bots[i] = after; migrated = true }
         }
         if (migrated && loadNotice.value == null) save()

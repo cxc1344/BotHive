@@ -38,9 +38,7 @@ internal fun BixHandoffReviewCard(
     onDismiss: () -> Unit
 ) = key(draft.id, draft.targetId, draft.requestedTask, draft.brief) {
     val review = rememberScrollState()
-    // maxValue is initially unknown until Compose measures. Never enable the action at that point.
-    val reachedEnd = review.maxValue != Int.MAX_VALUE && review.maxValue - review.value <= 1
-    val canApprove = reachedEnd && !busy && draft.targetName.isNotBlank() &&
+    val canApprove = !busy && draft.targetName.isNotBlank() &&
         draft.requestedTask.isNotBlank() && draft.brief.isNotBlank()
 
     Column(
@@ -79,7 +77,6 @@ internal fun BixHandoffReviewCard(
             Text("简报结束", style = HiveType.caption, color = HiveColors.ink2,
                 modifier = Modifier.testTag("bix-handoff-review-end"))
         }
-        if (!reachedEnd) Text("滚动到简报末尾后可批准。", style = HiveType.caption, color = HiveColors.ink2)
         Text("你点头之前不会发出去。同意后只把这份说明交给这位助手，回复会回到这里。",
             style = HiveType.caption, color = HiveColors.ink2)
         if (issue.isNotBlank()) Text(LeakGuard.mask(issue.take(500)), style = HiveType.caption,

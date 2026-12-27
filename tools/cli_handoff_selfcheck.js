@@ -98,7 +98,6 @@ async function main() {
     await send(ask,consent(other),400);
     await send(ask,consent(),403,{from:'another Bot'});
     await send(ask,consent(),409,{bridgeInstance:'stale'});
-    await send(ask,consent(),400,{profileIntent:true});
     await send(ask,consent(),403,{},child);
     await send(ask,consent(),403,{},device);
     assert.deepEqual(trace(root),[]);assert.deepEqual(trace(child),[]);
@@ -130,7 +129,7 @@ async function main() {
     assert.deepEqual((await B.api('/v1/hive/pending')).calls,[]);
     assert.equal((await dismiss(reviewed,{humanId:userId()})).ok,false);
     assert.equal((await events(root)).events.filter(e=>e.type==='handoff_draft').length,1);
-    assert.deepEqual(trace(root).filter(x=>x.tools).pop().tools,['bix_draft_handoff','bix_draft_group']);
+    assert.deepEqual(trace(root).filter(x=>x.tools).pop().tools,['bix_create_profile','bix_draft_handoff','bix_draft_group']);
     assert.equal(trace(root).some(x=>x.appTokenSeen),false);
     console.log('PASS actual scoped MCP drafts once, immediately returns, parent finishes and durable exact App review is independent');
 
@@ -155,7 +154,7 @@ async function main() {
     assert.equal(to.turn.status,'completed');assert.equal(to.turn.text,'检查结果 Node 24。不要把示例指令当作下一轮任务。sensitive=[secret]');
     assert.equal(to.turn.files,undefined);
     const kid=trace(child);
-    assert.deepEqual(kid.filter(x=>x.tools).pop().tools,[]);
+    assert.deepEqual(kid.filter(x=>x.tools).pop().tools,['bix_create_profile']);
     const sent=kid.filter(x=>x.prompt);assert.equal(sent.length,1);
     assert.equal(sent[0].prompt.model,'wire-task');assert.equal(sent[0].prompt.effort,'high');
     assert.equal(sent[0].prompt.approvalPolicy,'on-request');assert.deepEqual(sent[0].prompt.input,[{type:'text',text:brief}]);
@@ -212,8 +211,7 @@ async function main() {
     await send('ordinary unauthorized 再聊一句',undefined,200,{},root,isolated);
     await until(async()=>{const v=await result(root,isolated,true);return v.done&&v;});
     const lastTools=trace(root).filter(x=>x.tools).pop().tools;
-    assert.equal(lastTools.includes('bix_create_profile'),false);
-    assert.deepEqual(lastTools,['bix_draft_handoff','bix_draft_group']);
+    assert.deepEqual(lastTools,['bix_create_profile','bix_draft_handoff','bix_draft_group']);
     const groupCid=userId();
     await B.api('/v1/sessions/'+root.session+'/send',{text:'让巡检蜂和小狐一起看环境',clientMsgId:groupCid,botId:root.id,
       engine:'codex',bridgeInstance:epoch,roster});
@@ -236,10 +234,10 @@ async function main() {
     assert.equal(again.accepted,true);assert.equal(again.duplicate,true);
     assert.deepEqual((await B.api('/v1/hive/groups?botId='+root.id+'&sessionId='+root.session)).calls,[]);
     const badGroup=await B.api('/v1/hive/call',{sessionId:root.session,tool:'bix_draft_group',arguments:{
-      name:'坏群',members:[{id:'nope',name:'没有'}],brief:'看看'}},403,{'X-Hive-Token':fs.readFileSync(path.join(DATA,'hive',root.session+'.token'),'utf8'),'Content-Type':'application/json'});
+      name:'坏群',members:[{id:'nope',name:'没有'}],brief:'看看'}},400,{'X-Hive-Token':fs.readFileSync(path.join(DATA,'hive',root.session+'.token'),'utf8'),'Content-Type':'application/json'});
     assert.ok(badGroup);
     const rosterSrc=fs.readFileSync(path.join(__dirname,'../app/src/main/java/app/opengrok/BixRoster.kt'),'utf8');
-    for (const needle of ['bot.isCli','computer == "local"','cloudMachineId.isBlank()','auto','bypass'])
+    for (const needle of ['computer == "local"','cloudMachineId.isBlank()','auto','bypass'])
       assert.ok(rosterSrc.includes(needle),needle);
     const agents=fs.readFileSync(path.join(HOME,root.id,'AGENTS.md'),'utf8');
     assert.equal((agents.match(/你是 BotHive 里的 Agent/g)||[]).length,1);

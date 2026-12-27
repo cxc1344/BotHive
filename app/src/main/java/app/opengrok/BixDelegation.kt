@@ -302,6 +302,9 @@ internal class BixDelegation(private val store: Store) {
                 store.save()
                 if (pending != null) {
                     note(pending.ownerId, "已创建子 Bot「" + saved.name + "」。")
+                    store.bix?.takeIf { it.id == pending.ownerId }?.let { CliAgents.pushRoster(store, it) }
+                    BixResume.afterApproval(store, pending.ownerId, "create:" + id,
+                        "「" + saved.name + "」已经建好，并且已经出现在当前助手名单里。请按名单继续用户刚才的事；如果用户要点名这位助手，直接交给他，不要再提议新建同名助手。")
                     store.bixRelay.afterCreated(pending.ownerId, pending.original, saved.id,
                         authorizeImmediately = relayApproved && draft.relayText.isNotBlank())
                     if (native != null) nativeResult(native, receipt)

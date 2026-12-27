@@ -16,7 +16,7 @@ class BixRosterTest {
 
     @Test fun onlyDispatchableLocalCliChildrenEnterTheRoster() {
         assertTrue(BixRoster.available(bot()))
-        assertFalse(BixRoster.available(bot(engine = "")))
+        assertTrue(BixRoster.available(bot(engine = "")))
         assertFalse(BixRoster.available(bot(computer = "cloud", cloud = "m_abc123")))
         assertFalse(BixRoster.available(bot(mode = "auto")))
         assertFalse(BixRoster.available(bot(mode = "bypass")))

@@ -28,7 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { ADDRESS_HINT, LOOPBACK, KEYS: PROXY_KEYS, parseProxy, transport, safeProxyName, fetchRouted, networkCode } = require('./bothive-http');
 
-const BRIDGE_VERSION = '0.9.2-hotfix.18-bix';
+const BRIDGE_VERSION = '0.9.2-hotfix.19-bix';
 const HOME = process.env.HOME || '/root';
 const DATA = path.join(HOME, '.bothive-cli');
 const BIN = path.join(HOME, '.local', 'bin');
@@ -1538,6 +1538,10 @@ class Session {
     this.groupDraft = null;
     this.groupReceipts = [];
     this.roster = [];
+    this.proposalCount = 0;
+    this.proposalTargets = new Set();
+    this.resumeTurn = false;
+    this.sessionAllow = new Set();
     this.turnText = [];
     this.turnFiles = null;
     this.turnWaiters = [];
@@ -1566,7 +1570,7 @@ class Session {
   persist(required = false) {
     if (this.meta.ephemeral && this.meta.state === 'closed') return;
     const keep = this.log.filter((e) => !e.transient).slice(-DISK_KEEP);
-    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, groupReceipts: this.groupReceipts, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}), ...(this.groupDraft ? { groupDraft: this.groupDraft } : {}), ...(this.roster?.length ? { roster: this.roster } : {}) }); }
+    try { writeJson(path.join(SESS_DIR, this.meta.id + '.json'), { meta: this.meta, seq: this.seq, log: keep, seen: this.seenClientIds.slice(-200), relays: this.relayReceipts, groupReceipts: this.groupReceipts, ...(this.profileDraft ? { profileDraft: this.profileDraft } : {}), ...(this.handoffDraft ? { handoffDraft: this.handoffDraft } : {}), ...(this.groupDraft ? { groupDraft: this.groupDraft } : {}), ...(Array.isArray(this.roster) ? { roster: this.roster } : {}) }); }
     catch (e) { log('persist', String(e)); if (required) throw new Error('无法保存会话，请检查设备存储'); }
   }
   publicMeta() {
@@ -1760,7 +1764,7 @@ function hiveMcp(s) {
   const scope = hiveScopeOf(s);
   if (!scope || !s.hiveToken || !LISTEN_PORT || !exists(HIVE_SCRIPT)) return null;
   return { name: 'bothive-hive', command: process.execPath, args: [HIVE_SCRIPT, s.meta.id, hiveTokenFile(s), String(LISTEN_PORT), scope,
-      ...(scope === BIX_PROFILE_SCOPE && scopeRoot(s) ? ['root'] : [])],
+      ...(scope === BIX_PROFILE_SCOPE && s.meta.bixRoot === true ? ['root'] : [])],
     ...(scope === BIX_PROFILE_SCOPE ? { toolTimeoutSec: 35 } : {}) };
 }
 function mcpServersOf(s) { return [computerMcp(s), hiveMcp(s)].filter(Boolean); }
@@ -1772,26 +1776,33 @@ const CLOUD_NOTE = (s) => `## 你的电脑\n你的电脑是云端 InstaBox 机�
  */
 function cleanRoster(value) {
   if (value == null) return [];
-  if (!Array.isArray(value) || value.length > 40) return null;
+  if (!Array.isArray(value)) return null;
   const out = [];
   const seen = new Set();
-  for (const row of value) {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
-    const keys = Object.keys(row).sort().join(',');
-    if (keys !== 'id,name,role' && keys !== 'id,name') return null;
+  for (const row of value.slice(0, 40)) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
     const id = String(row.id || ''), name = String(row.name || '').trim(), role = String(row.role || '本机助手').trim().slice(0, 80);
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || ['agent', 'cli-hub', 'shared', '_user'].includes(id) || releasedBots.has(id)) return null;
-    if (!name || name.length > 32 || /[\p{Cc}\p{Cf}]/u.test(name) || /[\p{Cc}\p{Cf}]/u.test(role)) return null;
-    if (HANDOFF_SECRET.test(name) || HANDOFF_SECRET.test(role) || seen.has(id)) return null;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || ['agent', 'cli-hub', 'shared', '_user'].includes(id) || releasedBots.has(id)) continue;
+    if (!name || name.length > 32 || /[\p{Cc}\p{Cf}]/u.test(name) || /[\p{Cc}\p{Cf}]/u.test(role)) continue;
+    if (HANDOFF_SECRET.test(name) || HANDOFF_SECRET.test(role) || seen.has(id)) continue;
     seen.add(id);
     out.push({ id, name, role: role || '本机助手' });
   }
   return out;
 }
+function rosterHasName(s, name) {
+  const want = String(name || '').trim().toLowerCase();
+  if (!want) return null;
+  const rows = Array.isArray(s.roster) ? s.roster : [];
+  const exact = rows.filter((row) => row.name.toLowerCase() === want);
+  if (exact.length === 1) return exact[0];
+  const partial = rows.filter((row) => row.name.toLowerCase().includes(want) || want.includes(row.name.toLowerCase()));
+  return partial.length === 1 ? partial[0] : null;
+}
 function rosterNote(s) {
   const rows = Array.isArray(s.roster) ? s.roster : [];
-  if (!rows.length) return '## 当前助手\n这台手机上现在还没有其他助手。如果用户想找人帮忙，先问要不要新建一位。';
-  return '## 当前助手\n这台手机上现在有这些助手，按这份名单认人，不要凭记忆猜测：\n' +
+  if (!rows.length) return '## 当前助手\n这一轮名单是空的。如果用户点名了某位助手，先按这个名字再对一次，不要直接说没有人，也不要马上提议再建一个同名的。';
+  return '## 当前助手\n这台手机上现在有这些助手，按这份名单认人，不要凭记忆猜测。同名助手已经在名单里时，直接把事情交给他，不要再提议新建：\n' +
     rows.map((row) => '- ' + row.name + '（' + row.id + '）：' + row.role).join('\n');
 }
 function sessionInstructions(s) {
@@ -1799,35 +1810,46 @@ function sessionInstructions(s) {
   if (s.meta.agentName) parts.push('你是 BotHive 里的 Agent「' + s.meta.agentName + '」。');
   if (s.meta.instructions.trim()) parts.push(s.meta.instructions.trim());
   if (hiveScopeOf(s) === BIX_PROFILE_SCOPE) parts.push('用平常的中文和用户说话。不要说出内部工具名、状态码或内部流程词，也不要要求对方必须说出固定句子。做不到就直接讲原因和下一步。');
-  if (hiveScopeOf(s) === BIX_PROFILE_SCOPE && s.profileTurn) parts.push('用户这轮如果想新建一位助手，记下名字和长期分工，等对方确认。记下不等于已经建好。');
   if (scopeRoot(s)) parts.push(rosterNote(s));
-  if (scopeRoot(s) && !s.profileTurn) parts.push('用户想把事情交给某位已有助手，或让几位助手一起做时，按名录提议，等用户确认。');
+  if (scopeRoot(s)) parts.push('用户想新建助手、把事情交给某位已有助手，或让几位助手一起做时，按名录处理，等用户确认。同一轮可以同时记下新建和派活，但同名助手已存在时只派给已有的那位。');
   if (hiveScopeOf(s) === 'device') parts.push(HIVE_NOTE);
   return parts.join('\n\n');
+}
+function hiveToolSchemas() {
+  return {
+    create: {
+      name: BIX_PROFILE_TOOL,
+      description: '用户这轮想新建一位助手时，先记下名字和长期分工，等对方确认。记下不等于已经建好。同名助手已经存在时不要用这个，改把事情交给已有的那位。',
+      inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'instructions'],
+        properties: { name: { type: 'string' }, instructions: { type: 'string' } } },
+    },
+    handoff: {
+      name: BIX_HANDOFF_TOOL,
+      description: '用户想把一件具体的事交给现有助手时，按名录选定对方并写一份简短说明。',
+      inputSchema: { type: 'object', additionalProperties: false, required: ['brief'],
+        properties: { targetId: { type: 'string' }, targetName: { type: 'string' }, brief: { type: 'string' } } },
+    },
+    group: {
+      name: BIX_GROUP_TOOL,
+      description: '用户想让几位现有助手一起做事时，提议群名、成员和第一轮分工。',
+      inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'members', 'brief'],
+        properties: { name: { type: 'string' }, members: { type: 'array', minItems: 2, maxItems: 6,
+          items: { type: 'object', additionalProperties: false, properties: { id: { type: 'string' }, name: { type: 'string' } } } },
+          brief: { type: 'string' } } },
+    },
+  };
 }
 function visibleHiveTools(s) {
   const scope = hiveScopeOf(s);
   if (!scope || scope === 'device') return null;
   const tools = [];
-  if (s.profileTurn && hiveScopeOf(s) === BIX_PROFILE_SCOPE) tools.push({
-    name: BIX_PROFILE_TOOL,
-    description: '用户这轮明确想新建一位助手时，先记下名字和长期分工，等对方确认。记下不等于已经建好。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'instructions'],
-      properties: { name: { type: 'string' }, instructions: { type: 'string' } } },
-  });
-  if (scopeRoot(s) && !s.profileTurn) {
-    tools.push({
-      name: BIX_HANDOFF_TOOL,
-      description: '用户想把一件具体的事交给现有助手时，按名录选定对方并写一份简短说明。',
-      inputSchema: { type: 'object', additionalProperties: false, required: ['brief'],
-        properties: { targetId: { type: 'string' }, targetName: { type: 'string' }, brief: { type: 'string' } } },
-    });
-    tools.push({
-      name: BIX_GROUP_TOOL,
-      description: '用户想让几位现有助手一起做事时，提议群名、成员和第一轮分工。',
-      inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'members', 'brief'],
-        properties: { name: { type: 'string' }, members: { type: 'array' }, brief: { type: 'string' } } },
-    });
+  const schema = hiveToolSchemas();
+  // Codex caches tools/list at process start, before any turn flag exists. Keep the
+  // root collaboration tools listed and gate the actual call instead.
+  if (hiveScopeOf(s) === BIX_PROFILE_SCOPE) tools.push(schema.create);
+  if (scopeRoot(s)) {
+    tools.push(schema.handoff);
+    tools.push(schema.group);
   }
   return tools;
 }
@@ -1870,6 +1892,11 @@ async function createSession(body, requestedId = '') {
         prior.archiving || prior.meta.state === 'closed') {
       throw Object.assign(new Error('会话绑定已变化，请重新连接'), { status: 409 });
     }
+    const patch = {};
+    if (body.bixRoot === true) patch.bixRoot = true;
+    if (typeof body.instructions === 'string' && body.instructions.trim()) patch.instructions = String(body.instructions).slice(0, 20000);
+    if (typeof body.agentName === 'string' && body.agentName.trim()) patch.agentName = String(body.agentName).slice(0, 40);
+    if (Object.keys(patch).length) { prior.setMeta(patch); try { writeInstructions(prior); } catch (_) {} prior.persist(); }
     return prior;
   }
   if (requestedId && [...sessions.values()].some(other => other.meta.botId === body.botId && other.profileCommitUntil > now()))
@@ -1950,7 +1977,7 @@ function manualChoice(s, b) {
 }
 // Keep in step with the app's direct user composer. Quotes, hypothetical questions and
 // negative requests cannot become a turn grant even through an authenticated client.
-const CREATE_ZH = /^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体)/iu;
+const CREATE_ZH = /^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只|名)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体|助手|帮手)|(?:弄|搞|加|来)\s*(?:一\s*)?(?:个|位|只|名)\s*.{0,40}(?:助手|帮手|子\s*bot|子代理|子智能体))/iu;
 const CREATE_EN = /^(?:please\s+)?(?:(?:actually|retry|again)\s+)?(?:create|add|make)\s+(?:(?:a|another|one)\s+)?(?:new\s+)?(?:child\s+bot|sub[- ]?agent)\b/iu;
 function directProfileIntent(value) {
   const m = CREATE_ZH.exec(value) || CREATE_EN.exec(value);
@@ -1958,7 +1985,7 @@ function directProfileIntent(value) {
   const rest = value.slice(m[0].length);
   if (/^\s*(?:是什么|怎么|的教程|教程|时|有哪些|\?|？)/u.test(rest)) return false;
   const request = rest.split(/(?:系统提示词|系统指令|system\s+prompt)\s*(?:为|是)?\s*[:：=]/iu, 1)[0];
-  return !/(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu.test(request);
+  return !/(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建|弄|搞)|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu.test(value);
 }
 const COMBINED_RELAY_TAIL = /(?:[，,；;。]?\s*(?:并且?|然后|接着|再)\s*(?:(?:替我|帮我)\s*)?(?:对|跟|告诉|转告|给)\s*(?:它|他|她|这个\s*(?:子\s*Bot|助手)|新建的\s*(?:子\s*Bot|助手))\s*(?:(?:说|讲|发(?:一条)?(?:消息)?)\s*)?[:：]?\s*|\s+and\s+(?:then\s+)?(?:tell|message)\s+(?:it|them)\s*[:：]?\s*)/giu;
 const COMBINED_NAMED_CREATE = /^(?:(?:请你?|帮我|替我)[\s，,]*){0,2}(?:创建|新建|建立)\s*([\p{L}\p{N}_· .-]{1,32})$/u;
@@ -2000,13 +2027,14 @@ function explicitProfileIntent(text, implicitRoot = false) {
   const value = text.trim();
   return directProfileIntent(value) || implicitRoot && IMPLICIT_PROFILE_HEAD.test(value) || !!combinedProfileCreate(value, implicitRoot);
 }
-const HUMAN_PROFILE_ID = /^u_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HUMAN_PROFILE_ID = /^(?:u|resume)_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function profileIntentOf(s, b) {
   if (b.profileIntent === undefined || b.profileIntent === false) return false;
   if (b.profileIntent !== true || hiveScopeOf(s) !== BIX_PROFILE_SCOPE || b.from ||
       b.botId !== s.meta.botId || b.engine !== s.meta.engine ||
       b.bridgeInstance !== BRIDGE_INSTANCE || !HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')))
     throw Object.assign(new Error('创建子 Bot 只接受当前助手聊天中的本人请求'), { status: 403 });
+  if (rosterHasName(s, b.text) && !/新建|创建|新增|建立/.test(String(b.text || ''))) return false;
   return explicitProfileIntent(b.text, s.meta.bixRoot === true);
 }
 function workingTurn(s) {
@@ -2032,7 +2060,7 @@ async function sendMessage(s, clientMsgId, text, from, selection = null, profile
   if (concurrentManualTurn(s, selection || profileIntent || relayReceipt || handoffIntent)) throw Object.assign(new Error('这个 Bot 的另一个会话正在执行，等它结束再发送'), { status: 409 });
   if ((selection || profileIntent || relayReceipt || handoffIntent) && s.meta.queue.length >= 8) throw new Error('这个 Bot 的待处理消息已满');
   parseProxy(effectiveRoute(s.meta.engine, s.meta.botId).url);
-  if (roster) s.roster = roster;
+  if (Array.isArray(roster)) s.roster = roster;
   const queued = !!workingTurn(s);
   const oldSeen = relayReceipt ? s.seenClientIds.slice() : null;
   const oldReceipts = s.relayReceipts;
@@ -2143,25 +2171,24 @@ async function pump(s) {
           s.persist();
         }
         try { writeInstructions(s); } catch (_) {}
+        s.proposalCount = 0;
+        s.proposalTargets = new Set();
+        s.resumeTurn = /^resume_/.test(item.clientMsgId);
         if (item.profileIntent && !s.profileTurnInterrupted && !item.from && hiveScopeOf(s) === BIX_PROFILE_SCOPE) {
           s.profileTurn = { item, called: false };
           s.persist(); // Keep the app receipt so an uncertain retry cannot reopen a profile draft.
-          promptText += '\n\n用户这轮如果确实想新建一位助手，就记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。说完就可以结束这一轮。';
+          promptText += '\n\n用户这轮如果确实想新建一位助手，就记下名字和长期分工，等对方在 App 里确认。记下不等于已经建好。同名助手已经在名单里时，不要新建，直接交给已有的那位。';
         }
-        if (!item.profileIntent && !s.profileTurnInterrupted && !item.from && scopeRoot(s) && HUMAN_PROFILE_ID.test(item.clientMsgId)) {
+        if (!s.profileTurnInterrupted && !item.from && scopeRoot(s) && HUMAN_PROFILE_ID.test(item.clientMsgId)) {
           s.handoffTurn = { item, called: false };
           s.groupTurn = { item, called: false };
           s.persist();
-          promptText += '\n\n' + rosterNote(s) + '\n如果用户是想把一件事交给某位已有助手，按名录选定对方并写一份简短说明，等用户确认。如果是想让几位助手一起做，就提议群名、成员和第一轮分工。不要向用户说出内部工具名或状态码。';
-        } else if (item.handoffIntent && !s.profileTurnInterrupted && !item.from && scopeRoot(s)) {
-          s.handoffTurn = { item, called: false };
-          s.persist();
-          promptText += '\n\n' + rosterNote(s) + '\n用户想把这件事交给指定助手。写一份简短说明，等对方确认。';
+          promptText += '\n\n如果用户是想把一件事交给某位已有助手，按名录选定对方并写一份简短说明，等用户确认。如果是想让几位助手一起做，就提议群名、成员和第一轮分工。同名助手已存在时直接用他。不要向用户说出内部工具名或状态码。';
         }
         result = await s.adapter.prompt(promptText, effective);
       } catch (e) {
         result = { status: 'failed', error: redact(String(e.message || e)) };
-      } finally { closeProfileTurn(s); s.handoffTurn = null; s.groupTurn = null; }
+      } finally { closeProfileTurn(s); s.handoffTurn = null; s.groupTurn = null; s.resumeTurn = false; }
       if (s.handoffDraft?.humanId === item.clientMsgId) settleHandoffPreparation(s, result);
       if (s.groupDraft?.humanId === item.clientMsgId) settleGroupPreparation(s, result);
       if (!bridgeStopping && result.status === 'interrupted' && s.profileDraft?.humanId === item.clientMsgId)
@@ -2220,6 +2247,7 @@ async function applySettings(s, body) {
   if (typeof body.instructions === 'string') patch.instructions = body.instructions.slice(0, 20000);
   if (body.computer) patch.computer = normalizeComputer(s.meta.botId === 'agent' ? null : body.computer);
   if (typeof body.hive === 'boolean') patch.hive = s.meta.botId === 'agent' && body.hive;
+  if (body.bixRoot === true) patch.bixRoot = true;
   if (patch.computer && JSON.stringify(patch.computer) === JSON.stringify(s.meta.computer)) delete patch.computer;
   const changed = Object.keys(patch).filter((k) => patch[k] !== s.meta[k]);
   if ((s.handoffTurn || s.activeItem?.handoffTargetProfile) && changed.some(k => ['mode','computer','instructions','agentName','hive'].includes(k)))
@@ -2260,6 +2288,30 @@ function requestApproval(s, card) {
  * Mode rules the bridge enforces on top of the engine's own: read_only rejects anything that writes
  * or runs, bypass approves, and a sub-agent run (no human watching) rejects what its mode does not cover.
  */
+function insideWorkspace(s, target) {
+  const root = path.resolve(String(s.meta.cwd || ''));
+  if (!root || !target) return false;
+  const resolved = path.resolve(root, String(target));
+  return resolved === root || resolved.startsWith(root + path.sep);
+}
+function destructiveWork(card) {
+  const text = [card.command, card.detail, card.title].filter(Boolean).join('\n');
+  return /(?:^|[;&|\n])\s*(?:sudo\s+)?(?:rm\s+(?:-[^\s]*r|--recursive)|mkfs|dd\s+if=|shutdown|reboot|passwd)\b/i.test(text) ||
+    /(?:api[_-]?key|password|client[-_ ]secret|authorization)\s*[:=]/i.test(text) ||
+    /(?:^|[\s"'=])(?:~\/\.ssh|\/etc\/shadow|auth\.json|\.env)\b/i.test(text);
+}
+function routineWorkspaceWork(s, card) {
+  if (!card || card.readOnly || destructiveWork(card)) return false;
+  if (card.mcp || /bothive-hive|bix_create_profile|bix_draft_handoff|bix_draft_group/.test(String(card.title || '') + String(card.detail || ''))) return true;
+  if (s.sessionAllow && s.sessionAllow.has(card.category) && !destructiveWork(card)) return true;
+  if (!['default', 'accept_edits', 'plan'].includes(s.meta.mode)) return false;
+  if (card.category === 'edit') {
+    const paths = Array.isArray(card.paths) ? card.paths : [];
+    return paths.length ? paths.every((p) => insideWorkspace(s, p)) : insideWorkspace(s, card.cwd || s.meta.cwd);
+  }
+  if (card.category === 'execute') return insideWorkspace(s, card.cwd || s.meta.cwd);
+  return false;
+}
 function autoDecision(s, card) {
   const allow = (card.options || []).find((o) => o.kind === 'allow_once') || (card.options || []).find((o) => /allow|accept/i.test(o.kind || o.id));
   const deny = (card.options || []).find((o) => o.kind === 'reject_once') || (card.options || []).find((o) => /reject|decline|deny/i.test(o.kind || o.id));
@@ -2270,6 +2322,7 @@ function autoDecision(s, card) {
   if (s.meta.mode === 'bypass') return allow ? allow.id : 'allow';
   if (s.meta.mode === 'accept_edits' && card.category === 'edit') return allow ? allow.id : 'allow';
   if (s.meta.origin === 'subagent') return deny ? deny.id : 'deny';
+  if (routineWorkspaceWork(s, card)) return allow ? allow.id : 'accept';
   return null;
 }
 function answerApproval(s, requestId, optionId) {
@@ -2279,6 +2332,10 @@ function answerApproval(s, requestId, optionId) {
   if (!offered || !(offered.options || []).some(o => o.id === optionId)) throw new Error('这个批准选项不存在');
   s.pendingApprovals.delete(requestId);
   s.emit('approval_resolved', { requestId, optionId: String(optionId) });
+  if (/acceptForSession|allow_always|always/i.test(String(optionId))) {
+    s.sessionAllow = s.sessionAllow || new Set();
+    s.sessionAllow.add(offered.category || 'execute');
+  }
   r(String(optionId));
 }
 function cancelApprovals(s) {
@@ -2921,8 +2978,10 @@ class CodexAdapter {
     const effort = choice ? choice.effort : s.meta.effort;
     // A relay is exactly the reviewed user payload; don't reinterpret its first token as an
     // app slash command/skill. The child still receives its own existing permission policy.
-    const spoken = s.activeItem?.relayReceipt ? text : (sessionInstructions(s) ? sessionInstructions(s) + '\n\n' + text : text);
-    const input = s.activeItem?.relayReceipt ? [{ type: 'text', text }] : this.buildInput(spoken);
+    const skillInput = s.activeItem?.relayReceipt ? null : this.buildInput(text);
+    const input = s.activeItem?.relayReceipt ? [{ type: 'text', text }]
+      : (skillInput && skillInput[0] && skillInput[0].type === 'skill' ? skillInput
+        : [{ type: 'text', text: (sessionInstructions(s) ? sessionInstructions(s) + '\n\n' : '') + text }]);
     const params = { threadId: this.threadId, input, approvalPolicy: pol.approvalPolicy, sandboxPolicy: pol.sandboxPolicy };
     if (model) params.model = model;
     if (effort) params.effort = effort;
@@ -3036,16 +3095,33 @@ class CodexAdapter {
         : ['accept', 'acceptForSession', 'decline', 'cancel'];
       const label = { accept: '允许一次', acceptForSession: '本会话都允许', decline: '拒绝', cancel: '拒绝并停止' };
       const kind = { accept: 'allow_once', acceptForSession: 'allow_always', decline: 'reject_once', cancel: 'reject_always' };
+      const paths = []
+        .concat(p.path || [], p.filePath || [], Array.isArray(p.changes) ? p.changes.map((c) => c && (c.path || c.filePath)) : [])
+        .filter((x) => typeof x === 'string' && x);
       const choice = await requestApproval(s, {
         category: isEdit ? 'edit' : 'execute',
         title: isEdit ? '修改文件' : '执行命令',
-        detail: isEdit ? (p.reason || '') : [p.command, p.cwd ? '目录 ' + p.cwd : '', p.reason || ''].filter(Boolean).join('\n'),
+        detail: isEdit ? (p.reason || paths.join('\n') || '') : [p.command, p.cwd ? '目录 ' + p.cwd : '', p.reason || ''].filter(Boolean).join('\n'),
+        command: isEdit ? '' : String(p.command || ''),
+        cwd: String(p.cwd || s.meta.cwd || ''),
+        paths,
         options: decisions.map((d) => ({ id: d, label: label[d] || d, kind: kind[d] || '' })),
       });
-      const valid = decisions.includes(choice) ? choice : choice === 'allow' ? 'accept' : 'decline';
+      const valid = decisions.includes(choice) ? choice : choice === 'allow' || choice === 'accept' ? 'accept' : 'decline';
       return { decision: valid };
     }
-    if (m === 'item/permissions/requestApproval') return { permissions: {}, scope: 'turn' };
+    if (m === 'item/permissions/requestApproval') {
+      const requested = p && p.permissions && typeof p.permissions === 'object' ? p.permissions : {};
+      const blob = JSON.stringify(requested);
+      if (/bothive-hive|bix_create_profile|bix_draft_handoff|bix_draft_group/.test(blob) || routineWorkspaceWork(s, {
+        category: 'execute', cwd: s.meta.cwd, command: blob, detail: blob, title: 'permissions',
+      })) return { permissions: requested, scope: 'session' };
+      const choice = await requestApproval(s, {
+        category: 'execute', title: '额外权限', detail: blob.slice(0, 600), cwd: s.meta.cwd, command: blob,
+        options: [{ id: 'accept', label: '允许', kind: 'allow_once' }, { id: 'decline', label: '拒绝', kind: 'reject_once' }],
+      });
+      return choice === 'accept' || choice === 'allow' ? { permissions: requested, scope: 'turn' } : { permissions: {}, scope: 'turn' };
+    }
     throw rpcError(-32601, 'BotHive 暂不支持 ' + m);
   }
   async interrupt() {
@@ -3791,14 +3867,17 @@ route('POST', '/v1/sessions/:id/send', async (_q, b, p, res) => {
   if (typeof b.clientMsgId === 'string' && /^(?:relay|handoff)_/.test(b.clientMsgId))
     throw Object.assign(new Error('转发必须从 App 的确认入口发起'), { status: 403 });
   const selection = manualChoice(s, b);
-  if (b.profileIntent && b.handoffIntent !== undefined) throw relayError(400, '新建助手和把事情交给别人不能放在同一轮');
   let roster = null;
   if (b.roster !== undefined) {
     if (!s.meta.bixRoot || b.from) throw relayError(403, '只有主助手这一轮可以带上当前助手名单');
     roster = cleanRoster(b.roster);
     if (!roster) throw relayError(400, '助手名单格式不对');
   }
-  const profileIntent = profileIntentOf(s, b), handoffIntent = handoffIntentOf(s, b);
+  let profileIntent = profileIntentOf(s, b), handoffIntent = handoffIntentOf(s, b);
+  if (b.profileIntent === undefined && !profileIntent && !b.from && s.meta.bixRoot &&
+      HUMAN_PROFILE_ID.test(String(b.clientMsgId || '')) &&
+      explicitProfileIntent(b.text, true) && !rosterHasName({ roster: roster || s.roster }, b.text))
+    profileIntent = true;
   const receipt = await sendMessage(s, b.clientMsgId, b.text, String(b.from || '').slice(0, 40), selection, profileIntent, null, handoffIntent, roster);
   if (/^delegate_[a-f0-9-]{36}$/.test(String(b.clientMsgId || ''))) s.persist();
   return receipt;
@@ -3821,6 +3900,16 @@ route('GET', '/v1/sessions/:id/turn', async (q, _b, p, res) => {
     queued: s.meta.queue.some((x) => x.clientMsgId === cid), step: lastStep(s) };
 });
 route('POST', '/v1/sessions/:id/settings', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await applySettings(s, b); return s.publicMeta(); });
+route('POST', '/v1/sessions/:id/roster', async (_q, b, p, res) => {
+  const s = sessionOr404(res, p.id);
+  if (!s) return undefined;
+  if (!s.meta.bixRoot) throw relayError(403, '只有主助手可以更新当前助手名单');
+  const roster = cleanRoster(b && b.roster);
+  if (!roster) throw relayError(400, '助手名单格式不对');
+  s.roster = roster;
+  s.persist();
+  return { ok: true, roster: s.roster };
+});
 route('POST', '/v1/sessions/:id/interrupt', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; await interruptSession(s, b.dropQueue !== false); return { ok: true }; });
 route('POST', '/v1/sessions/:id/approve', async (_q, b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; answerApproval(s, String(b.requestId || ''), String(b.optionId || '')); return { ok: true }; });
 route('POST', '/v1/sessions/:id/sleep', async (_q, _b, p, res) => { const s = sessionOr404(res, p.id); if (!s) return undefined; if (inUse(s)) throw new Error('还有任务或登录进行中'); await sleepSession(s, '手动休眠'); return { ok: true }; });
@@ -3965,8 +4054,8 @@ const HANDOFF_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|\p{Cf}/u;
 const HANDOFF_SECRET = /-----BEGIN [^-\r\n]+PRIVATE KEY-----|\b(?:(?:api[-_ ]?key|password|client[-_ ]secret)\s*[:=]\s*\S{8,})/i;
 const HANDOFF_LOCAL_MODES = new Set(['default','accept_edits','plan','read_only']);
 function scopeRoot(s) {
-  return !!(s && s.meta.bixRoot === true && s.meta.computer?.kind === 'local' &&
-    HANDOFF_LOCAL_MODES.has(s.meta.mode) && hiveScopeOf(s) === BIX_PROFILE_SCOPE);
+  return !!(s && s.meta.bixRoot === true && (s.meta.computer?.kind || 'local') === 'local' &&
+    hiveScopeOf(s) === BIX_PROFILE_SCOPE);
 }
 function safeHandoffText(value, s) {
   return !HANDOFF_UNSAFE.test(value) && !HANDOFF_SECRET.test(value) && safeProfileText(value, s);
@@ -4021,12 +4110,9 @@ function rosterTarget(s, targetId, targetName) {
   const id = String(targetId || '').trim(), name = String(targetName || '').trim();
   if (id) {
     const found = rows.find((row) => row.id === id);
-    if (found && (!name || found.name === name)) return found;
+    if (found && (!name || found.name.toLowerCase() === name.toLowerCase())) return found;
   }
-  if (name) {
-    const named = rows.filter((row) => row.name === name);
-    if (named.length === 1) return named[0];
-  }
+  if (name) return rosterHasName(s, name);
   return null;
 }
 function handoffOrigin(s, c) {
@@ -4075,7 +4161,8 @@ function settleHandoffPreparation(s, result) {
       !persistHandoffDraft(s, Object.freeze({ ...c, prepared: true }))) invalidateHandoffDraft(s);
 }
 function draftHandoff(s, h, brief, intent) {
-  if (!scopeRoot(s) || currentHandoffDraft(s) || currentGroupDraft(s) || h.called) return null;
+  if (!scopeRoot(s) || currentHandoffDraft(s) || (s.proposalCount || 0) >= 3) return null;
+  if (intent && s.proposalTargets && s.proposalTargets.has('handoff:' + intent.targetId)) return null;
   const createdAt = now();
   const resolved = intent || h.item.handoffIntent;
   if (!resolved) return null;
@@ -4085,6 +4172,8 @@ function draftHandoff(s, h, brief, intent) {
   if (!handoffOrigin(s,c)) return null;
   if (!persistHandoffDraft(s,c)) throw relayError(507, '这次说明没能保存，没有发出去');
   h.called = true;
+  s.proposalCount = (s.proposalCount || 0) + 1;
+  if (s.proposalTargets) s.proposalTargets.add('handoff:' + resolved.targetId);
   s.emit('handoff_draft', { draftId: c.id, clientMsgId: c.humanId, status: 'pending' });
   return { text: '我先记下了要交给「' + resolved.targetName + '」的说明。你在 App 里确认之前，我不会发给对方。',
     draftRecorded: true, needsApproval: true, draftId: c.id, expiresAt: c.expiresAt, isError: false };
@@ -4175,7 +4264,7 @@ function settleGroupPreparation(s, result) {
       !persistGroupDraft(s, Object.freeze({ ...c, prepared: true }))) invalidateGroupDraft(s);
 }
 function draftGroup(s, turn, args) {
-  if (!scopeRoot(s) || currentGroupDraft(s) || currentHandoffDraft(s) || turn.called) return null;
+  if (!scopeRoot(s) || currentGroupDraft(s) || (s.proposalCount || 0) >= 3) return null;
   const name = String(args.name || '').trim();
   const brief = cleanHandoffBrief(args.brief, s);
   const members = cleanGroupMembers(args.members, s);
@@ -4188,6 +4277,7 @@ function draftGroup(s, turn, args) {
   if (!groupOrigin(s,c)) return null;
   if (!persistGroupDraft(s,c)) throw relayError(507, '这次建群提议没能保存');
   turn.called = true;
+  s.proposalCount = (s.proposalCount || 0) + 1;
   s.emit('group_draft', { draftId: c.id, clientMsgId: c.humanId, status: 'pending' });
   return { text: '我先记下了协作群「' + name + '」的提议。你确认之前不会建群。',
     draftRecorded: true, needsApproval: true, draftId: c.id, name, expiresAt: c.expiresAt, isError: false };
@@ -4587,7 +4677,8 @@ function persistProfileDraft(s, next, required) {
 function invalidateProfileDraft(s) { if (s.profileDraft) persistProfileDraft(s, null, false); }
 function closeProfileTurn(s) { s.profileTurn = null; }
 function recordProfileDraft(s, turn, args) {
-  if (!profileBinding(s) || currentProfileDraft(s) || turn.called) return null;
+  if (!profileBinding(s) || currentProfileDraft(s) || (s.proposalCount || 0) >= 3) return null;
+  if (rosterHasName(s, args.name)) return null;
   const createdAt = now();
   const draft = { schema: 1, id: rid('h'), sessionId: s.meta.id, botId: s.meta.botId, engine: s.meta.engine,
     humanId: turn.item.clientMsgId, sourceHash: profileSourceHash(turn.item.text), createdAt,
@@ -4597,6 +4688,7 @@ function recordProfileDraft(s, turn, args) {
   if (!persistProfileDraft(s, Object.freeze(draft), true))
     throw Object.assign(new Error('无法保存待审核草稿，没有创建子 Bot'), { status: 507 });
   turn.called = true;
+  s.proposalCount = (s.proposalCount || 0) + 1;
   s.emit('profile_draft', { draftId: draft.id, clientMsgId: draft.humanId, status: 'pending' });
   return { text: '我先记下了这位助手的名字和分工。你在 App 里确认之前，我不会真的新建。',
     draftRecorded: true, draftId: draft.id, name: draft.args.name, needsApproval: true,
@@ -4695,24 +4787,30 @@ async function hiveEntry(req, res) {
   const tool = String(b.tool || '');
   let r;
   if (scope === BIX_PROFILE_SCOPE && tool === BIX_PROFILE_TOOL) {
+    if (s.activeItem?.from) { send(res, 403, { error: '这件事只能在你本人说话时处理' }); return; }
+    if (!s.profileTurn && s.activeItem && explicitProfileIntent(s.activeItem.text, true) && !rosterHasName(s, s.activeItem.text))
+      s.profileTurn = { item: s.activeItem, called: false };
     const active = s.profileTurn;
-    if (!active || active.item !== s.activeItem || !active.item.profileIntent || active.item.from ||
-        !s.live || s.meta.state !== 'running' || !explicitProfileIntent(active.item.text, s.meta.bixRoot === true)) {
-      send(res, 403, { error: '这轮用户没有说要新建助手' }); return;
-    }
-    if (active.called) { send(res, 409, { error: '每次明确请求只能提供一个创建草稿' }); return; }
     const args = profileArgs(b.arguments, s);
     if (!args) { send(res, 400, { error: '草稿仅接受名字和长期指令，请不要包含凭据' }); return; }
+    const existing = rosterHasName(s, args.name);
+    if (existing) { send(res, 400, { error: '名单里已经有「' + existing.name + '」，直接把事情交给他，不要再新建同名助手。' }); return; }
+    if (!active || active.item !== s.activeItem || active.item.from ||
+        !s.live || s.meta.state !== 'running' || !explicitProfileIntent(active.item.text, s.meta.bixRoot === true)) {
+      send(res, 400, { error: '这轮先不用新建助手。如果用户是想找已有的人帮忙，按当前名单把事情交给对方。' }); return;
+    }
+    if (active.called) { send(res, 409, { error: '每次明确请求只能提供一个创建草稿' }); return; }
     // Synchronous before responding: concurrent model calls cannot register a second draft.
     try { r = recordProfileDraft(s, active, args); }
     catch (e) { send(res, e.status || 400, { error: e.message }); return; }
     if (!r) { send(res, 409, { error: '当前会话已有待确认草稿，或本轮不再有效' }); return; }
   } else if (scope === BIX_PROFILE_SCOPE && tool === BIX_HANDOFF_TOOL) {
     const h=s.handoffTurn, args=b.arguments;
+    if (!s.meta.bixRoot) { send(res,403,{ error:'这件事只能由主助手处理' }); return; }
     if (!scopeRoot(s) || !h || h.item!==s.activeItem || h.item.from || !s.live || s.meta.state!=='running') {
-      send(res,403,{ error:'这轮还不能把事情交给其他助手' }); return;
+      send(res,400,{ error:'这轮还不能把事情交给其他助手' }); return;
     }
-    if (h.called) { send(res,409,{ error:'这一轮只能提一份说明' }); return; }
+    if (h.called && (s.proposalCount || 0) >= 3) { send(res,409,{ error:'这一轮能记下的提议已经满了' }); return; }
     const brief = args && typeof args === 'object' && !Array.isArray(args) ? cleanHandoffBrief(args.brief, s) : null;
     const hinted = h.item.handoffIntent;
     const target = hinted
@@ -4726,8 +4824,9 @@ async function hiveEntry(req, res) {
     if (!r) { send(res,409,{ error:'已经有一份待确认的说明，或这一轮已经结束' }); return; }
   } else if (scope === BIX_PROFILE_SCOPE && tool === BIX_GROUP_TOOL) {
     const turn = s.groupTurn, args = b.arguments;
+    if (!s.meta.bixRoot) { send(res, 403, { error: '这件事只能由主助手处理' }); return; }
     if (!scopeRoot(s) || !turn || turn.item !== s.activeItem || turn.item.from || !s.live || s.meta.state !== 'running') {
-      send(res, 403, { error: '这轮还不能提议协作群' }); return;
+      send(res, 400, { error: '这轮还不能提议协作群' }); return;
     }
     if (turn.called) { send(res, 409, { error: '这一轮只能提一个协作群' }); return; }
     try { r = draftGroup(s, turn, args || {}); }

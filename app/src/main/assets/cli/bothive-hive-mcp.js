@@ -66,7 +66,7 @@ const GROUP_TOOL = {
       brief: { ...str('第一轮分工和怎样算做完'), minLength: 1, maxLength: 3000 },
     } },
 };
-function fallbackTools() { return DEVICE_SCOPE ? TOOLS : ROOT_SCOPE ? [HANDOFF_TOOL, GROUP_TOOL] : PROFILE_SCOPE ? [] : []; }
+function fallbackTools() { return DEVICE_SCOPE ? TOOLS : ROOT_SCOPE ? [PROFILE_TOOL, HANDOFF_TOOL, GROUP_TOOL] : PROFILE_SCOPE ? [] : []; }
 
 function token() {
   try { return fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch (_) { return ''; }
@@ -98,7 +98,8 @@ function visibleTools() {
 
 function humanError(status, detail) {
   if (status === 401) return '这边的连接已经失效，请回到 App 重新打开对话。';
-  if (status === 403) return '这件事这轮还不能做。你可以先跟用户确认他到底想新建助手、把活交给谁，还是只是聊聊。';
+  if (status === 403) return '这件事只能由主助手在你本人说话时处理。';
+  if (status === 400 && detail) return detail;
   if (status === 409) return '已经有一份待确认的提议，先等用户处理完这一份。';
   if (detail) return '这次没能记下：' + detail;
   return '这次没能记下，请稍后再试。';

@@ -5,7 +5,7 @@ package app.opengrok
 internal object BixProfileIntent {
     data class Request(val name: String, val systemPrompt: String)
     private val chinese = Regex(
-        """^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体)""",
+        """^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只|名)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体|助手|帮手)|(?:弄|搞|加|来)\s*(?:一\s*)?(?:个|位|只|名)\s*)""",
         RegexOption.IGNORE_CASE
     )
     private val english = Regex(
@@ -19,7 +19,7 @@ internal object BixProfileIntent {
     internal fun isTemporaryCreate(fragment: String): Boolean = temporary.matches(fragment.trim())
     internal const val DEFAULT_ROLE = "你是用户这边的独立助手。只做明确交给你的事，做完如实说结果。需要确认的操作先停下来等对方点头。说话自然，不要提内部工具名或状态码。"
 
-    private val withdrawal = Regex("""(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)|\b(?:please\s+)?(?:do not|don't|never|cancel)\s+(?:create|add|make)\b""", RegexOption.IGNORE_CASE)
+    private val withdrawal = Regex("""(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建|弄|搞)|\b(?:please\s+)?(?:do not|don't|never|cancel)\s+(?:create|add|make)\b""", RegexOption.IGNORE_CASE)
     private val nameTag = Regex("(?:名字|名称|昵称|name)\\s*(?:叫|为|是)?\\s*[:：=]\\s*|叫做?\\s*", RegexOption.IGNORE_CASE)
     private val promptTag = Regex("(?:系统提示词|系统指令|system\\s+prompt)\\s*(?:为|是)?\\s*[:：=]\\s*", RegexOption.IGNORE_CASE)
     private val simpleName = Regex("^[\\p{L}\\p{N}_· .-]{1,32}(?=$|[\\s，。；,;!?！？])")
@@ -40,16 +40,26 @@ internal object BixProfileIntent {
         if (rest.startsWith("是什么") || rest.startsWith("怎么") || rest.startsWith("的教程") ||
             rest.startsWith("教程") || rest.startsWith("时") || rest.startsWith("有哪些") ||
             rest.startsWith("?") || rest.startsWith("？")) return null
+        // Colloquial "弄个/来个" only counts when the rest names an assistant, not an ordinary task.
+        val colloquial = listOf("弄", "搞", "加", "来").any { prefix.value.contains(it) } &&
+            listOf("助手", "帮手", "子").none { prefix.value.contains(it) }
+        if (colloquial && !Regex("""助手|帮手|子\s*bot|子代理|子智能体""", RegexOption.IGNORE_CASE).containsMatchIn(rest)) return null
         val promptAt = promptTag.find(rest)
         // An explicit prompt is literal data, not another creation request or a task to send.
         val promptTail = promptAt?.let { rest.substring(it.range.last + 1) }.orEmpty()
         val prompt = (quoted(promptTail) ?: promptTail).trim()
         // Name is parsed only before the prompt to avoid stealing a name from its instructions.
         val nameText = if (promptAt != null) rest.substring(0, promptAt.range.first) else rest
-        if (withdrawal.containsMatchIn(nameText)) return null
+        if (withdrawal.containsMatchIn(text) || withdrawal.containsMatchIn(nameText)) return null
         val nameTail = nameTag.find(nameText)?.let { nameText.substring(it.range.last + 1).trim() }.orEmpty()
-        val name = (quoted(nameTail) ?: simpleName.find(nameTail)?.value?.trim().orEmpty())
-            .takeUnless { automatic.containsMatchIn(it) }.orEmpty()
+        val spoken = quoted(nameText) ?: quoted(nameTail)
+            ?: simpleName.find(nameTail)?.value?.trim()?.takeIf { it.isNotBlank() }
+            ?: Regex("""(?:叫|名为|名字(?:叫|是)?)\s*([\p{L}\p{N}_· .-]{1,32})""").find(nameText)?.groupValues?.get(1)?.trim()
+            ?: ""
+        val inferred = spoken.ifBlank {
+            Regex("""^(.{2,32}?)(?:的)?(?:助手|帮手)$""").find(nameText)?.groupValues?.get(1)?.trim().orEmpty()
+        }
+        val name = inferred.takeUnless { automatic.containsMatchIn(it) }.orEmpty()
         return Request(name, prompt)
     }
 }

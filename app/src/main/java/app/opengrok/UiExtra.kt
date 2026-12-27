@@ -145,6 +145,19 @@ fun SettingsScreen(store: Store, go: (Screen) -> Unit) {
                     LiquidSwitch(checked = BixPrefs.flightEnabled, onCheckedChange = { BixPrefs.setFlightEnabled(ctx, it) })
                 }
             }
+            run {
+                val ctx = LocalContext.current
+                Row(
+                    Modifier.fillMaxWidth().matte().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("免确认派活", style = HiveType.body)
+                        Text("打开后，把事情交给已经在名单里的本机助手时不再弹出确认卡。新建助手和拉群仍要你点头。默认关闭。", style = HiveType.caption)
+                    }
+                    LiquidSwitch(checked = BixPrefs.freeDispatch, onCheckedChange = { BixPrefs.setFreeDispatch(ctx, it) })
+                }
+            }
             BixBadgeCard()
             SettingsDivider()
             Text("后台保活", style = HiveType.headline)

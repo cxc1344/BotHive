@@ -26,7 +26,7 @@ internal class BixGroup(private val store: Store) {
     private val refresh = mutableSetOf<String>()
     private val draftId = Regex("g_[a-f0-9]{12}")
     private val sid = Regex("s_[a-f0-9]{12}")
-    private val nativeHuman = Regex("u_[a-f0-9-]{36}")
+    private val nativeHuman = Regex("(?:u|resume)_[a-f0-9-]{36}")
     private val identity = Regex("[A-Za-z0-9_-]{1,64}")
     private val ttl = 30 * 60_000L
     private val delivered = mutableSetOf<String>()
@@ -161,6 +161,7 @@ internal class BixGroup(private val store: Store) {
         if (delivered.add(d.id) && store.chat("group:$groupId").none { it.role == "user" && it.from == null && it.text == d.brief })
             store.send("group:$groupId", d.brief)
         store.save()
+        store.scope.launch { BixResume.afterGroup(store, d.ownerId, groupId, d.brief) }
     }
 
     internal fun groupIdFor(draftId: String) = draftId.removePrefix("g_")

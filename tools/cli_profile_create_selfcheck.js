@@ -148,7 +148,7 @@ async function main() {
     assert.deepEqual((await profiles(ROOT_SESSION,CHILD)).calls,[]);
     assert.deepEqual((await api('/v1/hive/pending')).calls,[],'Device poll must not consume Bix drafts');
     const trace=readTrace();
-    assert.deepEqual(trace.filter(x=>x.scopeTools).pop().scopeTools,['bix_create_profile']);
+    assert.deepEqual(trace.filter(x=>x.scopeTools).pop().scopeTools,['bix_create_profile','bix_draft_handoff','bix_draft_group']);
     assert.equal(trace.find(x=>x.thread).thread,ROOT_THREAD);
     assert.ok(trace.find(x=>x.spawn).spawn.includes('mcp_servers.bothive-hive.tool_timeout_sec=35'));
     const sent=trace.find(x=>x.prompt).prompt;
@@ -159,7 +159,7 @@ async function main() {
     const rootTok=token(ROOT_SESSION);
     await profiles(ROOT_SESSION,ROOT,{'X-Hive-Token':rootTok},401);
     await api('/v1/hive/'+c.id+'/result',{ok:true},401,{'X-Hive-Token':rootTok,'Content-Type':'application/json'});
-    await tool(ROOT_SESSION,rootTok,'bix_create_profile',good,403);
+    await tool(ROOT_SESSION,rootTok,'bix_create_profile',good,400);
     await tool(ROOT_SESSION,rootTok,'bix_delegate',good,403);
     await tool(ROOT_SESSION,rootTok,'bot_send',{bot:CHILD,message:'NOT SENT'},403);
     assert.equal((await check(c,{botId:CHILD,commit:true})).pending,false);

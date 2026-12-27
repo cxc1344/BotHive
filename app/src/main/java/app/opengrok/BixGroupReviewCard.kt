@@ -37,8 +37,7 @@ internal fun BixGroupReviewCard(
     onDismiss: () -> Unit
 ) = key(draft.id, draft.name, draft.brief) {
     val review = rememberScrollState()
-    val reachedEnd = review.maxValue != Int.MAX_VALUE && review.maxValue - review.value <= 1
-    val canApprove = reachedEnd && !busy && draft.name.isNotBlank() && draft.memberIds.size >= 2 && draft.brief.isNotBlank()
+    val canApprove = !busy && draft.name.isNotBlank() && draft.memberIds.size >= 2 && draft.brief.isNotBlank()
     Column(
         Modifier.fillMaxWidth().matte(radius = 21.dp).testTag("bix-group-review").padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -58,8 +57,7 @@ internal fun BixGroupReviewCard(
             Text("分工说明结束", style = HiveType.caption, color = HiveColors.ink2,
                 modifier = Modifier.testTag("bix-group-review-end"))
         }
-        if (!reachedEnd) Text("滚动到末尾后可确认。", style = HiveType.caption, color = HiveColors.ink2)
-        Text("确认前不会建群。确认后只开这一轮协作，不会自动接着聊下去。",
+        Text("确认前不会建群。确认后成员先各自做这一轮，主助手再汇总一次。",
             style = HiveType.caption, color = HiveColors.ink2)
         if (issue.isNotBlank()) Text(LeakGuard.mask(issue.take(500)), style = HiveType.caption, color = HiveColors.danger)
         HiveButton(if (busy) "正在建群" else "同意建群并开始",

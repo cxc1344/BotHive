@@ -396,7 +396,8 @@ private fun CliConversation(store: Store, bot: Bot, go: (Screen) -> Unit, embedd
             else sendIssue = "已有一条转交在确认，当前草稿已保留。"
             return@send
         }
-        val profile = isBot && BixProfileIntent.parse(text) != null
+        val namedChild = if (bot.bixRoot) BixRoster.named(store, text) else null
+        val profile = isBot && namedChild == null && BixProfileIntent.parse(text) != null
         if (profile && BixRelayIntent.combined(text)?.text?.let(BixRelayIntent::containsCredential) == true) {
             sendIssue = "转交原话疑似包含凭据，没有提交。"
             return@send

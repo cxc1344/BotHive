@@ -11,14 +11,29 @@ internal object BixRoster {
     private val unsafe = Regex("[\\p{Cc}\\p{Cf}]")
 
     fun available(bot: Bot, changing: Set<String> = emptySet()): Boolean =
-        BixRetention.eligible(bot) && bot.isCli && bot.computer == "local" && bot.cloudMachineId.isBlank() &&
-            bot.id !in changing && bot.cliMode !in setOf("auto", "bypass") && identity.matches(bot.id)
+        BixRetention.eligible(bot) && bot.computer == "local" && bot.cloudMachineId.isBlank() &&
+            bot.id !in changing && identity.matches(bot.id) &&
+            (!bot.isCli || bot.cliMode !in setOf("auto", "bypass"))
 
-    fun snapshot(store: Store): List<Entry> = store.bots.mapNotNull { bot ->
-        if (!available(bot, store.changingBots.keys)) return@mapNotNull null
-        val name = bot.name.trim()
-        if (name.length !in 1..32 || unsafe.containsMatchIn(name) || BixRelayIntent.containsCredential(name)) return@mapNotNull null
-        Entry(bot.id, name, roleOf(bot))
+    fun snapshot(store: Store): List<Entry> {
+        val root = store.bix
+        return store.bots.mapNotNull { bot ->
+            if (!available(bot, store.changingBots.keys)) return@mapNotNull null
+            // Keep the spoken list aligned with who this root can actually hand work to.
+            if (root != null && bot.isCli != root.isCli) return@mapNotNull null
+            val name = bot.name.trim()
+            if (name.length !in 1..32 || unsafe.containsMatchIn(name) || BixRelayIntent.containsCredential(name)) return@mapNotNull null
+            Entry(bot.id, name, roleOf(bot))
+        }
+    }
+
+    fun named(store: Store, raw: String): Bot? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        val hits = snapshot(store).filter { text.contains(it.name, ignoreCase = true) }
+        val best = hits.maxByOrNull { it.name.length } ?: return null
+        if (hits.count { it.name.length == best.name.length } != 1) return null
+        return store.bot(best.id)
     }
 
     fun json(store: Store): JSONArray = JSONArray(snapshot(store).map {

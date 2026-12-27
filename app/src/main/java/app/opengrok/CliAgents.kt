@@ -63,7 +63,11 @@ object CliAgents {
             // A timeout/cancellation is never proof that a session vanished.
             if (meta != null && owner.owns(meta, bot.cliSessionId) &&
                 (bot.id != AGENT_ID || meta.optString("cwd") == cwdFor(bot) &&
-                    meta.optJSONObject("computer")?.optString("kind") == "local")) return bot.cliSessionId
+                    meta.optJSONObject("computer")?.optString("kind") == "local")) {
+                syncSettings(store, bot)
+                if (bot.bixRoot) pushRoster(store, bot)
+                return bot.cliSessionId
+            }
         }
         val requested = creating.computeIfAbsent(owner) { "s_" + UUID.randomUUID().toString().replace("-", "").take(12) }
         // If the screen is popped after the request leaves, finish saving the session binding.
@@ -103,10 +107,13 @@ object CliAgents {
         } == true
         if (!owned() || key in chatSubmissions || text.isBlank() ||
             profileIntent && (bot.id == AGENT_ID || BixProfileIntent.parse(text) == null) ||
-            handoff != null && (profileIntent || !bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
+            handoff != null && (!bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
                 !store.appVisible || store.visibleBot.value != bot.id || store.bixHandoff.request(bot,text) != handoff)) return false
+        val existing = if (bot.bixRoot) BixRoster.named(store, text) else null
+        val create = profileIntent && existing == null
+        val spokenHandoff = handoff ?: if (bot.bixRoot && existing != null) store.bixHandoff.request(bot, text) else null
         val roster = if (bot.bixRoot) BixRoster.json(store) else null
-        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff, roster)
+        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, create, spokenHandoff, roster)
         chatSubmissions[key] = CliChatSubmission(m)
         store.touchBot(bot.id)
         store.scope.launch {
@@ -140,11 +147,19 @@ object CliAgents {
         if (!bot.isCli || bot.cliSessionId.isBlank()) return
         runCatching {
             CliHub.apost(store.appContext(), "/v1/sessions/${bot.cliSessionId}/settings", JSONObject()
-                .put("mode", bot.cliMode).put("title", bot.name)
+                .put("mode", bot.cliMode).put("title", bot.name).put("bixRoot", bot.bixRoot)
                 .put("agentName", bot.name).put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)).apply {
                     // Bix model/effort belong to each submitted turn, not a mutable live session.
                     if (bot.id == AGENT_ID) put("model", bot.cliModel).put("effort", bot.cliEffort)
                 })
+        }
+    }
+
+    suspend fun pushRoster(store: Store, bot: Bot) {
+        if (!bot.bixRoot || !bot.isCli || bot.cliSessionId.isBlank()) return
+        runCatching {
+            CliHub.apost(store.appContext(), "/v1/sessions/${bot.cliSessionId}/roster",
+                JSONObject().put("roster", BixRoster.json(store)), 8)
         }
     }
 

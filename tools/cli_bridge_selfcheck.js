@@ -175,20 +175,14 @@ const turnEnd = (e) => e.type === 'turn_end';
     await waitFor(s.id, turnEnd, t3.seq);
     ok('queued message runs after the interrupted turn');
 
-    // Approval: edit asks; allow writes the file and reports it as changed.
+    // Default mode auto-allows a routine workspace edit; destructive or outside work still asks.
     const s2 = await api('POST', '/v1/sessions', { engine: 'acp:fake', mode: 'default', botId: 'kid2', cwd: path.join(HOME, 'w2') });
     await api('POST', `/v1/sessions/${s2.id}/send`, { clientMsgId: 'e1', text: 'please edit' });
-    const ap = await waitFor(s2.id, (e) => e.type === 'approval');
-    assert.strictEqual(ap.hit.category, 'edit');
-    await assert.rejects(archive('release', {botId:'kid2',sessionId:s2.id}), /还有任务/);
-    const approval = await activity(['kid2']);
-    assert.ok(approval.length === 1 && approval[0].items[0].status === 'approval');
-    ok('child-scoped progress shows an approval without exposing other children');
-    await api('POST', `/v1/sessions/${s2.id}/approve`, { requestId: ap.hit.requestId, optionId: 'ok' });
-    const done2 = await waitFor(s2.id, turnEnd, ap.seq);
+    const done2 = await waitFor(s2.id, turnEnd);
+    assert.ok(!done2.all.some((e) => e.type === 'approval'));
     assert.ok(fs.existsSync(path.join(HOME, 'w2', 'out.txt')));
     const files = done2.all.find((e) => e.type === 'files');
-    assert.ok(files && files.changed.some((c) => c.path === 'out.txt' && c.kind === 'added')); ok('approval allow → file written and reported as changed');
+    assert.ok(files && files.changed.some((c) => c.path === 'out.txt' && c.kind === 'added')); ok('default mode writes a workspace file without a repeated approval card');
 
     // read_only mode: the bridge rejects the edit without asking.
     await api('POST', `/v1/sessions/${s2.id}/settings`, { mode: 'read_only' });

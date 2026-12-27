@@ -35,7 +35,7 @@ internal class BixHandoff(private val store: Store) {
     private val draftId = Regex("d_[a-f0-9]{12}")
     private val messageId = Regex("(?:handoff_[a-f0-9]{12}|key_handoff_[a-f0-9-]{36})")
     private val sid = Regex("s_[a-f0-9]{12}")
-    private val nativeHuman = Regex("u_[a-f0-9-]{36}")
+    private val nativeHuman = Regex("(?:u|resume)_[a-f0-9-]{36}")
     private val identity = Regex("[A-Za-z0-9_-]{1,100}")
     private val ttl = 30 * 60_000L
 
@@ -153,6 +153,7 @@ internal class BixHandoff(private val store: Store) {
             pending[ownerId] = found
             drafts[ownerId] = found.draft
             issues.remove(ownerId)
+            if (BixPrefs.freeDispatch) approve(ownerId, found.draft.id)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { /* Preserve card on a transient error; server rechecks on approve. */ }
@@ -284,6 +285,8 @@ internal class BixHandoff(private val store: Store) {
         note(d.ownerId, "handoff_sent_$cid", "Bix 的简报已交给「${d.targetName}」。这里只等待它的一次回复，不会继续派活。")
         store.save()
         startWatch(watch)
+        BixResume.afterApproval(store, d.ownerId, "handoff:" + d.id,
+            "已经把事情交给「${d.targetName}」。请用平常话告诉用户这件事已经送出，并等对方的回复；不要再开一轮自动续跑。")
     }
 
     private suspend fun deliverKey(p: Pending) {

@@ -55,7 +55,11 @@ internal object BixHandoffIntent {
         if (id.isNotEmpty()) eligible.singleOrNull { it.id == id }?.let { found ->
             if (name.isEmpty() || found.name == name) return found
         }
-        if (name.isNotEmpty()) return eligible.singleOrNull { it.name == name }
+        if (name.isNotEmpty()) {
+            eligible.singleOrNull { it.name.equals(name, true) }?.let { return it }
+            val partial = eligible.filter { it.name.contains(name, true) || name.contains(it.name, true) }
+            if (partial.size == 1) return partial.single()
+        }
         return null
     }
 

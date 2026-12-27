@@ -164,17 +164,27 @@ object BixPrefs {
     private const val KEY_ACC = "accessory"
 
     private const val KEY_FLIGHT = "flight_enabled"
+    private const val KEY_FREE_DISPATCH = "free_dispatch"
 
     var accessory by mutableStateOf(BixAccessory.None)
 
     /** v0.9.0: Bix flying across screens on navigation is opt-in (设置 →「Bix 动画」, default off). */
     var flightEnabled by mutableStateOf(false)
 
+    /** Existing local children can be handed work without another confirm card. Default off. */
+    var freeDispatch by mutableStateOf(false)
+
     fun init(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = p.getString(KEY_ACC, null)
         accessory = BixAccessory.entries.firstOrNull { it.name == raw } ?: BixAccessory.None
         flightEnabled = p.getBoolean(KEY_FLIGHT, false)
+        freeDispatch = p.getBoolean(KEY_FREE_DISPATCH, false)
+    }
+
+    fun setFreeDispatch(context: Context, on: Boolean) {
+        freeDispatch = on
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FREE_DISPATCH, on).apply()
     }
 
     fun setFlightEnabled(context: Context, on: Boolean) {
