@@ -19,11 +19,11 @@ internal object BixProfileIntent {
     internal fun isTemporaryCreate(fragment: String): Boolean = temporary.matches(fragment.trim())
     internal const val DEFAULT_ROLE = "你是用户这边的独立助手。只做明确交给你的事，做完如实说结果。需要确认的操作先停下来等对方点头。说话自然，不要提内部工具名或状态码。"
 
-    private val withdrawal = Regex("""(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建|弄|搞)|\b(?:please\s+)?(?:do not|don't|never|cancel)\s+(?:create|add|make)\b""", RegexOption.IGNORE_CASE)
-    private val draftWithdrawal = Regex(
-        """(?:先别|不要|无需|不用|别|不需要|取消|先不)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)(?!\s*(?:文件|网站|目录|任务|页面|项目))|不创建|先不建|\b(?:please\s+)?(?:do not|don't|never|cancel)\s+(?:the\s+)?(?:create|creation|add|make)\b""",
+    private val withdrawal = Regex(
+        """(?:先别|不要|无需|不用|别|不需要|取消|先不)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)(?:\s*(?:一个|一位|个子|个|位))?(?:\s*(?:新的?\s*)?(?:子\s*bot|子代理|子智能体|助手|帮手))?(?=$|[\s，。！？,.!;；]|但|不过)|不创建|先不建|\b(?:please\s+)?(?:do not|don't|never|cancel)\s+(?:the\s+)?(?:create|creation|add|make)\b""",
         RegexOption.IGNORE_CASE
     )
+    private val draftWithdrawal = withdrawal
     private val nameTag = Regex("(?:名字|名称|昵称|name)\\s*(?:叫|为|是)?\\s*[:：=]\\s*|叫做?\\s*", RegexOption.IGNORE_CASE)
     private val promptTag = Regex("(?:系统提示词|系统指令|system\\s+prompt)\\s*(?:为|是)?\\s*[:：=]\\s*", RegexOption.IGNORE_CASE)
     private val simpleName = Regex("^[\\p{L}\\p{N}_· .-]{1,32}(?=$|[\\s，。；,;!?！？])")
@@ -39,7 +39,13 @@ internal object BixProfileIntent {
     fun withdrawn(raw: String): Boolean {
         val text = raw.trim()
         if (text.isEmpty() || text.length > 8_256 || '\u0000' in text) return true
-        return draftWithdrawal.containsMatchIn(text)
+        return draftWithdrawal.containsMatchIn(requestWithoutInstructions(text))
+    }
+
+    /** Instructions for the new bot are data. A refusal there is not the user cancelling creation. */
+    internal fun requestWithoutInstructions(raw: String): String {
+        val at = promptTag.find(raw) ?: return raw
+        return raw.substring(0, at.range.first)
     }
 
     fun allowsDraft(raw: String): Boolean = !withdrawn(raw)
@@ -65,7 +71,7 @@ internal object BixProfileIntent {
         val nameText = (if (promptAt != null) rest.substring(0, promptAt.range.first) else rest).ifBlank {
             Regex("""(?:创建|新建|建立|建)\s*(?:一\s*)?(?:个|位|只|名)?\s*(.+)$""").find(prefix.value)?.groupValues?.get(1)?.trim().orEmpty()
         }
-        if (withdrawal.containsMatchIn(text) || withdrawal.containsMatchIn(nameText)) return null
+        if (withdrawal.containsMatchIn(requestWithoutInstructions(text)) || withdrawal.containsMatchIn(nameText)) return null
         val nameTail = nameTag.find(nameText)?.let { nameText.substring(it.range.last + 1).trim() }.orEmpty()
         val spoken = quoted(nameText) ?: quoted(nameTail)
             ?: simpleName.find(nameTail)?.value?.trim()?.takeIf { it.isNotBlank() }

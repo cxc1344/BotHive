@@ -193,7 +193,7 @@ async function main() {
 
     const noGrant=[
       ['不创建，先说说',{}],['请创建一个子 Bot 但先别创建',{}],
-      ['Please create a child bot, but do not create it yet',{}],['别建',{}],['不要建个子 Bot',{}],
+      ['Please create a child bot, but do not create it yet',{}],['别建',{}],['不要建个子 Bot',{}],['不要创建',{}],
     ];
     for (const [text,over] of noGrant) {
       const id=userId(); await send(text,id,over);
@@ -201,7 +201,8 @@ async function main() {
       assert.equal(JSON.parse(r.text).isError,true,text);
       assert.deepEqual((await profiles()).calls,[],text);
     }
-    for (const text of ['我想要一个检查环境的助手','能不能帮我建个子 Bot','我需要个专门查日志的']) {
+    for (const text of ['我想要一个检查环境的助手','能不能帮我建个子 Bot','我需要个专门查日志的',
+      '创建一个子 Bot 名称：灯塔；系统提示词：请不要创建文件。']) {
       const id=userId(); await send(text,id,{profileIntent:false});
       const r=await until(ROOT_SESSION,id);
       assert.equal(JSON.parse(r.text).isError,false,text+' '+r.text);

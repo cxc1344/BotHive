@@ -33,5 +33,10 @@ class BixProfileIntentTest {
         listOf("别建", "不要建", "取消创建", "先别创建", "不创建，先说说", "请不要创建子 Bot")
             .forEach { assertFalse(it, BixProfileIntent.allowsDraft(it)) }
         assertTrue(BixProfileIntent.allowsDraft("创建一个子 Bot 名称：灯塔；系统提示词：请不要创建文件。"))
+        assertNotNull(BixProfileIntent.parse("创建一个子 Bot 名称：灯塔；系统提示词：请不要创建文件。"))
+        assertEquals("请不要创建文件。",
+            BixProfileIntent.parse("创建一个子 Bot 名称：灯塔；系统提示词：请不要创建文件。")!!.systemPrompt)
+        assertFalse(BixProfileIntent.allowsDraft("不要创建"))
+        assertNull(BixProfileIntent.parse("不要创建"))
     }
 }

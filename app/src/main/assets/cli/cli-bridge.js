@@ -1982,13 +1982,17 @@ function manualChoice(s, b) {
 // negative requests cannot become a turn grant even through an authenticated client.
 const CREATE_ZH = /^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只|名)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体|助手|帮手|[\p{L}\p{N}_· .-]{1,24}?(?:的)?(?:助手|帮手))|(?:弄|搞|加|来)\s*(?:一\s*)?(?:个|位|只|名)\s*.{0,40}(?:助手|帮手|子\s*bot|子代理|子智能体))/iu;
 const CREATE_EN = /^(?:please\s+)?(?:(?:actually|retry|again)\s+)?(?:create|add|make)\s+(?:(?:a|another|one)\s+)?(?:new\s+)?(?:child\s+bot|sub[- ]?agent)\b/iu;
+const DRAFT_WITHDRAWAL = /(?:先别|不要|无需|不用|别|不需要|取消|先不)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)(?:\s*(?:一个|一位|个子|个|位))?(?:\s*(?:新的?\s*)?(?:子\s*bot|子代理|子智能体|助手|帮手))?(?=$|[\s，。！？,.!;；]|但|不过)|不创建|先不建|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu;
+function requestWithoutInstructions(text) {
+  return String(text || '').split(/(?:系统提示词|系统指令|system\s+prompt)\s*(?:为|是)?\s*[:：=]/iu, 1)[0];
+}
 function directProfileIntent(value) {
   const m = CREATE_ZH.exec(value) || CREATE_EN.exec(value);
   if (!m) return false;
   const rest = value.slice(m[0].length);
   if (/^\s*(?:是什么|怎么|的教程|教程|时|有哪些|\?|？)/u.test(rest)) return false;
   const request = rest.split(/(?:系统提示词|系统指令|system\s+prompt)\s*(?:为|是)?\s*[:：=]/iu, 1)[0];
-  return !/(?:先别|不要|无需|不用|别|不需要|取消)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建|弄|搞)|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu.test(value);
+  return !DRAFT_WITHDRAWAL.test(request);
 }
 const COMBINED_RELAY_TAIL = /(?:[，,；;。]?\s*(?:并且?|然后|接着|再)\s*(?:(?:替我|帮我)\s*)?(?:对|跟|告诉|转告|给)\s*(?:它|他|她|这个\s*(?:子\s*Bot|助手)|新建的\s*(?:子\s*Bot|助手))\s*(?:(?:说|讲|发(?:一条)?(?:消息)?)\s*)?[:：]?\s*|\s+and\s+(?:then\s+)?(?:tell|message)\s+(?:it|them)\s*[:：]?\s*)/giu;
 const COMBINED_NAMED_CREATE = /^(?:(?:请你?|帮我|替我)[\s，,]*){0,2}(?:创建|新建|建立)\s*([\p{L}\p{N}_· .-]{1,32})$/u;
@@ -2030,10 +2034,9 @@ function explicitProfileIntent(text, implicitRoot = false) {
   const value = text.trim();
   return directProfileIntent(value) || implicitRoot && IMPLICIT_PROFILE_HEAD.test(value) || !!combinedProfileCreate(value, implicitRoot);
 }
-const DRAFT_WITHDRAWAL = /(?:先别|不要|无需|不用|别|不需要|取消|先不)\s*(?:真的|实际|立刻|马上)?\s*(?:创建|新建|新增|建立|建)(?!\s*(?:文件|网站|目录|任务|页面|项目))|不创建|先不建|(?:do\s+not|don't|never|cancel(?:\s+the)?)\s+(?:(?:actually|really|immediately)\s+)?(?:create|add|make|creation)/iu;
 function allowsProfileDraft(text) {
   if (typeof text !== 'string' || !text.trim() || text.length > 8_256 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) return false;
-  return !DRAFT_WITHDRAWAL.test(text);
+  return !DRAFT_WITHDRAWAL.test(requestWithoutInstructions(text));
 }
 function profileGrant(text, root) {
   return root ? allowsProfileDraft(text) : explicitProfileIntent(text, false);
