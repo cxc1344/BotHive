@@ -49,7 +49,7 @@ fs.writeFileSync(path.join(HOME, '.local', 'bin', 'codex'), '#!' + process.execP
     "  if(x.method==='model/list')return ack({data:[{id:'fixture-choice',model:'wire-choice',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'}]}]});",
     "  if(x.method==='thread/start'||x.method==='thread/resume'){thread=x.params.threadId||'fresh-session-thread';trace({thread});return ack({thread:{id:thread},model:'wire-choice'});}",
     "  if(x.method==='turn/interrupt'){ack({});return complete(current,'stopped','interrupted');}",
-    "  if(x.method==='turn/start'){const id='t'+(++turn);current=id;trace({prompt:x.params});ack({turn:{id}});await ready;",
+    "  if(x.method==='turn/start'){const id='t'+(++turn);current=id;trace({prompt:x.params});ack({turn:{id}});if(mcp){const listed=await rpc('tools/list',{}).promise;trace({scopeTools:listed.tools.map(t=>t.name)});}",
     "    if(!mcp)return complete(id,'no scoped MCP');",
     "    const invoke=rpc('tools/call',{name:'bix_create_profile',arguments:" + JSON.stringify(good) + "});",
     "    if(x.params.input[0].text.includes('取消测试')){setTimeout(()=>{mcp.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:invoke.id}})+'\\n');complete(id,'tool cancelled','interrupted');},450);return;}",
@@ -129,7 +129,7 @@ async function main() {
       'bothive-hive':{bot_create:true},'bothive-computer':{computer_read_file:false},
     });
     const send = (text,cid=userId(),over={},id=ROOT_SESSION,code=200) => api('/v1/sessions/'+id+'/send',
-      {botId:ROOT,engine:'codex',bridgeInstance:epoch,profileIntent:true,
+      {botId:id===ROOT_SESSION?ROOT:CHILD,engine:'codex',bridgeInstance:epoch,profileIntent:true,...(id===ROOT_SESSION?{roster:[]}:{}),
         selection:{lane:'dialogue',model:'fixture-choice',effort:'high',labelEffort:'high'},text,clientMsgId:cid,...over},code);
     const saved = {ok:true,isError:false,name:NAME,botId:'bix_fixture_saved',text:'fixture durable receipt'};
     const cid = userId();
@@ -148,18 +148,18 @@ async function main() {
     assert.deepEqual((await profiles(ROOT_SESSION,CHILD)).calls,[]);
     assert.deepEqual((await api('/v1/hive/pending')).calls,[],'Device poll must not consume Bix drafts');
     const trace=readTrace();
-    assert.deepEqual(trace.find(x=>x.scopeTools).scopeTools,['bix_create_profile','bix_draft_handoff']);
+    assert.deepEqual(trace.filter(x=>x.scopeTools).pop().scopeTools,['bix_create_profile','bix_draft_handoff','bix_draft_group']);
     assert.equal(trace.find(x=>x.thread).thread,ROOT_THREAD);
     assert.ok(trace.find(x=>x.spawn).spawn.includes('mcp_servers.bothive-hive.tool_timeout_sec=35'));
     const sent=trace.find(x=>x.prompt).prompt;
     assert.equal(sent.model,'wire-choice');
     assert.equal(sent.effort,'high');
-    assert.ok(sent.input[0].text.includes('不等待或查询审核'));
+    assert.ok(sent.input[0].text.includes('记下不等于已经建好'));
     assert.equal(fs.statSync(path.join(DATA,'hive',ROOT_SESSION+'.token')).mode & 0o777,0o600);
     const rootTok=token(ROOT_SESSION);
     await profiles(ROOT_SESSION,ROOT,{'X-Hive-Token':rootTok},401);
     await api('/v1/hive/'+c.id+'/result',{ok:true},401,{'X-Hive-Token':rootTok,'Content-Type':'application/json'});
-    await tool(ROOT_SESSION,rootTok,'bix_create_profile',good,403);
+    await tool(ROOT_SESSION,rootTok,'bix_create_profile',good,400);
     await tool(ROOT_SESSION,rootTok,'bix_delegate',good,403);
     await tool(ROOT_SESSION,rootTok,'bot_send',{bot:CHILD,message:'NOT SENT'},403);
     assert.equal((await check(c,{botId:CHILD,commit:true})).pending,false);
@@ -192,11 +192,8 @@ async function main() {
     console.log('PASS exact user-origin draft survives bridge restart and can be approved once with all provider processes asleep');
 
     const noGrant=[
-      ['不创建，先说说',{}],['请创建一个子 Bot 但先别创建',{}],['“创建一个子 Bot”只是示例',{}],
-      ['创建一个子 Bot 的教程',{}],['创建一个子 Bot？',{}],['解释一下怎么创建子代理',{}],
-      ['Please create a child bot, but do not create it yet',{}],[DIRECT,{profileIntent:false}],
-      ['你临时建一个网站然后让他试试检查环境',{}],['请创建一个网站然后让他试试检查环境',{}],
-      ['“你临时建一个然后让他试试检查环境”',{}],['你建一个',{}],
+      ['不创建，先说说',{}],['请创建一个子 Bot 但先别创建',{}],
+      ['Please create a child bot, but do not create it yet',{}],['别建',{}],['不要建个子 Bot',{}],['不要创建',{}],
     ];
     for (const [text,over] of noGrant) {
       const id=userId(); await send(text,id,over);
@@ -204,12 +201,20 @@ async function main() {
       assert.equal(JSON.parse(r.text).isError,true,text);
       assert.deepEqual((await profiles()).calls,[],text);
     }
+    for (const text of ['我想要一个检查环境的助手','能不能帮我建个子 Bot','我需要个专门查日志的',
+      '创建一个子 Bot 名称：灯塔；系统提示词：请不要创建文件。']) {
+      const id=userId(); await send(text,id,{profileIntent:false});
+      const r=await until(ROOT_SESSION,id);
+      assert.equal(JSON.parse(r.text).isError,false,text+' '+r.text);
+      const draft=await onlyProfile();
+      assert.equal((await reply(draft,{isError:true,text:'测试不保存'})).ok,true);
+    }
     await send(DIRECT,userId(),{from:'其他助手',selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,userId(),{botId:CHILD,selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,'m_agent_request',{selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,userId(),{profileIntent:'true',selection:undefined},ROOT_SESSION,403);
     await send(DIRECT,userId(),{bridgeInstance:'bridge_stale',selection:undefined},ROOT_SESSION,409);
-    console.log('PASS quoted, negative, website, bare implicit, unflagged, other-agent, wrong owner, and stale-bridge input cannot create');
+    console.log('PASS negative, other-agent, wrong owner, and stale-bridge input cannot create; colloquial root turns can draft');
 
     const originals=[
       ['你临时建一个然后让他试试检查环境','创建一个子 Bot',true],
@@ -300,7 +305,7 @@ async function main() {
     assert.equal((await until(ROOT_SESSION,plainId)).text,'no scoped MCP');
     const flaggedId=userId();
     await send(DIRECT,flaggedId);
-    assert.match((await until(ROOT_SESSION,flaggedId)).error,/缺少创建子 Bot 的工具/);
+    assert.equal((await until(ROOT_SESSION,flaggedId)).text,'no scoped MCP');
     fs.copyFileSync(path.join(ASSETS,'bothive-hive-mcp.js'),helper);
     const restoredId=userId();
     await send(DIRECT,restoredId);

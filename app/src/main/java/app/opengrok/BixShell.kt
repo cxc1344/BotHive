@@ -198,6 +198,14 @@ internal fun BixHeader(
                 }
                 DropdownMenuItem(text = { Text("CLI 舱与登录") }, onClick = { menu = false; go(Screen.CliHub) })
                 DropdownMenuItem(text = { Text("最近对话") }, onClick = { menu = false; go(Screen.Today) })
+                if (store.groups.isNotEmpty()) {
+                    HorizontalDivider(color = HiveColors.hairline)
+                    for (group in store.groups) {
+                        DropdownMenuItem(text = { Text("群 · " + group.name) },
+                            leadingIcon = { Icon(Ic.Group, null) },
+                            onClick = { menu = false; go(Screen.Chat("group:" + group.id)) })
+                    }
+                }
             }
         }
     }

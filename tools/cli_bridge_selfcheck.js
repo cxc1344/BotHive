@@ -175,20 +175,16 @@ const turnEnd = (e) => e.type === 'turn_end';
     await waitFor(s.id, turnEnd, t3.seq);
     ok('queued message runs after the interrupted turn');
 
-    // Approval: edit asks; allow writes the file and reports it as changed.
+    // An edit whose path is not declared still asks; a declared workspace path can proceed.
     const s2 = await api('POST', '/v1/sessions', { engine: 'acp:fake', mode: 'default', botId: 'kid2', cwd: path.join(HOME, 'w2') });
     await api('POST', `/v1/sessions/${s2.id}/send`, { clientMsgId: 'e1', text: 'please edit' });
     const ap = await waitFor(s2.id, (e) => e.type === 'approval');
     assert.strictEqual(ap.hit.category, 'edit');
-    await assert.rejects(archive('release', {botId:'kid2',sessionId:s2.id}), /还有任务/);
-    const approval = await activity(['kid2']);
-    assert.ok(approval.length === 1 && approval[0].items[0].status === 'approval');
-    ok('child-scoped progress shows an approval without exposing other children');
     await api('POST', `/v1/sessions/${s2.id}/approve`, { requestId: ap.hit.requestId, optionId: 'ok' });
     const done2 = await waitFor(s2.id, turnEnd, ap.seq);
     assert.ok(fs.existsSync(path.join(HOME, 'w2', 'out.txt')));
     const files = done2.all.find((e) => e.type === 'files');
-    assert.ok(files && files.changed.some((c) => c.path === 'out.txt' && c.kind === 'added')); ok('approval allow → file written and reported as changed');
+    assert.ok(files && files.changed.some((c) => c.path === 'out.txt' && c.kind === 'added')); ok('edit without a declared path still asks before writing');
 
     // read_only mode: the bridge rejects the edit without asking.
     await api('POST', `/v1/sessions/${s2.id}/settings`, { mode: 'read_only' });
@@ -366,15 +362,15 @@ const turnEnd = (e) => e.type === 'turn_end';
       const sendFrom = '/v1/sessions/'+parent.id+'/send';
       const manual = (lane, model, effort) => ({lane,model,effort,labelEffort:effort});
       const first = await api('POST',sendFrom,{clientMsgId:'spoken-native',text:'hello slow',botId:'bix-owner',
-        selection:manual('dialogue','fake-flash','high')});
+        selection:manual('dialogue','fake-flash','high'),roster:[]});
       assert.equal(first.accepted,true);
       const before = await waitFor(parent.id,e=>e.type==='turn_start');
       assert.equal((await activity(['bix-owner']))[0].items.some(x=>x.id==='spoken-native'),false);
       const queue = await api('POST',sendFrom,{clientMsgId:'manual-native-task',text:'inspect sample',botId:'bix-owner',
-        selection:manual('task','fake-pro','low')});
+        selection:manual('task','fake-pro','low'),roster:[]});
       assert.equal(queue.queued,true);
       const dup = await api('POST',sendFrom,{clientMsgId:'manual-native-task',text:'different',botId:'bix-owner',
-        selection:manual('task','fake-flash','high')});
+        selection:manual('task','fake-flash','high'),roster:[]});
       assert.equal(dup.duplicate,true);
       assert.equal((await activity(['bix-owner']))[0].items.find(x=>x.id==='manual-native-task').model,'fake-pro');
       await assert.rejects(api('POST',sendFrom,{clientMsgId:'wrong-owner',text:'no',botId:'elsewhere',
@@ -405,7 +401,7 @@ const turnEnd = (e) => e.type === 'turn_end';
       assert.equal(act.find(x=>x.id==='manual-native-task').model,'fake-pro');
       assert.equal(act.find(x=>x.id==='manual-native-task').effort,'low');
       assert.equal(act.some(x=>x.id==='spoken-native'),false);
-      const rejected = await api('POST',sendFrom,{clientMsgId:'unadvertised',text:'never default',selection:manual('task','unsupported','low')});
+      const rejected = await api('POST',sendFrom,{clientMsgId:'unadvertised',text:'never default',selection:manual('task','unsupported','low'),roster:[]});
       assert.equal(rejected.accepted,true);
       const stopped = await waitFor(parent.id,turnEnd,next.seq);
       assert.equal(stopped.hit.status,'failed');

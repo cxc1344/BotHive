@@ -111,7 +111,7 @@ async function main(){
   const owner='native-fixture';
   const parent=await api('/v1/sessions',{botId:owner,bixRoot:true,engine:'codex',cwd});
   const send=async(lane,model,effort,text,clientMsgId,code=200)=>api('/v1/sessions/'+parent.id+'/send',
-    {botId:owner,engine:'codex',clientMsgId,text,selection:{lane,model,effort,labelEffort:effort}},code);
+    {botId:owner,engine:'codex',clientMsgId,text,selection:{lane,model,effort,labelEffort:effort},roster:[]},code);
   async function turn(id,cid){
    for(let i=0;i<70;i++){const r=await api('/v1/sessions/'+id+'/turn?clientMsgId='+cid);if(r.done)return r.turn;await delay(30);}
    throw new Error('turn result timeout');
@@ -141,7 +141,7 @@ async function main(){
   for(const [lane,labelEffort] of [['task','medium'],['dialogue',''],['task','high']]){
     const clientMsgId='luna-'+lane+'-'+(labelEffort||'default');
     const res=await api('/v1/sessions/'+parent.id+'/send',{botId:owner,engine:'codex',clientMsgId,
-      text:lane==='task'?'帮我做一个网页':'你好',selection:{lane,model:'gpt-6-luna',effort:'',labelEffort}});
+      text:lane==='task'?'帮我做一个网页':'你好',selection:{lane,model:'gpt-6-luna',effort:'',labelEffort},roster:[]});
     assert(res.accepted);
     const done=await turn(parent.id,clientMsgId);
     assert.equal(done.status,'completed');
@@ -151,7 +151,7 @@ async function main(){
   }
   for (const [effort,labelEffort] of [['medium','high'],['','invalid label']]) {
     const invalid=await api('/v1/sessions/'+parent.id+'/send',{botId:owner,engine:'codex',clientMsgId:'invalid-'+randomUUID(),
-      text:'must stay local',selection:{lane:'task',model:'gpt-6-luna',effort,labelEffort}},400);
+      text:'must stay local',selection:{lane:'task',model:'gpt-6-luna',effort,labelEffort},roster:[]},400);
     assert.match(invalid.error,/模型或思考强度无效/);
   }
   assert.equal(read(codexHome,'codex-wire.jsonl').filter(x=>x.prompt).length,5);

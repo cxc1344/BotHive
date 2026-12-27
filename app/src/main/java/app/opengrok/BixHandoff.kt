@@ -35,7 +35,7 @@ internal class BixHandoff(private val store: Store) {
     private val draftId = Regex("d_[a-f0-9]{12}")
     private val messageId = Regex("(?:handoff_[a-f0-9]{12}|key_handoff_[a-f0-9-]{36})")
     private val sid = Regex("s_[a-f0-9]{12}")
-    private val nativeHuman = Regex("u_[a-f0-9-]{36}")
+    private val nativeHuman = Regex("(?:u|resume)_[a-f0-9-]{36}")
     private val identity = Regex("[A-Za-z0-9_-]{1,100}")
     private val ttl = 30 * 60_000L
 
@@ -43,13 +43,14 @@ internal class BixHandoff(private val store: Store) {
         store.bix?.id == id && id !in store.changingBots
 
     private fun local(b: Bot) = b.computer == "local" && b.cloudMachineId.isBlank() &&
-        b.id !in store.changingBots && (!b.isCli || b.cliMode !in setOf("auto", "bypass"))
+        b.id !in store.changingBots && (b.bixRoot || !b.isCli || b.cliMode !in setOf("auto", "bypass"))
 
     private fun targets() = store.bots.filter { BixRetention.eligible(it) && local(it) && identity.matches(it.id) }
     private fun target(id: String) = targets().singleOrNull { it.id == id }
+    private fun roster() = targets().map { BixHandoffIntent.Target(it.id, it.name, BixRoster.roleOf(it)) }
 
     fun request(owner: Bot, text: String): BixHandoffIntent.Request? = if (!owner.bixRoot) null else
-        BixHandoffIntent.parse(text, targets().map { BixHandoffIntent.Target(it.id, it.name) })
+        BixHandoffIntent.parse(text, roster())
 
     fun unavailable(owner: Bot, r: BixHandoffIntent.Request): String? {
         val child = target(r.targetId) ?: return "这位子 Bot 目前不在可用的本机列表。"
@@ -152,6 +153,7 @@ internal class BixHandoff(private val store: Store) {
             pending[ownerId] = found
             drafts[ownerId] = found.draft
             issues.remove(ownerId)
+            if (BixPrefs.freeDispatch && found.native?.human?.startsWith("resume_") != true) approve(ownerId, found.draft.id)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { /* Preserve card on a transient error; server rechecks on approve. */ }
@@ -162,7 +164,7 @@ internal class BixHandoff(private val store: Store) {
         val id = json.optString("id")
         val child = target(json.optString("targetId"))?.takeIf { it.isCli && it.name == json.optString("targetName") } ?: return null
         val human = json.optString("humanId")
-        val requested = json.optString("requestedTask")
+        val requested = json.optString("requestedTask").ifBlank { json.optString("brief") }
         val brief = BixHandoffIntent.safeBrief(json.optString("brief")) ?: return null
         val created = json.optLong("createdAt")
         val expiry = json.optLong("expiresAt")
@@ -283,6 +285,9 @@ internal class BixHandoff(private val store: Store) {
         note(d.ownerId, "handoff_sent_$cid", "Bix 的简报已交给「${d.targetName}」。这里只等待它的一次回复，不会继续派活。")
         store.save()
         startWatch(watch)
+        if (p.native?.human?.startsWith("resume_") != true)
+            BixResume.afterApproval(store, d.ownerId, "handoff:" + d.id,
+                "已经把事情交给「${d.targetName}」。请用平常话告诉用户这件事已经送出，并等对方的回复；不要再开一轮自动续跑。")
     }
 
     private suspend fun deliverKey(p: Pending) {

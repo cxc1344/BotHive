@@ -57,7 +57,7 @@ srv.listen(0, '127.0.0.1', async () => {
     assert.strictEqual(r[6].result.isError, true); assert.ok(seen.every((x) => x.body.tool !== 'shell')); ok('unknown tools never reach the bridge');
     fs.writeFileSync(TOKF, 'wrong'.repeat(10));
     const w = await run(['s_test', TOKF, port], [{ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'bot_list', arguments: {} } }]);
-    assert.strictEqual(w[7].result.isError, true); assert.ok(w[7].result.content[0].text.includes('401')); assert.ok(!w[7].result.content[0].text.includes('wrong')); ok('a rejected token is reported without echoing it');
+    assert.strictEqual(w[7].result.isError, true); assert.ok(w[7].result.content[0].text.includes('连接已经失效') || w[7].result.content[0].text.includes('401')); assert.ok(!w[7].result.content[0].text.includes('wrong')); ok('a rejected token is reported without echoing it');
     const n = await run(['s_test', path.join(DIR, 'missing'), port], [{ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'bot_list', arguments: {} } }]);
     assert.strictEqual(n[8].result.isError, true); ok('missing token file → clear error, no call');
     console.log(`\n${passed} checks passed`);

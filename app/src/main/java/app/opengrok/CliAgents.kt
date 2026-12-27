@@ -63,7 +63,11 @@ object CliAgents {
             // A timeout/cancellation is never proof that a session vanished.
             if (meta != null && owner.owns(meta, bot.cliSessionId) &&
                 (bot.id != AGENT_ID || meta.optString("cwd") == cwdFor(bot) &&
-                    meta.optJSONObject("computer")?.optString("kind") == "local")) return bot.cliSessionId
+                    meta.optJSONObject("computer")?.optString("kind") == "local")) {
+                syncSettings(store, bot)
+                if (bot.bixRoot) pushRoster(store, bot)
+                return bot.cliSessionId
+            }
         }
         val requested = creating.computeIfAbsent(owner) { "s_" + UUID.randomUUID().toString().replace("-", "").take(12) }
         // If the screen is popped after the request leaves, finish saving the session binding.
@@ -87,6 +91,7 @@ object CliAgents {
                     throw IOException("会话未保存，请重试")
             }
             creating.remove(owner, requested)
+            if (bot.bixRoot) pushRoster(store, bot.copy(cliSessionId = requested))
             requested
         }
     }
@@ -102,10 +107,15 @@ object CliAgents {
             it.id == key.botId && it.engine == key.engine && it.cliSessionId == lease.id && it.id !in store.changingBots
         } == true
         if (!owned() || key in chatSubmissions || text.isBlank() ||
-            profileIntent && (bot.id == AGENT_ID || BixProfileIntent.parse(text) == null) ||
-            handoff != null && (profileIntent || !bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
+            profileIntent && (bot.id == AGENT_ID || (!bot.bixRoot && BixProfileIntent.parse(text) == null) ||
+                (bot.bixRoot && BixProfileIntent.withdrawn(text))) ||
+            handoff != null && (!bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
                 !store.appVisible || store.visibleBot.value != bot.id || store.bixHandoff.request(bot,text) != handoff)) return false
-        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff)
+        val existing = if (bot.bixRoot) BixRoster.named(store, text) else null
+        val create = if (bot.bixRoot) BixProfileIntent.allowsDraft(text) else profileIntent && existing == null
+        val spokenHandoff = handoff ?: if (bot.bixRoot && existing != null) store.bixHandoff.request(bot, text) else null
+        val roster = if (bot.bixRoot) BixRoster.json(store) else null
+        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, create, spokenHandoff, roster)
         chatSubmissions[key] = CliChatSubmission(m)
         store.touchBot(bot.id)
         store.scope.launch {
@@ -118,7 +128,10 @@ object CliAgents {
             }
             val ctx = store.appContext()
             val warning = deliverCliChat(m, ::owned,
-                submit = { CliHub.apost(ctx, "/v1/sessions/${it.lease.id}/send", it.json(), 10) },
+                submit = {
+                    val fresh = if (bot.bixRoot) it.copy(roster = BixRoster.json(store)) else it
+                    CliHub.apost(ctx, "/v1/sessions/${fresh.lease.id}/send", fresh.json(), 10)
+                },
                 received = {
                     CliHub.aget(ctx, "/v1/sessions/${it.lease.id}/turn?clientMsgId=${it.id}", 5).optBoolean("received")
                 })
@@ -139,11 +152,19 @@ object CliAgents {
         if (!bot.isCli || bot.cliSessionId.isBlank()) return
         runCatching {
             CliHub.apost(store.appContext(), "/v1/sessions/${bot.cliSessionId}/settings", JSONObject()
-                .put("mode", bot.cliMode).put("title", bot.name)
+                .put("mode", bot.cliMode).put("title", bot.name).put("bixRoot", bot.bixRoot)
                 .put("agentName", bot.name).put("instructions", bot.prompt).put("computer", computerJson(bot)).put("hive", usesHive(bot)).apply {
                     // Bix model/effort belong to each submitted turn, not a mutable live session.
                     if (bot.id == AGENT_ID) put("model", bot.cliModel).put("effort", bot.cliEffort)
                 })
+        }
+    }
+
+    suspend fun pushRoster(store: Store, bot: Bot) {
+        if (!bot.bixRoot || !bot.isCli || bot.cliSessionId.isBlank()) return
+        runCatching {
+            CliHub.apost(store.appContext(), "/v1/sessions/${bot.cliSessionId}/roster",
+                JSONObject().put("roster", BixRoster.json(store)), 8)
         }
     }
 
@@ -155,7 +176,9 @@ object CliAgents {
         val ctx = store.appContext()
         val sid = ensureSession(store, botId)
         val cid = "m_" + System.currentTimeMillis().toString(36) + (1000..9999).random()
-        val r = CliHub.apost(ctx, "/v1/sessions/$sid/send", JSONObject().put("clientMsgId", cid).put("text", text).put("from", from))
+        val body = JSONObject().put("clientMsgId", cid).put("text", text).put("from", from)
+        if (store.anyBot(botId)?.bixRoot == true) body.put("roster", BixRoster.json(store))
+        val r = CliHub.apost(ctx, "/v1/sessions/$sid/send", body)
         if (!wait) return BotSendResult(sid, cid, if (r.optBoolean("queued")) "queued" else "accepted", "", emptyList())
         val run = CliRun(cid, botId, store.anyBot(botId)?.engine.orEmpty(), text.take(60), System.currentTimeMillis())
         withContext(Dispatchers.Main) { CliRuns.active.add(run) }
@@ -200,8 +223,9 @@ object CliAgents {
      * rule to answer only when it has something to add. Returns "" when it passes.
      */
     suspend fun groupTurn(store: Store, groupName: String, bot: Bot, latest: String, fromName: String): String {
+        val role = BixRoster.roleOf(bot)
         val prompt = "【群聊「$groupName」】$fromName：$latest\n\n" +
-            "规则：你是群里的「${bot.name}」。只有在你确实有新的、有用的内容时才回复（结论、进展、需要别人做的事）；没有就只回复 [PASS]。"
+            "你是群里的「${bot.name}」，平时负责：$role。只回答和你职责相关的部分；没有新内容就只回复 [PASS]。不要替别人做决定，也不要继续拉人。"
         val r = send(store, bot.id, prompt, "群聊 · $groupName", wait = true, timeoutSec = 900)
         val t = r.text.trim()
         return when {
