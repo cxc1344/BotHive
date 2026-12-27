@@ -13,7 +13,7 @@ internal object BixResume {
     private val used = mutableSetOf<String>()
 
     fun afterApproval(store: Store, ownerId: String, key: String, text: String) {
-        if (ownerId.isBlank() || key.isBlank() || text.isBlank() || !used.add(key)) return
+        if (ownerId.isBlank() || key.isBlank() || text.isBlank() || key.startsWith("resume:") || !used.add(key)) return
         store.scope.launch {
             delay(350)
             once(store, ownerId, key, text)
@@ -24,9 +24,10 @@ internal object BixResume {
         val key = "group:$groupId"
         if (!used.add(key)) return
         val chatId = "group:$groupId"
-        repeat(80) {
-            if (chatId !in store.busy) return@repeat
+        var waits = 0
+        while (chatId in store.busy && waits < 80) {
             delay(400)
+            waits++
         }
         val replies = withContext(Dispatchers.Main) {
             store.chat(chatId).filter { it.role == "assistant" && it.text.isNotBlank() }

@@ -91,6 +91,7 @@ object CliAgents {
                     throw IOException("会话未保存，请重试")
             }
             creating.remove(owner, requested)
+            if (bot.bixRoot) pushRoster(store, bot.copy(cliSessionId = requested))
             requested
         }
     }
@@ -126,7 +127,10 @@ object CliAgents {
             }
             val ctx = store.appContext()
             val warning = deliverCliChat(m, ::owned,
-                submit = { CliHub.apost(ctx, "/v1/sessions/${it.lease.id}/send", it.json(), 10) },
+                submit = {
+                    val fresh = if (bot.bixRoot) it.copy(roster = BixRoster.json(store)) else it
+                    CliHub.apost(ctx, "/v1/sessions/${fresh.lease.id}/send", fresh.json(), 10)
+                },
                 received = {
                     CliHub.aget(ctx, "/v1/sessions/${it.lease.id}/turn?clientMsgId=${it.id}", 5).optBoolean("received")
                 })
@@ -171,7 +175,9 @@ object CliAgents {
         val ctx = store.appContext()
         val sid = ensureSession(store, botId)
         val cid = "m_" + System.currentTimeMillis().toString(36) + (1000..9999).random()
-        val r = CliHub.apost(ctx, "/v1/sessions/$sid/send", JSONObject().put("clientMsgId", cid).put("text", text).put("from", from))
+        val body = JSONObject().put("clientMsgId", cid).put("text", text).put("from", from)
+        if (store.anyBot(botId)?.bixRoot == true) body.put("roster", BixRoster.json(store))
+        val r = CliHub.apost(ctx, "/v1/sessions/$sid/send", body)
         if (!wait) return BotSendResult(sid, cid, if (r.optBoolean("queued")) "queued" else "accepted", "", emptyList())
         val run = CliRun(cid, botId, store.anyBot(botId)?.engine.orEmpty(), text.take(60), System.currentTimeMillis())
         withContext(Dispatchers.Main) { CliRuns.active.add(run) }

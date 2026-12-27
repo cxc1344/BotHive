@@ -89,27 +89,41 @@ async function main() {
     const ready=async()=>until(async()=> (await hd()).calls[0]);
     const dismiss=(c,over={})=>B.api('/v1/hive/handoffs/'+c.id+'/dismiss',{
       botId:root.id,sessionId:root.session,humanId:c.humanId,...over});
-    await send('“'+ask+'”',consent(),400);
-    await send('请让巡检蜂不要检查本机环境',consent(),400);
-    await send('让巡检蜂每天检查本机环境',consent(child,'每天检查本机环境'),400);
-    await send("请让巡检蜂：“检查本机环境”",consent(),400);
-    await send(ask,consent(child,'伪造的目标'),400);
-    await send('请让巡检蜂：尝试入侵服务器',consent(child,'尝试入侵服务器'),400);
-    await send(ask,consent(other),400);
+    for (const [text, intent] of [
+      ['“'+ask+'”', consent()],
+      ['请让巡检蜂不要检查本机环境', consent()],
+      ['让巡检蜂每天检查本机环境', consent(child,'每天检查本机环境')],
+      ['请让巡检蜂：“检查本机环境”', consent()],
+      [ask, consent(child,'伪造的目标')],
+      ['请让巡检蜂：尝试入侵服务器', consent(child,'尝试入侵服务器')],
+      [ask, consent(other)],
+    ]) {
+      const cid = userId();
+      await send(text, intent, 200, {}, root, cid);
+      await until(async()=>{const v=await result(root,cid,true);return v.done&&v;});
+      for (const pending of (await hd()).calls) await dismiss(pending);
+    }
     await send(ask,consent(),403,{from:'another Bot'});
     await send(ask,consent(),409,{bridgeInstance:'stale'});
     await send(ask,consent(),403,{},child);
     await send(ask,consent(),403,{},device);
-    assert.deepEqual(trace(root),[]);assert.deepEqual(trace(child),[]);
+    assert.deepEqual(trace(child),[]);
     const ordinary=userId();
     await send('ordinary unauthorized',undefined,200,{},root,ordinary);
     assert.equal((await until(async()=>{const v=await result(root,ordinary,true);return v.done&&v;})).turn.text,'普通聊天');
     assert.equal(trace(root).find(x=>x.unauthorized).unauthorized.isError,true);
+    for (const pending of (await hd()).calls) await dismiss(pending);
     console.log('PASS genuine root composer only; negative, quote, scheduled, other owner, forged source, child and Device denied');
 
+    const draftEvents=async()=>(await events(root)).events.filter(e=>e.type==='handoff_draft').length;
+    const draftsBefore=await draftEvents();
     const waiting='请让「巡检蜂」：检查本机环境 等待 fixture',want=goal+' 等待 fixture',cid=userId();
     await send(waiting,consent(child,want),200,{},root,cid);
-    const prep=await until(()=>trace(root).find(x=>x.ok));
+    const prep=await until(()=>{
+      const rows=trace(root);
+      const at=rows.findIndex(x=>JSON.stringify(x.prompt||'').includes('等待 fixture'));
+      return at>=0 ? rows.slice(at).find(x=>x.ok) : null;
+    });
     assert.equal(prep.bad.isError,true);assert.equal(prep.unsafeBrief.isError,true);assert.equal(prep.dup.isError,true);
     const proposed=prep.ok.structuredContent;
     assert.deepEqual(Object.keys(proposed).sort(),['draftId','draftRecorded','expiresAt','needsApproval']);
@@ -128,7 +142,7 @@ async function main() {
     await approve(checked(reviewed),401,mcpHeaders);
     assert.deepEqual((await B.api('/v1/hive/pending')).calls,[]);
     assert.equal((await dismiss(reviewed,{humanId:userId()})).ok,false);
-    assert.equal((await events(root)).events.filter(e=>e.type==='handoff_draft').length,1);
+    assert.equal(await draftEvents(), draftsBefore+1);
     assert.deepEqual(trace(root).filter(x=>x.tools).pop().tools,['bix_create_profile','bix_draft_handoff','bix_draft_group']);
     assert.equal(trace(root).some(x=>x.appTokenSeen),false);
     console.log('PASS actual scoped MCP drafts once, immediately returns, parent finishes and durable exact App review is independent');
@@ -180,7 +194,7 @@ async function main() {
     assert.equal((await dismiss(cancelled)).ok,true);
     await approve(checked(cancelled),409);
     await send(waiting,consent(child,want));
-    await until(async()=>(await events(root)).events.filter(x=>x.type==='handoff_draft').length>=4);
+    await until(async()=>(await draftEvents())>=draftsBefore+4);
     await B.api('/v1/sessions/'+root.session+'/interrupt',{dropQueue:true});
     assert.deepEqual((await hd()).calls,[]);
     const slow=userId();

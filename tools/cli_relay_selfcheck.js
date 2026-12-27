@@ -130,7 +130,7 @@ async function main(){
 
     // A review ACK arriving while the source turn is in flight must not run the child.
     const rootMsg='ordinary-source';
-    await B.api('/v1/sessions/'+RS+'/send',{clientMsgId:rootMsg,text:'fixture slow parent'});
+    await B.api('/v1/sessions/'+RS+'/send',{clientMsgId:rootMsg,text:'fixture slow parent',roster:[]});
     const waiting=spec({text:'用户明确复核的另一条消息'});
     await send(waiting,409);
     assert.equal((await turn(CS,waiting.clientMsgId,false)).received,false);

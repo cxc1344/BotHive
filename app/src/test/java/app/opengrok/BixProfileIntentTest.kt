@@ -9,6 +9,9 @@ class BixProfileIntentTest {
         assertEquals(BixProfileIntent.Request("", ""), BixProfileIntent.parse("请给我新建一个子代理 名字你自己想"))
         assertEquals(BixProfileIntent.Request("", ""), BixProfileIntent.parse("Create another child bot"))
         assertEquals("检查环境", BixProfileIntent.parse("给我弄个检查环境的助手")!!.name)
+        assertNotNull(BixProfileIntent.parse("创建一个环境检查助手"))
+        assertEquals("环境检查", BixProfileIntent.parse("创建一个环境检查助手")!!.name)
+        assertNull(BixProfileIntent.parse("创建一个网站"))
     }
 
     @Test fun explicitFieldsPreserveTheirContentWithoutTakingTheUsersTask() {

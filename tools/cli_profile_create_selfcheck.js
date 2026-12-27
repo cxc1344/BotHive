@@ -129,7 +129,7 @@ async function main() {
       'bothive-hive':{bot_create:true},'bothive-computer':{computer_read_file:false},
     });
     const send = (text,cid=userId(),over={},id=ROOT_SESSION,code=200) => api('/v1/sessions/'+id+'/send',
-      {botId:ROOT,engine:'codex',bridgeInstance:epoch,profileIntent:true,
+      {botId:id===ROOT_SESSION?ROOT:CHILD,engine:'codex',bridgeInstance:epoch,profileIntent:true,...(id===ROOT_SESSION?{roster:[]}:{}),
         selection:{lane:'dialogue',model:'fixture-choice',effort:'high',labelEffort:'high'},text,clientMsgId:cid,...over},code);
     const saved = {ok:true,isError:false,name:NAME,botId:'bix_fixture_saved',text:'fixture durable receipt'};
     const cid = userId();

@@ -43,7 +43,7 @@ internal class BixHandoff(private val store: Store) {
         store.bix?.id == id && id !in store.changingBots
 
     private fun local(b: Bot) = b.computer == "local" && b.cloudMachineId.isBlank() &&
-        b.id !in store.changingBots && (!b.isCli || b.cliMode !in setOf("auto", "bypass"))
+        b.id !in store.changingBots && (b.bixRoot || !b.isCli || b.cliMode !in setOf("auto", "bypass"))
 
     private fun targets() = store.bots.filter { BixRetention.eligible(it) && local(it) && identity.matches(it.id) }
     private fun target(id: String) = targets().singleOrNull { it.id == id }
@@ -153,7 +153,7 @@ internal class BixHandoff(private val store: Store) {
             pending[ownerId] = found
             drafts[ownerId] = found.draft
             issues.remove(ownerId)
-            if (BixPrefs.freeDispatch) approve(ownerId, found.draft.id)
+            if (BixPrefs.freeDispatch && !found.native.human.startsWith("resume_")) approve(ownerId, found.draft.id)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { /* Preserve card on a transient error; server rechecks on approve. */ }
@@ -285,8 +285,9 @@ internal class BixHandoff(private val store: Store) {
         note(d.ownerId, "handoff_sent_$cid", "Bix 的简报已交给「${d.targetName}」。这里只等待它的一次回复，不会继续派活。")
         store.save()
         startWatch(watch)
-        BixResume.afterApproval(store, d.ownerId, "handoff:" + d.id,
-            "已经把事情交给「${d.targetName}」。请用平常话告诉用户这件事已经送出，并等对方的回复；不要再开一轮自动续跑。")
+        if (p.native?.human?.startsWith("resume_") != true)
+            BixResume.afterApproval(store, d.ownerId, "handoff:" + d.id,
+                "已经把事情交给「${d.targetName}」。请用平常话告诉用户这件事已经送出，并等对方的回复；不要再开一轮自动续跑。")
     }
 
     private suspend fun deliverKey(p: Pending) {

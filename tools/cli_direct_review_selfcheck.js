@@ -260,7 +260,7 @@ process.stdin.on('data', (d) => {
   posts = 0;
   mode = 'dedupe';
   await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
-    clientMsgId: 'u_11111111-1111-4111-8111-111111111111', text: createText, profileIntent: true });
+    clientMsgId: 'u_11111111-1111-4111-8111-111111111111', text: createText, profileIntent: true, roster: [] });
   let turn;
   for (let i = 0; i < 80; i++) {
     turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_11111111-1111-4111-8111-111111111111');
@@ -276,7 +276,7 @@ process.stdin.on('data', (d) => {
   posts = 0;
   mode = 'limit';
   await api('/v1/sessions/' + session.id + '/send', { botId: 'review', engine: 'codex', bridgeInstance: epoch,
-    clientMsgId: 'u_22222222-2222-4222-8222-222222222222', text: createText, profileIntent: true });
+    clientMsgId: 'u_22222222-2222-4222-8222-222222222222', text: createText, profileIntent: true, roster: [] });
   for (let i = 0; i < 120; i++) {
     turn = await api('/v1/sessions/' + session.id + '/turn?clientMsgId=u_22222222-2222-4222-8222-222222222222');
     if (turn.done) break;

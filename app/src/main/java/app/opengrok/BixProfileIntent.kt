@@ -5,7 +5,7 @@ package app.opengrok
 internal object BixProfileIntent {
     data class Request(val name: String, val systemPrompt: String)
     private val chinese = Regex(
-        """^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只|名)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体|助手|帮手)|(?:弄|搞|加|来)\s*(?:一\s*)?(?:个|位|只|名)\s*)""",
+        """^(?:(?:请你?|麻烦你?|帮我|给我|替我|(?:你|他|她|Bix)(?:也|可以)?|让(?:你|他|她|Bix))[\s，,、：:]*){0,4}(?:(?:自己(?:来)?|直接|真正|实际|重新|再试(?:一次|一下)?|再|现在|先|临时)[\s，,、：:]*){0,5}(?:(?:新建|创建|新增|建立|建)\s*(?:(?:一|另)\s*)?(?:个|位|只|名)?\s*(?:新的?\s*)?(?:子\s*bot(?![a-z0-9_])|子代理|子智能体|助手|帮手|[\p{L}\p{N}_· .-]{1,24}?(?:的)?(?:助手|帮手))|(?:弄|搞|加|来)\s*(?:一\s*)?(?:个|位|只|名)\s*)""",
         RegexOption.IGNORE_CASE
     )
     private val english = Regex(
@@ -49,7 +49,9 @@ internal object BixProfileIntent {
         val promptTail = promptAt?.let { rest.substring(it.range.last + 1) }.orEmpty()
         val prompt = (quoted(promptTail) ?: promptTail).trim()
         // Name is parsed only before the prompt to avoid stealing a name from its instructions.
-        val nameText = if (promptAt != null) rest.substring(0, promptAt.range.first) else rest
+        val nameText = (if (promptAt != null) rest.substring(0, promptAt.range.first) else rest).ifBlank {
+            Regex("""(?:创建|新建|建立|建)\s*(?:一\s*)?(?:个|位|只|名)?\s*(.+)$""").find(prefix.value)?.groupValues?.get(1)?.trim().orEmpty()
+        }
         if (withdrawal.containsMatchIn(text) || withdrawal.containsMatchIn(nameText)) return null
         val nameTail = nameTag.find(nameText)?.let { nameText.substring(it.range.last + 1).trim() }.orEmpty()
         val spoken = quoted(nameText) ?: quoted(nameTail)

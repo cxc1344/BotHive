@@ -35,7 +35,7 @@ internal class BixGroup(private val store: Store) {
         store.bix?.id == id && id !in store.changingBots
 
     private fun local(b: Bot) = b.computer == "local" && b.cloudMachineId.isBlank() &&
-        b.id !in store.changingBots && (!b.isCli || b.cliMode !in setOf("auto", "bypass"))
+        b.id !in store.changingBots && (b.bixRoot || !b.isCli || b.cliMode !in setOf("auto", "bypass"))
 
     private fun members() = store.bots.filter { BixRoster.available(it, store.changingBots.keys) }
 
