@@ -153,7 +153,7 @@ internal class BixHandoff(private val store: Store) {
             pending[ownerId] = found
             drafts[ownerId] = found.draft
             issues.remove(ownerId)
-            if (BixPrefs.freeDispatch && !found.native.human.startsWith("resume_")) approve(ownerId, found.draft.id)
+            if (BixPrefs.freeDispatch && found.native?.human?.startsWith("resume_") != true) approve(ownerId, found.draft.id)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) { /* Preserve card on a transient error; server rechecks on approve. */ }
