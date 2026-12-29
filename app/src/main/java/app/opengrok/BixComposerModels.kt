@@ -147,7 +147,7 @@ private fun BixModelGlassPill(
     val effortLabel = lane.effortLabel
     val titleInk = if (expanded) HiveColors.accentInk else HiveColors.ink2
     Column(
-        modifier.fillMaxHeight().heightIn(min = 62.dp)
+        modifier.fillMaxHeight().heightIn(min = 52.dp)
             .floatingGlass(
                 thickness = ImmersiveThickness.THICK,
                 radius = 21.dp,
@@ -163,22 +163,22 @@ private fun BixModelGlassPill(
             }
             .glassPress(swell = 0.045f, motion = { GlassStyle.motionEnabled })
             .hivePress(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(if (task) Ic.Bolt else Ic.ChatBubbles, null, tint = titleInk, modifier = Modifier.size(13.dp))
             Text(title, style = HiveType.micro.copy(color = titleInk),
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Ic.Down, null, tint = titleInk, modifier = Modifier.size(15.dp).rotate(rotation))
+            if (effortLabel != null) {
+                Text(if (effortLabel == "默认强度") effortLabel else "强度 · $effortLabel",
+                    style = HiveType.micro.copy(color = titleInk), modifier = Modifier.widthIn(max = 64.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Ic.Down, null, tint = titleInk, modifier = Modifier.size(14.dp).rotate(rotation))
         }
         Text(lane.currentLabel, style = HiveType.bodyStrong,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (effortLabel != null) {
-            Text(if (effortLabel == "默认强度") effortLabel else "强度 · $effortLabel",
-                style = HiveType.micro.copy(color = if (expanded) HiveColors.accentInk else HiveColors.ink2),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
     }
 }
 

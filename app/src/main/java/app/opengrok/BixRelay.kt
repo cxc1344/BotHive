@@ -40,33 +40,104 @@ internal class BixRelay(private val store: Store) {
 
     private fun validTarget(id: String) = store.bot(id)?.takeIf(::eligible)
 
-    /** Composer-only. An explicit combined create stays in the v99 profile flow and is not sent here. */
-    fun isInput(ownerId: String, raw: String): Boolean =
-        store.bix?.id == ownerId && (BixRelayFollowupIntent.matches(raw) ||
-            (BixRelayIntent.combined(raw) == null && BixRelayIntent.direct(raw, store.bots.filter(::eligible).map { it.name }) != null))
+    private fun available() = store.bots.filter(::eligible)
+    private fun recentId(ownerId: String) =
+        BixChildContext.recent(ownerId, store.bixDelegation.profileReceipts, System.currentTimeMillis())
+
+    fun summary(ownerId: String): String {
+        val known = available()
+        val pending = store.bixDelegation.inlineDraft(ownerId)
+        val current = known.singleOrNull { it.id == recentId(ownerId) }
+        return when {
+            known.isEmpty() && pending != null -> "「${pending.name}」还在等你确认。点对话里的批准卡就能保存它。"
+            known.isEmpty() -> "我在本机暂时没找到可转交的助手。可以去侧栏看看已释放列表。"
+            known.size == 1 -> "「${known.single().name}」在呢。想让我给它捎句话吗？"
+            else -> "本机有 ${known.size} 个可用助手：" + known.joinToString("、") { it.name } +
+                (current?.let { "。刚建好的是「${it.name}」。" } ?: "。")
+        }
+    }
+
+    private fun say(ownerId: String, text: String) {
+        store.chat("bot:$ownerId").add(Msg(role = "assistant", text = text, from = ownerId))
+        store.save()
+    }
+
+    private fun pick(ownerId: String, known: List<Bot>, selected: Bot?, words: String?, suggestion: String = ""): Boolean {
+        if (known.isEmpty()) {
+            say(ownerId, summary(ownerId))
+            return true
+        }
+        results.remove(ownerId)
+        followups[ownerId] = BixRelayFollowupDraft("relay_pick_" + UUID.randomUUID(), ownerId,
+            known.map { BixRelayRecipient(it.id, it.name) }, words, selected?.id, suggestion)
+        return true
+    }
+
+    fun compose(ownerId: String, childId: String? = null): Boolean {
+        if (!foreground(ownerId) || ownerId in drafts || ownerId in followups || busy[ownerId] == true) return false
+        val known = available()
+        val target = childId?.let { id -> known.singleOrNull { it.id == id } ?: return false }
+        return pick(ownerId, known, target ?: known.singleOrNull(), null)
+    }
+
+    /** Only fresh composer input can open a review. Creation stays on its own approval path. */
+    fun isInput(ownerId: String, raw: String): Boolean {
+        if (store.bix?.id != ownerId || raw.isBlank() || raw.startsWith("/")) return false
+        if (BixRelayFollowupIntent.matches(raw)) return true
+        if (BixProfileIntent.parse(raw) != null) return false
+        val names = available().map { it.name }
+        return BixChildReference.parse(raw, names) != null || BixRelayIntent.direct(raw, names) != null
+    }
 
     fun fromComposer(ownerId: String, raw: String, previousHuman: String? = null): Boolean {
         if (!foreground(ownerId) || ownerId in drafts || ownerId in followups || busy[ownerId] == true) return false
-        val known = store.bots.filter(::eligible)
+        val known = available()
         if (BixRelayFollowupIntent.matches(raw)) return followUp(ownerId, raw, previousHuman, known)
-        if (BixRelayIntent.combined(raw) != null) return false
-        val r = BixRelayIntent.direct(raw, known.map { it.name }) ?: return false
-        // Pronouns may only point to the latest durable profile from this conversation, never to
-        // model prose or a default first bot. Old chats may mention completed/removed recipients.
-        val chosen = if (r.recipient in setOf("它", "他", "她", "这个子 Bot")) store.bixDelegation.profileReceipts
-            .firstOrNull { it.ownerId == ownerId && System.currentTimeMillis() - it.at in 0..900_000L }
-            ?.let { receipt -> known.singleOrNull { it.id == receipt.childId } }
-        else known.singleOrNull { it.name.equals(r.recipient, true) }
-        if (BixRelayIntent.containsCredential(r.text)) {
-            show(ownerId, "", "", "failed", "这段话疑似包含凭据，没有保存或转发。请去掉凭据后重试。", null)
+        if (BixProfileIntent.parse(raw) != null) return false
+        val names = known.map { it.name }
+        val ref = BixChildReference.parse(raw, names)
+        val direct = if (ref == null) BixRelayIntent.direct(raw, names) ?: return false else null
+        val words = ref?.words ?: direct?.text
+        if (BixRelayIntent.containsCredential(raw) || words?.let(BixRelayIntent::containsCredential) == true) {
+            show(ownerId, "", "", "failed", "这段话里好像有密钥或验证码。我没保存也没转发，去掉后再试吧。", null)
             return true
+        }
+        val label = ref?.name ?: direct?.recipient?.takeUnless { it in setOf("它", "他", "她", "这个子 Bot") }
+        val now = System.currentTimeMillis()
+        val previous = previousHuman ?: if (store.bix?.isCli == true) null else store.chat("bot:$ownerId")
+            .lastOrNull { it.role == "user" }?.takeIf { it.from == null && !it.relayedByBix &&
+                it.tools.isEmpty() && it.images.isEmpty() && now - it.time in 0..600_000L }?.text
+        val mentioned = previous?.let { BixChildReference.parse(it, names) }
+            ?.takeIf { it.kind == BixChildReference.Kind.LOOKUP }?.name
+        val recent = recentId(ownerId)
+        val chosen = when {
+            label != null -> known.singleOrNull { it.name.equals(label, true) }
+            ref?.recent != true && mentioned != null -> known.singleOrNull { it.name.equals(mentioned, true) }
+            recent != null -> known.singleOrNull { it.id == recent }
+            else -> null
         }
         recordHuman(ownerId, raw)
-        if (chosen == null) {
-            show(ownerId, "", "", "failed", "没有找到唯一可用的本地子 Bot。请用侧栏里的完整名字，例如「告诉巡检蜂：你好」。", null)
-            return true
+        when (ref?.kind) {
+            BixChildReference.Kind.LIST -> say(ownerId, summary(ownerId))
+            BixChildReference.Kind.LOOKUP -> when {
+                chosen != null -> {
+                    val writing = raw.trim().equals(chosen.name, true) ||
+                        previous?.let { BixChildReference.parse(it, names)?.kind } == BixChildReference.Kind.WRITE
+                    say(ownerId, if (writing) "「${chosen.name}」在呢。想给它发什么？" else "找到了，「${chosen.name}」就在你的蜂巢里。")
+                    if (writing) return pick(ownerId, known, chosen, null)
+                }
+                label != null && known.isNotEmpty() -> return pick(ownerId, known, null, null)
+                else -> say(ownerId, summary(ownerId))
+            }
+            else -> {
+                if (chosen != null && words != null) return stage(ownerId, chosen, words)
+                val suggestion = if (ref?.recent == true && words == null) previous
+                    ?.let { BixRelayIntent.combined(it)?.text }
+                    ?.takeUnless { BixRelayIntent.containsCredential(it) }.orEmpty() else ""
+                return pick(ownerId, known, chosen, words, suggestion)
+            }
         }
-        return stage(ownerId, chosen, r.text)
+        return true
     }
 
     private fun recordHuman(ownerId: String, raw: String) {
@@ -96,10 +167,7 @@ internal class BixRelay(private val store: Store) {
         val chosen = known.singleOrNull { it.id == chosenId }
         recordHuman(ownerId, raw)
         if (chosen != null && exact != null) return stage(ownerId, chosen, exact)
-        results.remove(ownerId)
-        followups[ownerId] = BixRelayFollowupDraft("relay_pick_" + UUID.randomUUID(), ownerId,
-            known.map { BixRelayRecipient(it.id, it.name) }, exact, chosen?.id)
-        return true
+        return pick(ownerId, known, chosen, exact)
     }
 
     fun dismissFollowup(ownerId: String, id: String) {

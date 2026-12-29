@@ -1,5 +1,7 @@
 package app.opengrok
 
+import androidx.compose.foundation.gestures.scrollBy
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -534,7 +536,10 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     fun sendFromComposer(text: String, attachments: List<AttachItem>): Boolean {
         if (text.isBlank() && attachments.isEmpty()) return false
         if (chatBot != null && store.bixRelay.isInput(chatBot.id, text)) {
-            if (attachments.isNotEmpty()) return false // The confirmation covers text only.
+            if (attachments.isNotEmpty()) {
+                editNotice = "子 Bot 转交只支持文字，附件还在输入框里。"
+                return false
+            }
             return store.bixRelay.fromComposer(chatBot.id, text)
         }
         if (chatBot != null) store.bixHandoff.request(chatBot,text)?.let { request ->
@@ -573,10 +578,13 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     var atBottom by remember { mutableStateOf(true) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress to listState.isNearBottom() }
-            .collect { (_, near) -> atBottom = near }
+            .collect { (moving, near) -> if (moving) atBottom = near }
     }
     LaunchedEffect(msgs.size, if (chatBot == null) last?.tools?.size else 0, last?.text) {
-        if (approval == null && handoffDraft == null && msgs.isNotEmpty() && atBottom) listState.animateScrollToItem(msgs.lastIndex)
+        if (approval == null && handoffDraft == null && msgs.isNotEmpty() && (atBottom || last?.role == "user")) {
+            listState.scrollToChatEnd(msgs.lastIndex)
+            atBottom = true
+        }
     }
     // HarmonyOS Immersive Light STACK architecture: chat list scrolls cleanly underneath
     // the floating ULTRA_THIN top bar / mode capsule and THIN bottom composer so live text
@@ -590,6 +598,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
         }
     }
     HivePage(
+        topFade = if (chatBot == null) HiveSpace.pageTop - 8.dp else 0.dp,
         topBar = {
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().onGloballyPositioned {
             headerHeight = with(density) { it.size.height.toDp() }
@@ -597,7 +606,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
             if (chatBot != null) BixHeader(store, chatBot, go, executing = taskActive) { close ->
                 if (isManager) DropdownMenuItem(text = { Text("团队项目") },
                     onClick = { close(); showProjects = true })
-                DropdownMenuItem(text = { Text("对话模型设置") }, onClick = { close(); showDialogueSettings = true })
+                DropdownMenuItem(text = { Text("对话偏好与模型") }, onClick = { close(); showDialogueSettings = true })
                 DropdownMenuItem(text = { Text("切换模型") }, onClick = { close(); showModelSheet = true })
                 DropdownMenuItem(text = { Text("沙盒文件柜") }, onClick = { close(); showFilesSheet = true })
                 DropdownMenuItem(text = { Text("记忆大脑") }, onClick = { close(); showMemorySheet = true })
@@ -631,7 +640,7 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
                 Modifier.size(40.dp)
                     .pressBounce {
                         atBottom = true
-                        scrollScope.launch { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.lastIndex) }
+                        scrollScope.launch { if (msgs.isNotEmpty()) listState.scrollToChatEnd(msgs.lastIndex) }
                     }
                     .floatingGlass(thickness = ImmersiveThickness.THICK, radius = 999.dp),
                 contentAlignment = Alignment.Center
@@ -705,12 +714,13 @@ fun ChatScreen(store: Store, id: String, go: (Screen) -> Unit) {
     ) {
         LazyColumn(
             state = listState,
-            // v0.7.0 (iOS 27.3-style scroll edge): text fades out softly under the floating top bar.
-            modifier = Modifier.fillMaxSize(),
+            // Keep text inside the measured conversation viewport, even while scrolling.
+            modifier = Modifier.fillMaxSize().padding(top = if (chatBot != null) headerHeight else 0.dp,
+                bottom = if (chatBot != null && !readOnly) footerHeight else 0.dp),
             contentPadding = PaddingValues(
                 start = HiveSpace.margin, end = HiveSpace.margin,
-                top = headerHeight + 4.dp,
-                bottom = if (readOnly) 24.dp else if (chatBot != null) footerHeight + 6.dp else 96.dp
+                top = if (chatBot != null) 10.dp else headerHeight + 4.dp,
+                bottom = if (readOnly) 24.dp else if (chatBot != null) 10.dp else 96.dp
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -833,7 +843,19 @@ private fun RowEnter(visible: Boolean, content: @Composable () -> Unit) {
 internal fun androidx.compose.foundation.lazy.LazyListState.isNearBottom(): Boolean {
     val info = layoutInfo
     val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return true
-    return lastVisible.index >= info.totalItemsCount - 2
+    val tolerance = (info.viewportSize.height / 10).coerceAtLeast(1)
+    return lastVisible.index == info.totalItemsCount - 1 &&
+        lastVisible.offset + lastVisible.size <= info.viewportEndOffset + tolerance
+}
+
+// A single reply can be taller than the viewport. Align its end without an arbitrary scroll offset.
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToChatEnd(index: Int) {
+    if (index < 0) return
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val remaining = item.offset + item.size + info.afterContentPadding - info.viewportEndOffset
+    if (remaining > 0) scrollBy(remaining.toFloat())
 }
 
 @Composable
@@ -1152,11 +1174,11 @@ private fun toolSummary(args: String): String {
     } else {
         var pick: String? = null
         for (k in SUMMARY_KEYS) {
-            if (o.has(k) && !o.isNull(k)) { pick = o.opt(k).toString(); break }
+            if (o.has(k) && !o.isNull(k)) { pick = o.opt(k)?.toString().orEmpty(); break }
         }
         if (pick == null) {
             val keys = o.keys()
-            if (keys.hasNext()) pick = o.opt(keys.next()).toString()
+            if (keys.hasNext()) pick = o.opt(keys.next())?.toString().orEmpty()
         }
         pick ?: ""
     }
@@ -1171,7 +1193,7 @@ private fun prettyArgs(args: String): String {
     while (keys.hasNext()) {
         val k = keys.next()
         if (sb.isNotEmpty()) sb.append('\n')
-        sb.append(k).append(": ").append(o.opt(k).toString())
+        sb.append(k).append(": ").append(o.opt(k)?.toString().orEmpty())
     }
     return sb.toString().ifBlank { args }
 }
@@ -1417,8 +1439,8 @@ private fun ToolActionRow(t: ToolCall, a: ToolActions) {
 }
 
 @Composable
-fun SmallChip(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    HiveChipPill(text, selected = false, enabled = enabled, onClick = onClick)
+fun SmallChip(text: String, onClick: () -> Unit) {
+    HiveChipPill(text, selected = false, onClick = onClick)
 }
 
 /** Three-dot loading indicator shown while a Bot is preparing its reply — coral, sequentially lit. */

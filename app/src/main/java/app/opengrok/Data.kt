@@ -74,7 +74,9 @@ data class Bot(
     val bixDialogueProvider: String = "",
     val bixDialogueModel: String = "",
     val bixTaskModel: String = "",
-    val bixTaskEffort: String = ""
+    val bixTaskEffort: String = "",
+    val bixTone: String = "natural",
+    val bixShareRoster: Boolean = true
 ) {
     val isCli: Boolean get() = engine.isNotBlank()
 }

@@ -109,6 +109,7 @@ object EngineSwitch {
         .put("bixRoot", b.bixRoot).put("bixTouchedAt", b.bixTouchedAt)
         .put("bixDialogueProvider", b.bixDialogueProvider).put("bixDialogueModel", b.bixDialogueModel)
         .put("bixTaskModel", b.bixTaskModel).put("bixTaskEffort", b.bixTaskEffort)
+        .put("bixTone", BixChildContext.tone(b.bixTone)).put("bixShareRoster", b.bixShareRoster)
 
     /** Reads what [writeFields] wrote (older files without them load as Key mode with defaults). */
     fun readFields(o: JSONObject, b: Bot): Bot = b.copy(
@@ -120,7 +121,8 @@ object EngineSwitch {
         parkedCliEffort = o.optString("parkedCliEffort"), handoff = o.optString("handoff"),
         bixRoot = b.id != AGENT_ID && o.optBoolean("bixRoot"), bixTouchedAt = o.optLong("bixTouchedAt"),
         bixDialogueProvider = o.optString("bixDialogueProvider").take(128), bixDialogueModel = o.optString("bixDialogueModel").take(160),
-        bixTaskModel = o.optString("bixTaskModel").take(160), bixTaskEffort = o.optString("bixTaskEffort").take(50)
+        bixTaskModel = o.optString("bixTaskModel").take(160), bixTaskEffort = o.optString("bixTaskEffort").take(50),
+        bixTone = BixChildContext.tone(o.optString("bixTone")), bixShareRoster = o.optBoolean("bixShareRoster", true)
     )
 
     fun chatKeyOf(botId: String) = if (botId == AGENT_ID) AGENT_ID else "bot:$botId"

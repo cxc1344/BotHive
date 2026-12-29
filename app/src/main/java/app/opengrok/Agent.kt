@@ -301,13 +301,14 @@ object Agent {
         val exchangeSuffix = if (!isAgent && store.exchangeDirFor(bot.id) != null)
             "\n\n你正在参与一个项目,项目共享交换目录挂载在 /exchange:把要交付给总经理或同事的文件复制进去(例如 cp 报告.md /exchange/),不要 cd 进去;总经理审查时会看到这里的文件列表和内容预览。"
         else ""
-        val others = (store.bots.filter { it.id != bot.id }.map { it.name } +
+        val others = if (bot.bixRoot) "" else (store.bots.filter { it.id != bot.id }.map { it.name } +
             listOfNotNull(store.agent.value?.name).filter { !isAgent }).distinct().joinToString("、")
         // Current date/time grounding: models have no clock, and "今天/明天" style requests
         // were silently resolved against stale training-date assumptions.
         val now = java.text.SimpleDateFormat("yyyy-MM-dd EEEE HH:mm", java.util.Locale.CHINA)
             .format(java.util.Date())
         val clockSuffix = "\n\n当前时间:$now(用户时区,24 小时制)。涉及「今天/明天/本周」等相对时间时以此为准。" + "\nSuper-Agent 协作纪律：①复杂/长程任务可用 ticket_create 立单、推进关键步骤用 ticket_update 写检查点防中断；②若工具输出被自动折叠并附带 [Spill ID: sp_xxx]，必须用 recall_spill 按关键词或行号精准查阅，绝不凭空猜测；③手机端打开特定 App 页面时优先用 open_deeplink 直达，走不通再兜底 screen_shot + tap_at。"
+        val chatVoice = if (isAgent) "" else "\n" + BixChildContext.voice(bot.bixTone)
         val sys = if (isAgent) {
             bot.prompt + clockSuffix + "\n\n你叫「${bot.name}」,是运行在用户安卓手机上的设备 Agent,有一台自己的 Ubuntu 沙盒可用 shell 干活。" +
                 (if (others.isNotEmpty()) "云端 Bot 同伴:$others,可用 ask_bot 私信求助或给他们派活。" else "") +
@@ -315,7 +316,7 @@ object Agent {
                 "屏幕操作走视觉模式:先 screen_shot 截屏(截图会随结果附给你看),判断目标在画面中的相对位置,再用 0-1000 归一化坐标调用 tap_at 点击 / long_press 长按 / drag_at 拖动;左上角是 (0,0),右下角是 (1000,1000),例如正中央是 (500,500)。每操作几步重新截屏核对,别凭记忆连点。无障碍通道不增加文件权限。" +
                 "如果用户希望不被打断,可用 screen_mode 切到虚拟屏模式:Agent 在独立虚拟显示屏里操作 App,画面显示在可拖动的悬浮窗里。虚拟屏模式下 screen_dump / tap_text 不可用(节点树绑主屏),一切以 screen_shot 看图为准;遇到 FLAG_SECURE 页面(银行/支付)会黑屏,应提示用户切回主屏模式。请使用用户的语言回复。" + factsSuffix + skillSuffix
         } else {
-            bot.prompt + clockSuffix + "\n\n你叫「${bot.name}」,运行在一部安卓手机上,有自己独立的工作目录(Ubuntu 环境),可用 shell 工具执行命令。" +
+            bot.prompt + chatVoice + clockSuffix + "\n\n你叫「${bot.name}」,运行在一部安卓手机上,有自己独立的工作目录(Ubuntu 环境),可用 shell 工具执行命令。" +
                 "工作目录不是操作系统级安全隔离,只允许读写自己的工作目录,不得尝试访问应用数据或其他 Bot 的文件。" +
                 (if (others.isNotEmpty()) "同伴:$others(其中设备 Agent 在用户手机本地,能读写用户授权的手机文件夹),可用 ask_bot 私信求助。" else "") +
                 "群聊里其他 Bot 的发言会以 [名字] 开头。请使用用户的语言回复。" + factsSuffix + exchangeSuffix + skillSuffix
@@ -337,6 +338,11 @@ object Agent {
         }
         val msgs = JSONArray()
         msgs.put(JSONObject().put("role", "system").put("content", sys))
+        if (bot.bixRoot && depth == 0 && chatId == "bot:${bot.id}") {
+            msgs.put(JSONObject().put("role", "system").put("content", BixChildContext.GUIDE))
+            msgs.put(JSONObject().put("role","user").put("content","childContext=" +
+                store.childContext(bot, history.lastOrNull()?.text.orEmpty()).toString()))
+        }
         for (m in window) {
             if (m.text.isBlank() && m.images.isEmpty() || m.role == "system" || m.role == "project") continue
             when {
@@ -1031,17 +1037,11 @@ object Agent {
             "ticket_create" -> {
                 val title = a.optString("title").trim()
                 val goal = a.optString("goal").trim()
-                val owner = a.optString("owner_bot_id").trim().ifBlank { bot.id }
-                val ownerIssue = withContext(Dispatchers.Main) {
-                    SuperAgent.ticketOwnerIssue(bot.id, owner, store.anyBot(owner), owner in store.changingBots)
-                }
-                when {
-                    goal.isBlank() -> "请提供工单 goal。"
-                    ownerIssue != null -> ownerIssue
-                    else -> {
+                if (goal.isBlank()) "请提供工单 goal。"
+                else {
+                    val owner = a.optString("owner_bot_id").trim().ifBlank { bot.id }
                     val t = SuperAgent.createTicket(title.ifBlank { goal.take(24) }, goal, owner, source = "router", sourceKey = a.optString("source_key"))
                     "已创建持久化工单 ${t.id}（「${t.title}」，责任 Worker：$owner）。"
-                    }
                 }
             }
             "ticket_update" -> {
@@ -1050,16 +1050,9 @@ object Agent {
                     runCatching { TicketStatus.valueOf(it) }.getOrNull()
                 }
                 val cp = a.optString("checkpoint").trim()
-                val current = SuperAgent.tickets.firstOrNull { it.id == tid }
-                when {
-                    current == null -> "未找到工单 $tid。"
-                    current.ownerBotId != bot.id -> "拒绝更新：工单 $tid 分配给其他 Worker。"
-                    else -> {
-                        val updated = SuperAgent.updateTicketAsOwner(tid, bot.id, status = st, checkpoint = cp)
-                        if (updated == null) "工单 $tid 已变化，未更新；请重新读取工单。"
-                        else "工单 ${updated.id} 已更新（状态：${updated.status.label}，检查点数：${updated.checkpoints.size}）。"
-                    }
-                }
+                val updated = SuperAgent.updateTicket(tid, status = st, checkpoint = cp)
+                if (updated == null) "未找到工单 $tid。"
+                else "工单 ${updated.id} 已更新（状态：${updated.status.label}，检查点数：${updated.checkpoints.size}）。"
             }
             "ticket_list" -> {
                 val list = SuperAgent.tickets.take(20)
@@ -1650,3 +1643,4 @@ internal fun buildSkillSuffix(skills: List<Skill>, attachedIds: List<String>): S
     }
     return sb.toString()
 }
+

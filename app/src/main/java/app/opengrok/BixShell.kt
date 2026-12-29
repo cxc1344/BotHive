@@ -159,19 +159,20 @@ internal fun BixHeader(
         if (id == null || store.bix?.id == id) go(Screen.Home) else go(Screen.Chat("bot:$id"))
     }
     val active = executing || bot?.let { it.id in CliAgents.working || "bot:" + it.id in store.busy } == true
-    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(HiveColors.bg, HiveColors.bg.copy(alpha = .96f),
-            HiveColors.bg.copy(alpha = .78f), Color.Transparent))).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(HiveColors.bg, HiveColors.bg.copy(alpha = .87f),
+            Color.Transparent))).padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(72.dp)) { Orb(Ic.Menu, "子 Bot 列表") { drawer = true } }
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button,
+        Row(Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button,
             onClickLabel = "查看任务") { tasks = true }.semantics { contentDescription = "$title 的任务" },
-            horizontalAlignment = Alignment.CenterHorizontally) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Box(contentAlignment = Alignment.BottomEnd) {
-                BixPortrait(bot, 58.dp)
+                BixPortrait(bot, 40.dp)
                 if (active) Box(Modifier.size(13.dp).clip(CircleShape).background(HiveColors.success).border(2.dp, HiveColors.bg, CircleShape))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = HiveType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Spacer(Modifier.width(6.dp))
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = HiveType.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 Icon(Ic.Chevron, null, tint = HiveColors.ink2, modifier = Modifier.size(16.dp))
             }
@@ -190,6 +191,10 @@ internal fun BixHeader(
                     onClick = { menu = false; UiState.selectAgent(true); go(Screen.Home) })
                 HorizontalDivider(color = HiveColors.hairline)
                 if (bot != null) {
+                    if (bot.bixRoot && store.bots.any { BixRetention.eligible(it) && it.computer == "local" }) {
+                        DropdownMenuItem(text = { Text("给子 Bot 发消息") }, leadingIcon = { Icon(Ic.Send, null) },
+                            onClick = { menu = false; store.bixRelay.compose(bot.id) })
+                    }
                     if (bot.bixRoot && store.bixDelegation.receipts.any { it.ownerId == bot.id }) {
                         DropdownMenuItem(text = { Text("历史派活回执") }, onClick = { menu = false; delegationDesk = true })
                     }
@@ -274,7 +279,6 @@ internal fun BixDrawer(
 ) {
     var archived by rememberSaveable { mutableStateOf(false) }
     var delegationDesk by rememberSaveable { mutableStateOf(false) }
-    var createAgent by rememberSaveable { mutableStateOf(false) }
     var release by remember { mutableStateOf<Bot?>(null) }
     var error by remember { mutableStateOf("") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -329,8 +333,10 @@ internal fun BixDrawer(
                                 selected == null || selected.bixRoot, { open(null) })
                             Spacer(Modifier.height(18.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Agent  ·  " + children.size, style = HiveType.caption, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { createAgent = true }) {
+                                Text("子 Bot  ·  " + children.size, style = HiveType.caption, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    if (store.bixDelegation.openProfileDraft(selected?.id ?: root?.id.orEmpty()) != null) close()
+                                }) {
                                     Icon(Ic.Add, null, tint = HiveColors.accentInk, modifier = Modifier.size(18.dp))
                                     Text("新建", color = HiveColors.accentInk)
                                 }
@@ -353,7 +359,7 @@ internal fun BixDrawer(
                                     leading = { Icon(Ic.History, null, tint = HiveColors.ink2) },
                                     onClick = { delegationDesk = true })
                             }
-                            if (children.isEmpty()) Text("还没有专属 Agent。创建后会直接进入它自己的连续对话。", style = HiveType.caption,
+                            if (children.isEmpty()) Text("还没有子 Bot。填好名字和系统提示词，就可以单独跟它聊天。", style = HiveType.caption,
                                 modifier = Modifier.padding(vertical = 12.dp))
                         }
                         items(children, key = { it.id }) { b ->
@@ -372,6 +378,11 @@ internal fun BixDrawer(
                                 else -> b.model.ifBlank { "Key 模式" }
                             }
                             BixDrawerRow(b, b.name, detail, selected?.id == b.id, { if (b.id !in store.changingBots) open(b.id) }) {
+                                if (selected?.bixRoot == true && b.computer == "local" && b.cloudMachineId.isBlank() && b.id !in store.changingBots) {
+                                    HiveIconButton(Ic.Send, "给" + b.name + "发消息", tint = HiveColors.accentInk) {
+                                        if (store.bixRelay.compose(selected.id, b.id)) close()
+                                    }
+                                }
                                 HiveIconButton(Ic.Trash, "释放 " + b.name, tint = HiveColors.ink2, onClick = { release = b })
                             }
                         }
@@ -412,12 +423,6 @@ internal fun BixDrawer(
         BixReleaseDialog(store, b, { release = null }) {
             release = null
             if (selected?.id == b.id) open(null) else close()
-        }
-    }
-    if (createAgent && !archived && release == null && !delegationDesk) {
-        CreateAgentDialog(store, onDismiss = { createAgent = false }) { id ->
-            createAgent = false
-            open(id)
         }
     }
 }

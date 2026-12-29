@@ -105,7 +105,8 @@ object CliAgents {
             profileIntent && (bot.id == AGENT_ID || BixProfileIntent.parse(text) == null) ||
             handoff != null && (profileIntent || !bot.bixRoot || selection?.lane != BixLane.DIALOGUE ||
                 !store.appVisible || store.visibleBot.value != bot.id || store.bixHandoff.request(bot,text) != handoff)) return false
-        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff)
+        val m = CliChatEnvelope(lease, "u_" + UUID.randomUUID(), text, selection, draftText, profileIntent, handoff,
+            if (selection != null && bot.id != AGENT_ID) store.childContext(bot, text) else null)
         chatSubmissions[key] = CliChatSubmission(m)
         store.touchBot(bot.id)
         store.scope.launch {
@@ -210,18 +211,6 @@ object CliAgents {
             else -> t
         }
     }
-}
-
-/** The Drawer creates a real durable Bot record; its one CLI session is bound lazily on first chat. */
-internal object PersistentAgentFactory {
-    fun create(id: String, name: String, instructions: String, engine: String,
-        computer: String, machineId: String): Bot = Bot(
-        id = id, name = name.trim(), prompt = instructions.trim(),
-        baseUrl = "", apiKey = "", model = "", engine = engine,
-        cliMode = "default", computer = computer,
-        cloudMachineId = if (computer == "cloud") machineId.trim() else "",
-        allowDispatch = true
-    )
 }
 
 data class BotSendResult(

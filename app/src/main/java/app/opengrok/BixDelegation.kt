@@ -198,6 +198,17 @@ internal class BixDelegation(private val store: Store) {
         if (BixRelayIntent.containsCredential(task)) return Provision(issue = "转交原话疑似包含凭据，没有提交。")
         val expiry = native?.expiresAt ?: (now + ttl)
         val wanted = intent.name.ifBlank { name }.trim()
+        if (intent.name.isNotBlank() && taken(wanted)) {
+            val existing = store.bots.any { it.name.equals(wanted, true) }
+            val issue = if (existing) "已经有「$wanted」了。想找它的话，直接说要转告什么就好。"
+                else "「$wanted」还在已释放列表里，可以从侧栏恢复。"
+            if (native != null) {
+                closeId(id, expiry)
+                note(ownerId, issue)
+                nativeResult(native, null, issue)
+            }
+            return Provision(issue = issue)
+        }
         val safeName = wanted.takeIf { validName(it) && !taken(it) } ?: suggestProfileName()
         val prompt = intent.systemPrompt.ifBlank { instructions }.trim().takeIf(::validPrompt) ?: BixProfileIntent.DEFAULT_ROLE
         if (containsProfileCredential(safeName) || containsProfileCredential(prompt))
@@ -301,7 +312,7 @@ internal class BixDelegation(private val store: Store) {
                 store.changingBots.remove(child.id)
                 store.save()
                 if (pending != null) {
-                    note(pending.ownerId, "已创建子 Bot「" + saved.name + "」。")
+                    note(pending.ownerId, "已创建子 Bot「" + saved.name + "」。" + if (draft.relayText.isBlank()) "现在可以直接告诉我要转达什么。" else "")
                     store.bixRelay.afterCreated(pending.ownerId, pending.original, saved.id,
                         authorizeImmediately = relayApproved && draft.relayText.isNotBlank())
                     if (native != null) nativeResult(native, receipt)
@@ -350,10 +361,10 @@ internal class BixDelegation(private val store: Store) {
             store.bot(n.botId)?.let { it.isCli && it.cliSessionId == n.primary } == true
     }
 
-    private suspend fun nativeResult(n: NativeProfile, r: BixProfileReceipt?) {
+    private suspend fun nativeResult(n: NativeProfile, r: BixProfileReceipt?, reason: String = "用户取消创建子 Bot。") {
         val body = JSONObject().put("sourceBotId", n.botId).put("sessionId", n.sessionId).put("humanId", n.humanId)
             .put("ok", r != null).put("isError", r == null)
-            .put("text", if (r == null) "用户取消创建子 Bot。" else "App 已保存子 Bot。")
+            .put("text", if (r == null) reason else "App 已保存子 Bot。")
         if (r != null) body.put("botId", r.childId).put("name", r.name)
         try { CliHub.apost(store.appContext(), "/v1/hive/" + n.callId + "/result", body, 6) }
         catch (e: CancellationException) { throw e } catch (_: Exception) { /* Local durable receipt prevents repeats. */ }

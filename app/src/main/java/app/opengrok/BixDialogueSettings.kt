@@ -1,6 +1,9 @@
 package app.opengrok
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -17,6 +20,8 @@ internal fun BixDialogueSettings(store: Store, bot: Bot, dismiss: () -> Unit) {
     var selected by rememberSaveable(bot.id) { mutableStateOf(bot.bixDialogueProvider) }
     var model by rememberSaveable(bot.id) { mutableStateOf(bot.bixDialogueModel) }
     var error by rememberSaveable(bot.id) { mutableStateOf("") }
+    var tone by rememberSaveable(bot.id) { mutableStateOf(bot.bixTone) }
+    var share by rememberSaveable(bot.id) { mutableStateOf(bot.bixShareRoster) }
     val ready = store.providers.filter { p ->
         p.apiKey.isNotBlank() && runCatching {
             ApiEndpoint.validate(bot.copy(baseUrl = p.baseUrl, allowInsecureHttp = p.allowInsecureHttp))
@@ -24,15 +29,37 @@ internal fun BixDialogueSettings(store: Store, bot: Bot, dismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("配置独立对话模型") },
+        title = { Text("对话偏好") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("对话模型只收当前聊天的文字，不执行工具。任务仍交给你选好的任务模型。", style = HiveType.body)
+                Text("回复语气", style = HiveType.bodyStrong)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BixChildContext.tones.forEach { (id, label) ->
+                        HiveChipPill(label, tone == id) { tone = id }
+                    }
+                }
+                Text(when (tone) {
+                    "brief" -> "先说结论，只留必要的步骤"
+                    "warm" -> "多关照你的感受，再聊怎么解决"
+                    else -> "跟着你的语气接话，按需要展开"
+                }, style = HiveType.caption, color = HiveColors.ink2)
+                if (bot.bixRoot) {
+                    HorizontalDivider(color = HiveColors.hairline)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("让模型了解子 Bot", modifier = Modifier.weight(1f), style = HiveType.bodyStrong)
+                        LiquidSwitch(share, { share = it })
+                    }
+                    Text("向模型附上本机助手的名字、数量和最近创建状态。关闭后仍能在本机选人转交。已发送的历史不变。",
+                        style = HiveType.caption, color = HiveColors.ink2)
+                }
+                HorizontalDivider(color = HiveColors.hairline)
+                Text("对话模型", style = HiveType.bodyStrong)
+                Text("独立 API 可以在任务运行时继续聊天。", style = HiveType.caption, color = HiveColors.ink2)
                 HiveChipPill(if (bot.isCli) "沿用当前 CLI · 按队列" else "沿用当前 API · 聊天任务分开",
                     selected.isBlank(), onClick = { selected = ""; error = "" })
                 if (!bot.isCli) HiveChipPill("不分流 · 直接用原 API", selected == BixDialogueConfig.OFF,
                     onClick = { selected = BixDialogueConfig.OFF; error = "" })
-                if (ready.isEmpty()) Text("没有其他可用的 API 服务商。先在服务商设置里保存 Key。", style = HiveType.caption)
+                if (ready.isEmpty()) Text("添加 API 服务商后可单独选择对话模型。", style = HiveType.caption)
                 for (p in ready) HiveChipPill(p.name, selected == p.id, onClick = { selected = p.id; error = "" })
                 if (selected.isNotBlank() && selected != BixDialogueConfig.OFF) {
                     OutlinedTextField(model, { model = it.take(160); error = "" }, label = { Text("服务商的模型名") },
@@ -49,7 +76,7 @@ internal fun BixDialogueSettings(store: Store, bot: Bot, dismiss: () -> Unit) {
                 if (separate && (ready.none { it.id == selected } || model.isBlank() || model.any(Char::isISOControl))) {
                     error = "请选择已有服务商并填写模型名"; return@TextButton
                 }
-                if (store.saveBot(fresh.copy(bixDialogueProvider = selected, bixDialogueModel = if (separate) model.trim() else ""))) dismiss()
+                if (store.saveBot(fresh.copy(bixTone = tone, bixShareRoster = share, bixDialogueProvider = selected, bixDialogueModel = if (separate) model.trim() else ""))) dismiss()
                 else error = "暂时不能保存"
             }) { Text("保存") }
         },

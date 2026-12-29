@@ -27,7 +27,7 @@ internal object BixRelayIntent {
         """(?i)\b(?:(?:sk-(?:proj-)?|sk-ant-|ibk_|gh[pousr]_)[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._+/=-]{12,})|(?:https?|socks5h?)://[^/?#@\s]+@"""
     )
     private fun unsafe(s: String) = s.any { (it.isISOControl() && it !in setOf('\n','\t','\r')) || Character.getType(it) == Character.FORMAT.toInt() }
-    private fun clean(s: String): String? {
+    internal fun clean(s: String): String? {
         val t = s.trim()
         if (t.isEmpty() || t.length > MAX_TEXT || unsafe(t)) return null
         val pair = when (t.first()) { '“' -> '”'; '「' -> '」'; '"' -> '"'; else -> null }
@@ -69,6 +69,7 @@ internal object BixRelayIntent {
             if (after.firstOrNull()?.isWhitespace() != true && !after.startsWith("说") && !after.startsWith("发消息") &&
                 !after.startsWith("讲") && !after.startsWith("：") && !after.startsWith(":")) continue
             val remaining = after.trimStart().replace(Regex("""^(?:说|发消息|讲)\s*[:：]?\s*|^[:：]\s*"""), "")
+            if (noRelay.containsMatchIn(remaining) || Regex("""(?:不要发|别发了|取消发送)[。！!]*$""").containsMatchIn(remaining)) return null
             val msg = clean(remaining) ?: continue
             return Direct(known, msg)
         }
