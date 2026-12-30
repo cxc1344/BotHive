@@ -186,12 +186,13 @@ fun CliHud(store: Store, go: (Screen) -> Unit) {
 @Composable
 fun AgentsScreen(store: Store, go: (Screen) -> Unit) = BixHome(store, go)
 
-/** Create-agent flow: a name, then engine + computer (defaults: the last choice); the agent then asks what it should help with. */
+/** Creates a durable BotHive Agent with standing instructions and its own follow-up conversation. */
 @Composable
 fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -> Unit) {
     val ctx = LocalContext.current
     var step by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf("") }
+    var instructions by rememberSaveable { mutableStateOf("") }
     val prefs = remember { ctx.getSharedPreferences("cli_prefs", Context.MODE_PRIVATE) }
     val custom = CliHub.backends.value.map { it.optString("id") }.filter { it.startsWith("acp:") }
     val engines = EngineSwitch.CLI_ENGINES + custom
@@ -209,10 +210,10 @@ fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -
             Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp))
                 .background(HiveColors.surface).verticalScroll(rememberScrollState()).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(if (step == 0) "创建子 Bot" else "「$name」的工作区",
+                Text(if (step == 0) "创建 Agent" else "配置「$name」",
                     style = HiveType.title2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (step == 0) {
-                    Text("名字由你决定，飞来的是哪只小 Bix，就看缘分了。", style = HiveType.caption)
+                    Text("创建后会保留自己的资料、工作区和连续对话。", style = HiveType.caption)
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                         .background(HiveColors.bg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (row in LittleBix.variants.chunked(6)) {
@@ -233,6 +234,9 @@ fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -
                             }
                         })
                 } else {
+                    Field("长期目标与工作指令（必填）", instructions, { instructions = it.take(8000); error = "" },
+                        singleLine = false, minLines = 4)
+                    Text("写清工程目标、职责范围和边界；创建后可在专属对话里继续派活与追问。", style = HiveType.caption)
                     Text("引擎", style = HiveType.caption)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         engines.forEach { e -> Chip(CliParsers.engineLabel(e), engine == e) { engine = e } }
@@ -243,7 +247,7 @@ fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -
                         Chip("云端 InstaBox", computer == "cloud") { computer = "cloud" }
                     }
                     if (computer == "cloud") Field("InstaBox 机器 id（m_…，在 CLI 舱 → 云端电脑里看）", machine, { machine = it.trim() })
-                    Text("CLI 与登录始终在本机运行，云端只负责执行命令和存文件。", style = HiveType.caption)
+                    Text("主智能体默认可以派活给它；可在 Agent 资料页关闭。CLI 登录与会话始终在本机运行，云端仅负责命令和文件。", style = HiveType.caption)
                 }
                 if (error.isNotBlank()) Text(error, style = HiveType.caption.copy(color = HiveColors.danger))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -256,11 +260,12 @@ fun CreateAgentDialog(store: Store, onDismiss: () -> Unit, onCreated: (String) -
                             if (name.isBlank()) error = "先起个名字" else if (name.trim().equals("Bix", true) || store.bots.any { it.name.equals(name.trim(), true) } ||
                                 store.releasedBots.any { it.bot.name.equals(name.trim(), true) }) error = "已存在同名 Bot，或在已释放列表中" else { error = ""; step = 1 }
                         } else {
+                            if (instructions.isBlank()) { error = "先写下这个 Agent 的长期目标或工作边界"; return@HiveButton }
                             if (computer == "cloud" && !machine.matches(Regex("^m_[a-z0-9]{6,40}$"))) { error = "云端需要 m_ 开头的机器 id"; return@HiveButton }
                             if (engine !in engines) { error = "此引擎已移除，请重新选择"; return@HiveButton }
                             prefs.edit().putString("create.engine", engine).apply()
                             val id = java.util.UUID.randomUUID().toString().take(8)
-                            val b = Bot(id, name.trim(), "", "", "", "", engine = engine, cliMode = "default", computer = computer, cloudMachineId = if (computer == "cloud") machine else "")
+                            val b = PersistentAgentFactory.create(id, name, instructions, engine, computer, machine)
                             if (store.saveBot(b)) onCreated(id) else error = "保存失败"
                         }
                     }
